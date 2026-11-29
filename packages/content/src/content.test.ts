@@ -57,7 +57,6 @@ const INVENTORY = [
   "poker-trainer project 2025 - - python",
   "honeypot project 2026 - - typescript nodejs",
   "edu-video-generator project 2026 - - typescript remotion",
-  "stock-change-predictor project 2026 - - python",
 ];
 
 describe("entry inventory (Appendix A.1)", () => {
