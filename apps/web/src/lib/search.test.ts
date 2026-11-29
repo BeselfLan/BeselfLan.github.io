@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import type { Education, Entry, Skill } from "@beself/content";
+import type { Education, Entry, Profile, Skill } from "@beself/content";
 import { viewFor as projectsView } from "@/apps/projects/filters";
 import { viewFor as skillsView } from "@/apps/skills/tabs";
 import { staticContent } from "@/content/static";
@@ -20,7 +20,9 @@ import {
 // The tests run against the real content and the real registry, and against
 // small fixtures where the real data cannot pin an order. No fixture id
 // contains the query it is searched with, so a hit comes from the field under
-// test and not from an id.
+// test and not from an id. The fixture profile is the same: no name of the
+// Contact record it makes contains a fixture query, so that record joins no
+// fixture result, except in the handle test, which is about it.
 
 const index = buildSearchIndex(staticContent, apps);
 
@@ -55,12 +57,24 @@ function skill(id: string, name: string): Skill {
   };
 }
 
+const PROFILE: Profile = {
+  name: "Fixture Person",
+  tagline: "Tagline",
+  location: "Place",
+  email: "person@example.com",
+  github: "https://github.com/Fixture",
+  site: "https://example.com",
+  summary: [],
+  spokenLanguages: [],
+};
+
 function fixture(
   entries: Entry[],
   skills: Skill[] = [],
   education: Education[] = [],
 ): SearchContent {
   return {
+    profile: () => PROFILE,
     entries: () => entries,
     skills: () => skills,
     education: () => education,
@@ -305,14 +319,18 @@ describe("real content: details and targets", () => {
 });
 
 describe("every record", () => {
-  const indexedApps = apps.filter((a) => a.dock !== null || a.showInAppGrid);
+  // Hello is the developer template: registered, but not indexed.
+  const indexedApps = apps.filter(
+    (a) => a.id !== "hello" && (a.dock !== null || a.showInAppGrid),
+  );
   const expectedSize =
     staticContent.entries().length +
     staticContent.skills().length +
     indexedApps.length +
     staticContent.education().length +
     staticContent.certifications().length +
-    staticContent.hobbies().length;
+    staticContent.hobbies().length +
+    1; // the Contact record
 
   // Each record with the title it is searched by.
   const titles: Array<[title: string, key: string]> = [
@@ -332,6 +350,7 @@ describe("every record", () => {
     ...staticContent
       .hobbies()
       .map((h): [string, string] => [h.name, `hobby:${h.id}`]),
+    ["Contact", "contact:contact"],
   ];
 
   it("is in the index once, with a unique key", () => {
@@ -339,6 +358,7 @@ describe("every record", () => {
     expect(titles).toHaveLength(expectedSize);
     expect(new Set(index.records.map((r) => r.key)).size).toBe(index.size);
     expect(index.records.map((r) => r.key)).not.toContain("app:video-player");
+    expect(index.records.map((r) => r.key)).not.toContain("app:hello");
   });
 
   it("is found by its own title", () => {
@@ -354,11 +374,21 @@ describe("every record", () => {
     expect(seen.size).toBe(index.size);
   });
 
+  it("is found by its own id", () => {
+    // A certification has no id of its own: its id is its list position.
+    for (const r of index.records) {
+      if (r.source === "certification") continue;
+      expect(keysOf(r.id, Infinity), r.key).toContain(r.key);
+    }
+    expect(keysOf("trivia-knockouts", 1)).toEqual(["entry:trivia-knockouts"]);
+  });
+
   it("opens a registered app, and its args survive the deep link", () => {
     let entries = 0;
     let skills = 0;
     for (const [title] of titles) {
       for (const r of searchContent(index, title, { limit: Infinity })) {
+        expect(r.key).toBe(`${r.source}:${r.id}`);
         const def = getApp(r.target.appId);
         expect(def, `${r.key} opens ${r.target.appId}`).toBeDefined();
         const link = def?.deepLink;
@@ -461,19 +491,139 @@ describe("the Terminal app", () => {
   });
 });
 
+describe("the Hello template app", () => {
+  it("is in the registry but not in the index", () => {
+    // The precondition: without it, the checks below would pass for nothing.
+    expect(apps.map((a) => a.id)).toContain("hello");
+    expect(index.records.map((r) => r.key)).not.toContain("app:hello");
+    expect(keysOf("hello", Infinity)).not.toContain("app:hello");
+  });
+
+  it("is left out by its id", () => {
+    // The name is not "Hello", so only the id can have left it out.
+    const idx = fixtureIndex(
+      [],
+      [],
+      [
+        { id: "hello", name: "Greeter", dock: null, showInAppGrid: true },
+        { id: "grid", name: "Gridonly", dock: null, showInAppGrid: true },
+      ],
+    );
+    expect(
+      idx.records.filter((r) => r.source === "app").map((r) => r.key),
+    ).toEqual(["app:grid"]);
+  });
+});
+
+describe("the Contact record", () => {
+  it.each(["contact", "email"])("%j gives the Contact record first", (word) => {
+    const found = searchContent(index, word);
+    expect(found[0].key).toBe("contact:contact");
+    expect(found[0].title).toBe("Contact");
+    expect(found[0].kind).toBe("about");
+    expect(found[0].detail).toBe("Email and GitHub");
+    expect(found[0].target).toEqual({ appId: "about" });
+    expect("args" in found[0].target).toBe(false);
+  });
+
+  it("is found by the profile's email and GitHub handle", () => {
+    const profile = staticContent.profile();
+    expect(keysOf(profile.email)[0]).toBe("contact:contact");
+    // The handle is the last part of the URL, worked out here and not written.
+    const handle = new URL(profile.github).pathname
+      .split("/")
+      .filter(Boolean)
+      .at(-1);
+    expect(handle).toBeTruthy();
+    expect(keysOf(handle ?? "")[0]).toBe("contact:contact");
+  });
+
+  it('"github" gives the GitHub skill, then Contact', () => {
+    expect(keysOf("github", Infinity).slice(0, 2)).toEqual([
+      "skill:github",
+      "contact:contact",
+    ]);
+  });
+
+  it("never shows the email", () => {
+    const email = staticContent.profile().email;
+    const [found] = searchContent(index, "email");
+    expect(found.key).toBe("contact:contact");
+    for (const text of [found.title, found.detail]) {
+      expect(text).not.toContain("@");
+      expect(text).not.toContain(email);
+    }
+  });
+
+  it("is the last record, in the about group after the hobbies", () => {
+    const last = index.records.at(-1);
+    expect(last?.key).toBe("contact:contact");
+    // About takes no args: the record has no `args` key, not an undefined one.
+    expect(last && "args" in last).toBe(false);
+    expect(last?.group).toBe(
+      index.records.find((r) => r.source === "education")?.group,
+    );
+    expect(last?.order).toBe(
+      staticContent.education().length +
+        staticContent.certifications().length +
+        staticContent.hobbies().length,
+    );
+  });
+
+  it("takes the handle from the last part of the GitHub URL", () => {
+    const idx = buildSearchIndex(
+      {
+        ...fixture([entry({ id: "z2", title: "Zed Two" })]),
+        profile: () => ({ ...PROFILE, github: "https://github.com/Zed/" }),
+      },
+      [],
+    );
+    // The Contact record equals "zed" (rank 1) and the entry only starts with it
+    // (rank 2). With the whole URL as the name, "zed" would be a word start
+    // (rank 3) and the entry would come first.
+    expect(keysOf("zed", undefined, idx)).toEqual([
+      "contact:contact",
+      "entry:z2",
+    ]);
+  });
+
+  it("takes the handle from a URL that does not parse, too", () => {
+    const idx = buildSearchIndex(
+      {
+        ...fixture([entry({ id: "z2", title: "Zed Two" })]),
+        profile: () => ({ ...PROFILE, github: "github.com/Zed/" }),
+      },
+      [],
+    );
+    expect(() => new URL("github.com/Zed/")).toThrow();
+    expect(keysOf("zed", undefined, idx)).toEqual([
+      "contact:contact",
+      "entry:z2",
+    ]);
+  });
+});
+
 describe("fixtures: ranks and ties", () => {
-  it("ranks the six levels, with content order against every level", () => {
+  it("ranks the seven levels, with content order against every level", () => {
     const idx = fixtureIndex(
       [
+        // The lowest `order` of all, so only its rank puts it last.
+        entry({
+          id: "r7",
+          title: "Omega",
+          order: 0,
+          summary: "x",
+          bullets: ["Cast a NET wide."],
+        }),
         entry({
           id: "r6",
           title: "Zeta",
-          summary: "Caught in a net.",
+          summary: "Caught in a NET.",
           order: 1,
         }),
         entry({ id: "r5", title: "Planet", order: 2 }),
         entry({ id: "r4", title: "Gamma", tech: ["net"], order: 3 }),
-        entry({ id: "r3", title: "Big Net Day", order: 4 }),
+        entry({ id: "r3", title: "Planet Net Day", order: 4 }),
         entry({ id: "r2", title: "Network Tools", order: 5 }),
       ],
       [skill("net", "Net")],
@@ -485,6 +635,7 @@ describe("fixtures: ranks and ties", () => {
       "entry:r4",
       "entry:r5",
       "entry:r6",
+      "entry:r7",
     ]);
   });
 
@@ -588,6 +739,17 @@ describe("fixtures: ranks and ties", () => {
       entry({ id: "u1", title: "Undated", period: { start: "unknown" } }),
     ]);
     expect(searchContent(idx, "undated")[0].detail).toBe("Project");
+  });
+
+  it("gives one year for a range inside one year", () => {
+    const idx = fixtureIndex([
+      entry({
+        id: "y1",
+        title: "Sameyear",
+        period: { start: "2025-01", end: "2025-06" },
+      }),
+    ]);
+    expect(searchContent(idx, "sameyear")[0].detail).toBe("Project · 2025");
   });
 });
 
