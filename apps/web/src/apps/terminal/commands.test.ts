@@ -844,3 +844,121 @@ describe("a blank line, clear and exit", () => {
     },
   );
 });
+
+// D6 and D18: a phone number or a street address never reaches the screen. The
+// detectors are copied from packages/content/src/content.test.ts.
+const phoneShaped = (s: string): boolean =>
+  /(?:\+?\d[\s().-]*){10,}|(?:\d[^A-Za-z0-9]{0,3}){9,}\d/.test(s);
+const streetShaped = (s: string): boolean =>
+  /\b\d{1,5}\s+(?:[A-Z][a-z]+\s+){1,3}(?:Dr|Drive|Ave|Avenue|St|Street|Rd|Road|Blvd|Boulevard|Cres|Crescent|Ct|Court|Way|Lane|Ln)\b/.test(
+    s,
+  );
+
+/** Every printed line of a result (a neofetch logo too), and every link in it. */
+function printedLines(result: CommandResult): {
+  texts: string[];
+  hrefs: string[];
+} {
+  const rows = result.blocks.flatMap((b) =>
+    b.type === "lines" ? b.lines : b.info,
+  );
+  const logo = result.blocks.flatMap((b) =>
+    b.type === "neofetch" ? b.logo : [],
+  );
+  return {
+    texts: [...logo, ...rows.map(lineText)],
+    hrefs: rows.flatMap((l) =>
+      l.flatMap((s) => (s.type === "link" ? [s.href] : [])),
+    ),
+  };
+}
+
+describe("privacy (D6)", () => {
+  const INPUTS = [
+    "help",
+    "ls",
+    ...FOLDERS.map((f) => `ls ${f}`),
+    "ls about.txt",
+    "ls zzz",
+    "whoami",
+    "contact",
+    "neofetch",
+    "sudo x",
+    "foo",
+  ];
+  const printedByAll = () =>
+    Promise.all(
+      INPUTS.map(async (input) => printedLines(await execute(input, real))),
+    );
+
+  it("the detectors work on values built at runtime", () => {
+    const d = "9".repeat(3);
+    expect(phoneShaped("9".repeat(10))).toBe(true);
+    expect(phoneShaped([d, d, "9".repeat(4)].join("-"))).toBe(true);
+    expect(phoneShaped([d, d, "9".repeat(4)].join(" "))).toBe(true);
+    expect(phoneShaped("2021-2024")).toBe(false);
+    expect(streetShaped(["12", "Sample", "Road"].join(" "))).toBe(true);
+    expect(streetShaped("no address here")).toBe(false);
+  });
+
+  it("the check sees a phone number in what a command prints", async () => {
+    const d = "9".repeat(3);
+    const tagline = [d, d, "9".repeat(4)].join("-");
+    const { texts } = printedLines(
+      await execute("whoami", envWith({ profile: { tagline } })),
+    );
+    expect(texts.some(phoneShaped)).toBe(true);
+  });
+
+  it("no printed line looks like a phone number or a street address", async () => {
+    const texts = [
+      lineText(BANNER),
+      ...(await printedByAll()).flatMap((p) => p.texts),
+    ];
+    // Enough lines that a check over an empty list cannot pass by accident.
+    expect(texts.length).toBeGreaterThan(50);
+    // Line by line: joining two lines could make a false match.
+    for (const text of texts) {
+      expect(phoneShaped(text), text).toBe(false);
+      expect(streetShaped(text), text).toBe(false);
+    }
+  });
+
+  it("no link is a phone link", async () => {
+    const hrefs = (await printedByAll()).flatMap((p) => p.hrefs);
+    expect(hrefs.length).toBeGreaterThan(0);
+    for (const href of hrefs) expect(href).not.toMatch(/^tel:/i);
+    expect(hrefs.every((h) => /^(?:mailto:|https?:\/\/)/.test(h))).toBe(true);
+  });
+});
+
+describe("the content provider is only read", () => {
+  it("is left as it was after the commands that sort and count have run", async () => {
+    const ids = (list: readonly { id: string }[]) => list.map((e) => e.id);
+    const snapshot = () => ({
+      entries: ids(staticContent.entries()),
+      skills: ids(staticContent.skills()),
+      byKind: Object.fromEntries(
+        Object.entries(staticContent.entriesByKind()).map(([k, v]) => [
+          k,
+          ids(v),
+        ]),
+      ),
+    });
+    const before = snapshot();
+    const { project, competition } = staticContent.entriesByKind();
+    for (const input of [
+      "ls projects",
+      "ls skills",
+      "ls experience",
+      "neofetch",
+    ]) {
+      await execute(input, real);
+    }
+    expect(snapshot()).toEqual(before);
+    // The same arrays, not copies that happen to match.
+    expect(staticContent.entriesByKind().project).toBe(project);
+    expect(staticContent.entriesByKind().competition).toBe(competition);
+    expect(before.byKind.project).toContain("bash-shell");
+  });
+});
