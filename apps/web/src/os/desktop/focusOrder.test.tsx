@@ -116,13 +116,14 @@ const blurAll = () =>
 const nameOf = (el: Element | null) =>
   el?.getAttribute("aria-label") ?? el?.textContent ?? "";
 
-/** The group of an element: the bar, the dock, a window's id, the toasts. */
+/** The group of an element: the bar, the dock, the card, a window's id, the toasts. */
 function groupOf(el: Element | null): string {
   if (!el) return "none";
   if (el.closest("[data-topbar]")) return "topbar";
   if (el.closest("[data-dock]")) return "dock";
   if (el.closest("[data-toasts]")) return "toasts";
   if (el.closest("[data-app-grid]")) return "grid";
+  if (el.closest("[data-start-here]")) return "starthere";
   const frame = el.closest("[data-window-id]");
   return frame ? frame.getAttribute("data-window-id")! : "outside";
 }
@@ -183,7 +184,7 @@ describe("useFocusOrder", () => {
     expect(groupOf(document.activeElement)).toBe("toasts");
   });
 
-  it("walks the top bar, the dock, then the windows by z", () => {
+  it("walks the top bar, the dock, the Start here card, then the windows by z", () => {
     mount();
     open("a", "b");
     blurAll();
@@ -194,7 +195,14 @@ describe("useFocusOrder", () => {
     const groups = walk((el) => ++presses > 1 && isActivities(el));
     // B is in front, so it comes first. The DOM has the windows before the
     // bar, and a z-ascending walk would give A before B.
-    expect(collapse(groups)).toEqual(["topbar", "dock", "b", "a", "topbar"]);
+    expect(collapse(groups)).toEqual([
+      "topbar",
+      "dock",
+      "starthere",
+      "b",
+      "a",
+      "topbar",
+    ]);
   });
 
   it("walks backwards from the last control, window by window", () => {
@@ -208,13 +216,51 @@ describe("useFocusOrder", () => {
       if (isActivities(document.activeElement)) break;
     }
     // From the body: A's last control first, since B is in front and A is
-    // after it; then B, the dock, and the bar down to Activities.
-    expect(collapse(groups)).toEqual(["a", "b", "dock", "topbar"]);
+    // after it; then B, the card, the dock, and the bar down to Activities.
+    expect(collapse(groups)).toEqual(["a", "b", "starthere", "dock", "topbar"]);
     expect(isActivities(document.activeElement)).toBe(true);
 
     // Shift+Tab from the first control wraps to the last.
     shiftTab();
     expect(nameOf(document.activeElement)).toBe("a-2");
+  });
+
+  it("the Start here card comes after the dock, and leaves the walk once hidden", () => {
+    mount();
+    open("a", "b");
+    blurAll();
+    const stop = () =>
+      document.activeElement?.getAttribute("data-start-here-row") ??
+      nameOf(document.activeElement);
+
+    // Forward from Show Applications, the last control of the dock: the three
+    // rows, Hide, then the first control of B, the window in front.
+    focusButton("Show Applications");
+    const forward: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      tab();
+      forward.push(stop());
+    }
+    expect(forward.slice(0, 4)).toEqual([
+      "skills",
+      "experience",
+      "about",
+      "Hide Start here",
+    ]);
+    expect(groupOf(document.activeElement)).toBe("b");
+
+    // Backward from there, the walk comes back to the card's last control.
+    shiftTab();
+    expect(stop()).toBe("Hide Start here");
+
+    // Once hidden, a full walk has no stop on the card.
+    const hide = screen.getByRole("button", { name: "Hide Start here" });
+    fireEvent.click(hide, { detail: 1 });
+    expect(document.querySelector("[data-start-here]")).toBeNull();
+    blurAll();
+    let presses = 0;
+    const groups = walk((el) => ++presses > 1 && isActivities(el));
+    expect(collapse(groups)).toEqual(["topbar", "dock", "b", "a", "topbar"]);
   });
 
   it("raises a window it enters, and the walk still ends", () => {

@@ -4,8 +4,9 @@ import { useEffect, useRef, type RefObject } from "react";
 import { focusedWindow, orderedWindows, os, useOS } from "../store";
 
 // The keyboard order of the desktop (plan 4.8, #102): Tab walks the top bar,
-// then the dock, then the open windows from the highest z to the lowest, then
-// the toasts, and wraps at both ends. While the App Grid is open, Tab stays
+// then the dock, then the Start here card (#165) if it is showing, then the
+// open windows from the highest z to the lowest, then the toasts, and wraps at
+// both ends. While the App Grid is open, Tab stays
 // inside it.
 //
 // The paint layers stay where they are (#77): the windows come before the bar
@@ -123,6 +124,9 @@ function groupsOf(root: HTMLElement, active: Element | null): Group[] {
   }
   add(root.querySelector("[data-topbar]"));
   add(root.querySelector("[data-dock]"));
+  // The card is a group of its own: a control in no group restarts the walk at
+  // Activities, so without this line no Tab would ever land on it.
+  add(root.querySelector("[data-start-here]"));
   for (const id of windowOrder(active)) add(frameOf(root, id), id);
   add(root.querySelector("[data-toasts]"));
   return groups;
@@ -197,7 +201,8 @@ function step(root: HTMLElement, active: Element | null, dir: 1 | -1): boolean {
 }
 
 /**
- * Plain Tab and Shift+Tab walk the desktop in plan 4.8's order. Call it from
+ * Plain Tab and Shift+Tab walk the desktop in plan 4.8's order: the top bar,
+ * the dock, the Start here card, the windows by z, the toasts. Call it from
  * the desktop with a ref to its root. It handles a Tab whose target is the body
  * or inside the root, and leaves the rest to the browser: a key with Ctrl, Alt
  * or Meta, one that something already handled, one inside the screen's portal

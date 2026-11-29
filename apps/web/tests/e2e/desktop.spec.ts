@@ -755,7 +755,8 @@ test.describe("the keyboard", () => {
     );
   const blurActive = (page: Page) =>
     page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  // Which part of the desktop holds focus: the bar, the dock, a window's id.
+  // Which part of the desktop holds focus: the bar, the dock, the Start here
+  // card, a window's id.
   const groupOfActive = (page: Page) =>
     page.evaluate(() => {
       const el = document.activeElement;
@@ -763,6 +764,7 @@ test.describe("the keyboard", () => {
       if (el.closest("[data-topbar]")) return "topbar";
       if (el.closest("[data-dock]")) return "dock";
       if (el.closest("[data-toasts]")) return "toasts";
+      if (el.closest("[data-start-here]")) return "starthere";
       return (
         el.closest("[data-window-id]")?.getAttribute("data-window-id") ?? "?"
       );
@@ -854,7 +856,7 @@ test.describe("the keyboard", () => {
     await expect.poll(() => focusedWindowId(page)).toBe("hello");
   });
 
-  test("Tab goes top bar, dock, then windows by z, and the dock opens an app", async ({
+  test("Tab goes top bar, dock, the Start here card, then windows by z, and the dock opens an app", async ({
     page,
   }) => {
     await openDesktop(page, { path: "/?app=hello" });
@@ -884,6 +886,7 @@ test.describe("the keyboard", () => {
     expect(groups.filter((g, i) => i === 0 || g !== groups[i - 1])).toEqual([
       "topbar",
       "dock",
+      "starthere",
       "about",
       "hello",
       "topbar",
@@ -898,6 +901,30 @@ test.describe("the keyboard", () => {
     await expect(projects).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(frame(page, "projects")).toBeVisible({ timeout: 15_000 });
+  });
+
+  test("Hide from the keyboard hands focus to Show Applications", async ({
+    page,
+  }) => {
+    await openDesktop(page);
+    const card = page.locator("[data-start-here]");
+    await expect(card).toBeVisible();
+    await blurActive(page);
+
+    // Tab from nothing until Hide Start here has focus: the bar, the dock, then
+    // the card's rows come first.
+    const hide = card.getByRole("button", { name: "Hide Start here" });
+    for (let i = 0; i < 20; i++) {
+      await page.keyboard.press("Tab");
+      if (await isFocused(hide)) break;
+    }
+    await expect(hide).toBeFocused();
+
+    await page.keyboard.press("Enter");
+    await expect(card).toHaveCount(0);
+    await expect(
+      dock(page).getByRole("button", { name: "Show Applications" }),
+    ).toBeFocused();
   });
 
   test("Tab walks a video's native controls, then goes on to the next window", async ({
@@ -1020,16 +1047,22 @@ test.describe("axe on the desktop", () => {
   test("the desktop passes axe", async ({ page }) => {
     await openDesktop(page, { allowWelcome: true });
 
-    await test.step("the top bar, the dock, a toast and the signature", async () => {
+    await test.step("the top bar, the dock, a toast, the signature and the Start here card", async () => {
       await expect(page.locator("[data-toast]")).toBeVisible();
-      await expectNoSeriousAxe(page, "the top bar, dock, toasts, signature", {
-        include: [
-          "[data-topbar]",
-          "[data-dock]",
-          "[data-toasts]",
-          "[data-signature]",
-        ],
-      });
+      await expect(page.locator("[data-start-here]")).toBeVisible();
+      await expectNoSeriousAxe(
+        page,
+        "the top bar, dock, toasts, signature, Start here card",
+        {
+          include: [
+            "[data-topbar]",
+            "[data-dock]",
+            "[data-toasts]",
+            "[data-signature]",
+            "[data-start-here]",
+          ],
+        },
+      );
       // The scan covered a toast: it has not left yet.
       await expect(page.locator("[data-toast]")).toHaveCount(1);
     });
@@ -1101,4 +1134,254 @@ test.describe("axe on the desktop", () => {
       await page.keyboard.up("Alt");
     });
   });
+});
+
+// The Start here card (#165): a panel on the wallpaper layer that points to
+// Skills, Experience and About. It sits behind every window. Projects, opened
+// first, is 1040 units wide from x 96, so it ends at 1136, clear of the card's
+// left edge at 1144; Skills, opened second, ends at 1128. The tests open the
+// windows in that order, and never click the card through a window.
+test.describe("the Start here card", () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+  test.setTimeout(90_000);
+
+  const ROW_NAMES = [
+    "Skills Languages, frameworks and tools I use",
+    "Experience The roles I've held",
+    "About Who I am, my education and how to reach me",
+  ];
+  const card = (page: Page) =>
+    page.getByRole("complementary", { name: "Start here" });
+  const row = (page: Page, id: string) =>
+    page.locator(`[data-start-here-row="${id}"]`);
+  const frame = (page: Page, id: string) =>
+    page.locator(`[data-window-id="${id}"]`);
+  // `exact`: a name is otherwise a case-insensitive substring.
+  const chip = (page: Page, name: string) =>
+    frame(page, "projects")
+      .getByRole("group", { name: "Filter" })
+      .getByRole("button", { name, exact: true });
+
+  const experienceIds = content.entries
+    .filter((e) => e.kind === "experience")
+    .map((e) => e.id);
+  const experienceCount =
+    experienceIds.length === 1 ? "1 item" : `${experienceIds.length} items`;
+
+  // Projects on the Experience chip: the chip pressed, Featured not, the count,
+  // and every entry one of the experience entries.
+  async function expectOnExperience(page: Page) {
+    const projects = frame(page, "projects");
+    await expect(projects).toBeVisible({ timeout: 15_000 });
+    await expect(projects).toHaveAttribute("data-focused", "");
+    await expect(chip(page, "Experience")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(chip(page, "Featured")).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    await expect(projects.locator("[data-count]")).toHaveText(experienceCount);
+    await expect
+      .poll(async () =>
+        (
+          await projects
+            .locator("[data-entry-id]")
+            .evaluateAll((els) =>
+              els.map((el) => el.getAttribute("data-entry-id")),
+            )
+        ).sort(),
+      )
+      .toEqual([...experienceIds].sort());
+  }
+
+  test("shows on a fresh session with its copy", async ({ page }) => {
+    await openDesktop(page);
+    const aside = card(page);
+    await expect(aside).toBeVisible();
+    await expect(
+      aside.getByRole("heading", { name: "Start here" }),
+    ).toBeVisible();
+
+    // Three rows, then Hide, in this order, with these names.
+    const buttons = aside.getByRole("button");
+    await expect(buttons).toHaveCount(4);
+    const names = [...ROW_NAMES, "Hide Start here"];
+    for (const [i, name] of names.entries()) {
+      await expect(buttons.nth(i)).toHaveAccessibleName(name);
+    }
+
+    // The dock's icons, drawn: a missing file would also be a console error.
+    const images = aside.locator("img");
+    await expect(images).toHaveCount(3);
+    for (let i = 0; i < 3; i++) {
+      const img = images.nth(i);
+      await expect
+        .poll(() => img.evaluate((el: HTMLImageElement) => el.naturalWidth))
+        .toBeGreaterThan(0);
+    }
+  });
+
+  test("Experience opens Projects on the Experience chip, from any state", async ({
+    page,
+  }) => {
+    await openDesktop(page);
+    await expect(card(page)).toBeVisible();
+
+    // 1. No window yet. With no args it would stay on Featured.
+    await row(page, "experience").click();
+    await expectOnExperience(page);
+    await expect(page).toHaveURL(/filter=experience/);
+
+    // 2. Another chip, then Experience: a shared args object would be stored
+    // once, and Projects would stay on All.
+    await chip(page, "All").click();
+    await expect(chip(page, "All")).toHaveAttribute("aria-pressed", "true");
+    await row(page, "experience").click();
+    await expectOnExperience(page);
+
+    // 3. Covered by Skills, on another chip: the click brings it forward on
+    // Experience.
+    await chip(page, "All").click();
+    await expect(chip(page, "All")).toHaveAttribute("aria-pressed", "true");
+    await row(page, "skills").click();
+    await expect(frame(page, "skills")).toHaveAttribute("data-focused", "", {
+      timeout: 15_000,
+    });
+    await expect(frame(page, "projects")).not.toHaveAttribute(
+      "data-focused",
+      "",
+    );
+    await row(page, "experience").click();
+    await expectOnExperience(page);
+
+    // 4. Minimised, on another chip: the click restores it. The dock's toggle
+    // would minimise it, and a plain focus would leave it hidden.
+    await chip(page, "Featured").click();
+    await expect(chip(page, "Featured")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await frame(page, "projects")
+      .getByRole("button", { name: "Minimise", exact: true })
+      .click();
+    await expect(frame(page, "projects")).toBeHidden();
+    await row(page, "experience").click();
+    await expectOnExperience(page);
+  });
+
+  test("Skills and About open their windows", async ({ page }) => {
+    await openDesktop(page);
+    for (const id of ["skills", "about"]) {
+      await row(page, id).click();
+      await expect(frame(page, id)).toBeVisible({ timeout: 15_000 });
+      await expect(frame(page, id)).toHaveAttribute("data-focused", "");
+      await expect(dockIcon(page, id)).toHaveAttribute("data-running", "");
+    }
+
+    // About is in front. Skills comes back to the front, and is not toggled away.
+    await row(page, "skills").click();
+    await expect(frame(page, "skills")).toHaveAttribute("data-focused", "");
+    await expect(frame(page, "skills")).toBeVisible();
+  });
+
+  test("Hide holds for the session", async ({ page, browser, baseURL }) => {
+    // No window is opened, so the URL stays "/" and a reload does not reopen one.
+    await openDesktop(page);
+    await expect(card(page)).toBeVisible();
+
+    await card(page).getByRole("button", { name: "Hide Start here" }).click();
+    await expect(card(page)).toHaveCount(0);
+    expect(
+      await page.evaluate(() =>
+        sessionStorage.getItem("beselfos:starthere-hidden"),
+      ),
+    ).toBe("1");
+
+    // A reload in the same tab keeps it hidden. A card kept in React state
+    // alone would be back.
+    await page.reload();
+    await expect(page.locator("[data-desktop]")).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(page.locator("[data-boot-stage]")).toHaveCount(0, {
+      timeout: 5_000,
+    });
+    await expect(dock(page)).toBeVisible();
+    await expect(card(page)).toHaveCount(0);
+
+    // A new session shows it again. localStorage would carry the flag over.
+    const context = await browser.newContext({
+      baseURL,
+      viewport: { width: 1280, height: 800 },
+    });
+    try {
+      const fresh = await context.newPage();
+      await openDesktop(fresh);
+      await expect(card(fresh)).toBeVisible();
+    } finally {
+      await context.close();
+    }
+  });
+
+  for (const view of [
+    { name: "a laptop", width: 1280, height: 800 },
+    { name: "a phone", width: 390, height: 844 },
+  ]) {
+    test(`stays clear of the bar, the dock, the toasts and the signature on ${view.name}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: view.width, height: view.height });
+      await openDesktop(page, { allowWelcome: true });
+      const welcome = toasts(page).filter({ hasText: "Welcome to BeselfOS" });
+      await expect(welcome).toBeVisible();
+      await expect(card(page)).toBeVisible();
+
+      // The dock slides in for 300 ms and the toast for 150, so read the boxes
+      // until they settle.
+      await expect(async () => {
+        const screen = await rect(page.locator("[data-screen-box]"));
+        const box = await rect(card(page));
+        const s = screen.width / 1440;
+
+        for (const other of [
+          page.locator("[data-topbar]"),
+          dock(page),
+          page.locator("[data-signature]"),
+          welcome,
+        ]) {
+          const o = await rect(other);
+          const overlaps =
+            box.x < o.x + o.width - 0.5 &&
+            o.x < box.x + box.width - 0.5 &&
+            box.y < o.y + o.height - 0.5 &&
+            o.y < box.y + box.height - 0.5;
+          expect(overlaps, `the card overlaps ${JSON.stringify(o)}`).toBe(
+            false,
+          );
+        }
+
+        if (view.width === 1280) {
+          // Top right, 16 units from the edge, 48 under the top, 280 wide.
+          expect(
+            Math.abs(box.x + box.width - (screen.x + screen.width - 16 * s)),
+          ).toBeLessThanOrEqual(1);
+          expect(Math.abs(box.y - (screen.y + 48 * s))).toBeLessThanOrEqual(1);
+          expect(Math.abs(box.width - 280 * s)).toBeLessThanOrEqual(1);
+        } else {
+          // Full width with the 16 unit gutters, 192 above the bottom.
+          expect(Math.abs(box.x - (screen.x + 16))).toBeLessThanOrEqual(1);
+          expect(Math.abs(box.width - (screen.width - 32))).toBeLessThanOrEqual(
+            1,
+          );
+          expect(
+            Math.abs(box.y + box.height - (screen.y + screen.height - 192)),
+          ).toBeLessThanOrEqual(1);
+          const bar = await rect(page.locator("[data-topbar]"));
+          expect(box.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+        }
+      }).toPass();
+    });
+  }
 });
