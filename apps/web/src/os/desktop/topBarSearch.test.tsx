@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { act, render, screen } from "@testing-library/react";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { staticContent } from "@/content/static";
 import * as search from "@/lib/search";
@@ -840,6 +840,60 @@ describe("openResult on the mounted desktop (S3)", () => {
       openResult(resultOf("python"));
     });
     expect(useOS.getState().shell.activitiesOpen).toBe(false);
+    expect(focusIsIn("skills")).toBe(true);
+  });
+});
+
+// Popover.tsx gives focus back in an effect cleanup when it unmounts, so the
+// "give focus back" of a real popover lands only when React commits `close`.
+// The tests above call it inside `close`, which is too early to tell whether
+// `openResult` commits `close` before it moves focus. The setter is captured in
+// an effect because assigning it during render breaks react-hooks/globals.
+let shutPopover: () => void = () => {};
+
+function GivesFocusBack() {
+  useEffect(
+    () => () => {
+      screen
+        .queryByRole("button", { name: "Activities", hidden: true })
+        ?.focus();
+    },
+    [],
+  );
+  return null;
+}
+
+function FakePopover() {
+  const [open, setOpen] = useState(true);
+  useEffect(() => {
+    shutPopover = () => setOpen(false);
+  }, []);
+  return open ? <GivesFocusBack /> : null;
+}
+
+describe("openResult with a popover that gives focus back on unmount (S3)", () => {
+  beforeEach(() => {
+    setupBrowser();
+    register({ id: "skills" }, { id: "projects" }, { id: "about" });
+    render(
+      <Screen>
+        <Desktop>
+          <WindowLayer chromeOf={chromeOf} renderContent={content} />
+          <FakePopover />
+        </Desktop>
+      </Screen>,
+    );
+  });
+  afterEach(teardownBrowser);
+
+  it("commits `close` before it moves focus, so the window keeps it", () => {
+    act(() => {
+      os.windows.openApp("skills");
+    });
+    expect(focusIsIn("skills")).toBe(true);
+    act(() => {
+      openResult(resultOf("react"), () => shutPopover());
+    });
     expect(focusIsIn("skills")).toBe(true);
   });
 });
