@@ -40,15 +40,7 @@ export const projects: Entry[] = [
     kind: "project",
     title: "Trivia Game (knockouts)",
     period: { start: "2026", end: "present" },
-    tech: [
-      "react",
-      "typescript",
-      "nextjs",
-      "python",
-      "gemini-api",
-      "postgresql",
-      "partykit",
-    ],
+    tech: ["react", "typescript", "nextjs", "python", "gemini-api"],
     summary:
       "A real-time multiplayer trivia game built on a 2,298-question bank, in which a player who gives the same answer as someone else loses a life. A teammate built the app, the multiplayer server and the question generator; I rebuilt how answers are checked and grouped, and fixed a bug that scored blank submissions.",
     bullets: [
@@ -202,7 +194,7 @@ export const projects: Entry[] = [
     kind: "hackathon",
     title: "EmberHacks AI Study Helper",
     period: { start: "2026" },
-    tech: ["python", "opencv", "mediapipe", "gemini-api"],
+    tech: ["python", "opencv", "gemini-api"],
     summary:
       "A hackathon study helper that watches your webcam and has a TA persona speak up when you look distracted, built by a team of 4 in 8 hours at EmberHacks. I built the detection API that sends webcam frames to Gemini, and connected it to the live camera loop and the TA personas.",
     bullets: [

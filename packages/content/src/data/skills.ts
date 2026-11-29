@@ -10,7 +10,7 @@ function skill(
   category: SkillCategory,
   color: string,
   description: string,
-  howIUsedIt: string,
+  howIUsedIt?: string,
 ): Skill {
   return {
     id,
@@ -19,7 +19,8 @@ function skill(
     icon: `/icons/skills/${id}.svg`,
     color,
     description,
-    howIUsedIt,
+    // Left out when unset (ADR-0026): the Skills panel shows the description only.
+    ...(howIUsedIt === undefined ? {} : { howIUsedIt }),
   };
 }
 
@@ -31,7 +32,7 @@ export const skills: Skill[] = [
     "language",
     "#3776AB",
     "Python is a general-purpose programming language known for readable syntax. It is widely used for scripting, data analysis and machine learning.",
-    "I used Python for the 30+ tests of Bash Terminal Recreation and for the Trivia Game question generator. I also used it for Painting Prediction, the EmberHacks AI Study Helper and the UTMIST AI^2 Hackathon.",
+    "I wrote the Gemini detection API for the EmberHacks AI Study Helper and reworked our agent's reward function for the UTMIST AI^2 Hackathon in Python. I also used it for Painting Prediction, a question-validation script for the Trivia Game, and the 30+ tests of Bash Terminal Recreation.",
   ),
   skill(
     "java",
@@ -39,7 +40,7 @@ export const skills: Skill[] = [
     "language",
     "#ED8B00",
     "Java is a statically typed, object-oriented language that runs on the Java Virtual Machine.",
-    "I used Java for DeadKnight, the roguelite platformer I built with a team of 3. I also used it for the 3D Software Rasterizer, and for the FNAF Project and Pong from school.",
+    "I designed the 6 enemy types and their navigation in DeadKnight, a roguelite platformer built by a team of 3. I also ported a C++ tutorial engine to Java for the 3D Software Rasterizer, and made the FNAF Project and Pong for school.",
   ),
   skill(
     "mips-asm",
@@ -55,7 +56,7 @@ export const skills: Skill[] = [
     "language",
     "#A8B9CC",
     "C is a low-level, compiled language that gives direct control over memory. Operating systems and embedded software are commonly written in it.",
-    "I wrote Bash Terminal Recreation in C from scratch. It is a Unix-style shell with core commands, shell variables and background processes.",
+    "I wrote Bash Terminal Recreation in C, a Unix-style shell with built-in commands, pipes, signals and background processes. I checked it for memory errors with Valgrind.",
   ),
   skill(
     "cpp",
@@ -71,7 +72,7 @@ export const skills: Skill[] = [
     "language",
     ORANGE,
     "SQL is the standard language for querying and changing data in relational databases.",
-    "I wrote parameterized SQL in the Full-Stack Todo List, with a composite key and index on user, date and order.",
+    "I wrote the parameterized SQL for the Full-Stack Todo List's PostgreSQL database. Its table is keyed on a composite (user, date, id) primary key, so each day's list loads in one index scan.",
   ),
   skill(
     "typescript",
@@ -79,7 +80,7 @@ export const skills: Skill[] = [
     "language",
     "#3178C6",
     "TypeScript is a typed superset of JavaScript that compiles to plain JavaScript. Its type checker catches many mistakes before the code runs.",
-    "I used TypeScript for the Full-Stack Todo List UI and for the Invoice Creator app. I also used it for the Trivia Game and Honeypot, and this website is written in it with strict checking on.",
+    "I wrote the Full-Stack Todo List client and most of the Invoice Creator in TypeScript, and rebuilt the Trivia Game's answer checker in it. I also used it for Honeypot and the Educational Video Generator, and this website is written in it with strict checking on.",
   ),
   skill(
     "javascript",
@@ -111,7 +112,6 @@ export const skills: Skill[] = [
     "language",
     "#276DC3",
     "R is a language and environment for statistical computing and graphics.",
-    "R is among the languages I list on my resume.",
   ),
   skill(
     "csharp",
@@ -129,7 +129,7 @@ export const skills: Skill[] = [
     "framework",
     "#61DAFB",
     "React is a JavaScript library for building user interfaces from components.",
-    "I built the Full-Stack Todo List UI and the Invoice Creator app in React. I also used React for the Trivia Game. The todo list has a date-navigable view with drag-and-drop reordering.",
+    "I built the Full-Stack Todo List client in React, with a date-navigable view and drag-and-drop reordering. In the Invoice Creator I wrote the React auto-save hook, which cut database writes 51% and stopped duplicate invoices under rapid edits.",
   ),
   skill(
     "nextjs",
@@ -137,7 +137,7 @@ export const skills: Skill[] = [
     "framework",
     "#000000",
     "Next.js is a React framework that adds routing, server rendering and static export.",
-    "I used Next.js for the Trivia Game and for this website. This website is a Next.js app configured for static export.",
+    "This website is a Next.js app exported as a static site. I also worked in the Trivia Game's Next.js codebase, where I rebuilt its answer checker.",
   ),
   skill(
     "express",
@@ -145,7 +145,7 @@ export const skills: Skill[] = [
     "framework",
     "#000000",
     "Express is a minimal web framework for Node.js that handles routing and middleware.",
-    "I built the REST API for the Full-Stack Todo List with Express on Node.js. It validates Google sign-in tokens on the server and checks request bodies.",
+    "I built the REST API for the Full-Stack Todo List with Express on Node.js. It exchanges Google sign-in tokens for signed JWTs and rate-limits sign-in attempts.",
   ),
   skill(
     "nodejs",
@@ -153,7 +153,7 @@ export const skills: Skill[] = [
     "framework",
     "#5FA04E",
     "Node.js is a JavaScript runtime that runs outside the browser, built on the V8 engine.",
-    "I used Node.js for the Full-Stack Todo List backend and for Honeypot. The todo list API runs on Express.",
+    "I used Node.js for the Full-Stack Todo List backend and for Honeypot. Both run Express servers.",
   ),
   skill(
     "unity",
@@ -177,7 +177,6 @@ export const skills: Skill[] = [
     "framework",
     ORANGE,
     "PartyKit is a platform for building real-time multiplayer applications on edge servers.",
-    "I used PartyKit for real-time multiplayer in the Trivia Game. Its rooms hold up to 8 players.",
   ),
 
   // Libraries
@@ -203,7 +202,7 @@ export const skills: Skill[] = [
     "library",
     "#EE4C2C",
     "PyTorch is an open-source machine learning library for building and training neural networks.",
-    "I trained a recurrent neural network with PyTorch for the UTMIST AI^2 Hackathon. It ran for 5M+ training iterations.",
+    "I trained a recurrent PPO (LSTM) agent with Stable-Baselines3, which runs on PyTorch, for the UTMIST AI^2 Hackathon. Reworking its reward function raised its win rate against the scripted baseline from 12% to 42%.",
   ),
   skill(
     "scikit-learn",
@@ -211,7 +210,7 @@ export const skills: Skill[] = [
     "library",
     "#F7931E",
     "scikit-learn is a Python library of classic machine learning algorithms and tools for evaluating them.",
-    "I used scikit-learn in Painting Prediction, where my team tested 5 deterministic models. They included Decision Trees and Bayes Classifiers.",
+    "I used scikit-learn in Painting Prediction, where my team compared 5 models. They included decision trees and Bayes classifiers.",
   ),
   skill(
     "opencv",
@@ -219,7 +218,7 @@ export const skills: Skill[] = [
     "library",
     "#5C3EE8",
     "OpenCV is a computer vision library for processing images and video.",
-    "I used OpenCV in the EmberHacks AI Study Helper, which works on webcam frames. I prototyped frame-gating that compares downscaled grayscale frames to cut model calls.",
+    "I used OpenCV in the EmberHacks AI Study Helper, where my detection API encodes each webcam frame as a JPEG before sending it to Gemini. The frames come from the app's live OpenCV camera loop.",
   ),
   skill(
     "mediapipe",
@@ -227,7 +226,6 @@ export const skills: Skill[] = [
     "library",
     "#0097A7",
     "MediaPipe is a Google library of ready-made machine learning pipelines for vision tasks such as face and hand tracking.",
-    "I used MediaPipe Face Mesh in the EmberHacks AI Study Helper. It tracks gaze to minimize token usage.",
   ),
   skill(
     "dexie",
@@ -235,7 +233,7 @@ export const skills: Skill[] = [
     "library",
     ORANGE,
     "Dexie is a wrapper around the browser's IndexedDB database that adds a simpler API and versioned schemas.",
-    "I used Dexie for the Invoice Creator's IndexedDB storage. The schema evolved through 6 versioned migrations, driven by feedback from the business owner.",
+    "I built the Invoice Creator's IndexedDB storage on Dexie, including all 6 schema versions and the 5 migrations between them. Replaying every past schema version in a test database showed the migrations kept all 1,840 invoices and 4,421 line items.",
   ),
   skill(
     "java-swing",
@@ -243,7 +241,7 @@ export const skills: Skill[] = [
     "library",
     "#ED8B00",
     "Swing is Java's built-in toolkit for desktop graphical interfaces and 2D drawing.",
-    "I used Java Swing in the 3D Software Rasterizer to manage the rendering loop and frame updates. I also used it for the FNAF Project.",
+    "I used Java Swing in the 3D Software Rasterizer for the window, the rendering loop and multi-key input. I also used it for the FNAF Project.",
   ),
   skill(
     "gemini-api",
@@ -251,7 +249,7 @@ export const skills: Skill[] = [
     "library",
     "#8E75B2",
     "The Gemini API gives programs access to Google's Gemini family of AI models.",
-    "I used the Gemini API in the Trivia Game to generate questions, sending 10 per call. In the EmberHacks AI Study Helper I built a 3-stage Gemini pipeline for focus detection.",
+    "I built the EmberHacks AI Study Helper's detection API, which sends a webcam frame to Gemini and gets back a schema-enforced verdict and TA warning in one call. I also wrote a Gemini script that validates and regenerates answer sets for the Trivia Game's question bank.",
   ),
 
   // Tools
@@ -261,7 +259,7 @@ export const skills: Skill[] = [
     "tool",
     "#F05032",
     "Git is a distributed version control system that tracks changes to source code.",
-    "I used git on DeadKnight with a team of 3, working through feature branches and pull requests. I also used it for the UTMIST AI^2 Hackathon, where I read and contributed to a new codebase with a partner.",
+    "I used git on DeadKnight with a team of 3, working through feature branches and 26 merged pull requests. I also used it for the UTMIST AI^2 Hackathon, where I read and contributed to a new codebase with a partner.",
   ),
   skill(
     "github",
@@ -269,7 +267,7 @@ export const skills: Skill[] = [
     "tool",
     "#181717",
     "GitHub is a platform for hosting Git repositories and collaborating on code through pull requests.",
-    "I used GitHub for DeadKnight, where our team merged 26 pull requests. I coordinated work through feature branches, pull requests and merges.",
+    "I used GitHub for DeadKnight, where our team of 3 merged 26 pull requests from 15 feature branches. I coordinated my work there through branches, pull requests and merges.",
   ),
   skill(
     "bash",
@@ -285,7 +283,6 @@ export const skills: Skill[] = [
     "tool",
     "#007ACC",
     "Visual Studio Code is a free, extensible source code editor from Microsoft.",
-    "I use Visual Studio Code as one of my editors.",
   ),
   skill(
     "intellij",
@@ -293,7 +290,6 @@ export const skills: Skill[] = [
     "tool",
     "#000000",
     "IntelliJ IDEA is an integrated development environment from JetBrains, built mainly for Java.",
-    "IntelliJ IDEA is one of the editors I list.",
   ),
   skill(
     "pycharm",
@@ -301,7 +297,6 @@ export const skills: Skill[] = [
     "tool",
     "#000000",
     "PyCharm is an integrated development environment from JetBrains for Python.",
-    "PyCharm is one of the editors I list.",
   ),
   skill(
     "eclipse",
@@ -309,7 +304,6 @@ export const skills: Skill[] = [
     "tool",
     "#2C2255",
     "Eclipse is an open-source integrated development environment, widely used for Java.",
-    "Eclipse is one of the editors I list.",
   ),
   skill(
     "ssh",
@@ -317,7 +311,6 @@ export const skills: Skill[] = [
     "tool",
     ORANGE,
     "SSH is a protocol for securely logging in to and running commands on remote machines.",
-    "I list SSH, including SSH remote development, among my tools.",
   ),
   skill(
     "docker",
@@ -325,7 +318,7 @@ export const skills: Skill[] = [
     "tool",
     "#2496ED",
     "Docker packages applications and their dependencies into containers. Docker Compose runs several containers together.",
-    "I used Docker Compose for the Full-Stack Todo List. It starts the client, API and database with one command.",
+    "I used Docker Compose for the Full-Stack Todo List. It runs the client, API and database as 3 services that start with one command.",
   ),
   skill(
     "valgrind",
@@ -341,7 +334,7 @@ export const skills: Skill[] = [
     "tool",
     "#4169E1",
     "PostgreSQL is an open-source relational database known for standards compliance and reliability.",
-    "I used PostgreSQL as the database for the Full-Stack Todo List. The Trivia Game keeps its question bank in PostgreSQL through Supabase.",
+    "I used PostgreSQL as the database for the Full-Stack Todo List. Keying its table on a composite (user, date, id) primary key made per-day reads 32× faster on 150k rows.",
   ),
   skill(
     "nginx",
@@ -373,7 +366,6 @@ export const skills: Skill[] = [
     "tool",
     "#217346",
     "Microsoft Excel is a spreadsheet application for organizing, calculating and charting data.",
-    "I list Microsoft Excel among my tools.",
   ),
   skill(
     "powerpoint",
@@ -381,7 +373,6 @@ export const skills: Skill[] = [
     "tool",
     "#B7472A",
     "Microsoft PowerPoint is a presentation application for building slide decks.",
-    "I list Microsoft PowerPoint among my tools.",
   ),
   skill(
     "sharepoint",
@@ -389,7 +380,6 @@ export const skills: Skill[] = [
     "tool",
     "#0078D4",
     "SharePoint is a Microsoft platform for sharing documents and collaborating within organizations.",
-    "I list SharePoint among my tools.",
   ),
 
   // Practices
@@ -399,7 +389,7 @@ export const skills: Skill[] = [
     "practice",
     ORANGE,
     "Object-oriented programming organizes code into objects that combine data with the behaviour that works on it.",
-    "I applied object-oriented programming practices in DeadKnight for clear code and communication between programmers.",
+    "I built all 6 enemy types in DeadKnight on a shared Enemy base class and spawn manager.",
   ),
   skill(
     "agile",
@@ -407,7 +397,6 @@ export const skills: Skill[] = [
     "practice",
     ORANGE,
     "Agile is a way of building software in short iterations, with frequent feedback and close team communication.",
-    "I list Agile development among my practices.",
   ),
   skill(
     "rest-api",
@@ -415,7 +404,7 @@ export const skills: Skill[] = [
     "practice",
     ORANGE,
     "REST is an architectural style for web APIs that exposes resources through standard HTTP methods.",
-    "I designed the REST API for the Full-Stack Todo List, with 5 endpoints for retrieval, insertion and ordering. It handles malformed input with structured error responses.",
+    "I designed the REST API for the Full-Stack Todo List, with 5 endpoints for sign-in, health checks and reading and saving each day's list. It rejects malformed input with structured error responses.",
   ),
   skill(
     "oauth-jwt",
@@ -423,6 +412,6 @@ export const skills: Skill[] = [
     "practice",
     ORANGE,
     "OAuth lets users sign in through a trusted provider such as Google, and JSON Web Tokens carry the signed session between client and server.",
-    "I added Google OAuth sign-in to the Full-Stack Todo List. The server validates tokens, checks the token audience and then issues signed JWT sessions.",
+    "I added Google OAuth sign-in to the Full-Stack Todo List. The server checks each Google token's audience before issuing a signed JWT session, and it rejected all 27 invalid-session requests in a probe before any database query.",
   ),
 ];

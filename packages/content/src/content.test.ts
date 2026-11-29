@@ -37,7 +37,7 @@ const sentences = (s: string): number => s.trim().split(/(?<=[.!?])\s+/).length;
 const INVENTORY = [
   "bash-shell project 2026-present F - c posix valgrind python",
   "tetris-asm project 2025 F - mips-asm",
-  "trivia-knockouts project 2026-present F - react typescript nextjs python gemini-api postgresql partykit",
+  "trivia-knockouts project 2026-present F - react typescript nextjs python gemini-api",
   "todo-fullstack project 2026-present F - javascript typescript react express nodejs postgresql docker caddy",
   "invoice-creator project 2026-present F - react typescript dexie",
   "painting-ml project 2026 F - python numpy pandas scikit-learn",
@@ -45,7 +45,7 @@ const INVENTORY = [
   "3d-engine project 2023-2024 F 3d-engine java java-swing",
   "competitive-programming competition 2021-present F - python cpp",
   "portfolio-site project 2023-present F - html css react nextjs typescript",
-  "emberhacks hackathon 2026 F - python opencv mediapipe gemini-api",
+  "emberhacks hackathon 2026 F - python opencv gemini-api",
   "utmist-ai2 hackathon 2025 F - python pytorch git",
   "thornhill-cs-club experience 2021-2024 F - -",
   "kortright-volunteer volunteer 2022-2023 - - -",
@@ -114,16 +114,15 @@ const SKILLS = {
 };
 // Not in any entry's tech list, but a source ties them to an entry.
 const LINKED = "sql nginx rest-api oauth-jwt bash oop".split(" ");
-// Nothing in the sources beyond the name.
-const UNSOURCED =
-  "r vscode intellij pycharm eclipse ssh excel powerpoint sharepoint agile".split(
+// No howIUsedIt: the Skills panel shows the description only (ADR-0026).
+const DESCRIPTION_ONLY =
+  "r vscode intellij pycharm eclipse ssh excel powerpoint sharepoint agile partykit mediapipe".split(
     " ",
   );
 
 const shortTitle = (title: string): string =>
   title.split(/ --| \(| in | for | with /)[0].toLowerCase();
 const FIRST_PERSON = /\b(I|my)\b/;
-const allShortTitles = content.entries.map((e) => shortTitle(e.title));
 
 describe("skills", () => {
   const usage = skillsWithUsage();
@@ -152,20 +151,20 @@ describe("skills", () => {
     }
   });
 
-  it("exactly these 16 skills have no entry", () => {
+  it("exactly these 18 skills have no entry", () => {
     const unused = usage
       .filter((s) => s.usedIn.length === 0)
       .map((s) => s.id)
       .sort();
-    expect(unused).toEqual([...LINKED, ...UNSOURCED].sort());
+    expect(unused).toEqual([...LINKED, ...DESCRIPTION_ONLY].sort());
   });
 
-  it("every skill is used or described", () => {
+  it("howIUsedIt is set on every skill except the 12 description-only ones (ADR-0026)", () => {
+    expect(DESCRIPTION_ONLY).toHaveLength(12);
     for (const s of usage) {
-      expect(
-        s.usedIn.length > 0 || (s.howIUsedIt ?? "").trim() !== "",
-        s.id,
-      ).toBe(true);
+      expect(s.howIUsedIt === undefined, s.id).toBe(
+        DESCRIPTION_ONLY.includes(s.id),
+      );
     }
   });
 
@@ -178,7 +177,7 @@ describe("skills", () => {
 
   it("used skills say how and name an entry that uses them", () => {
     const used = usage.filter((s) => s.usedIn.length > 0);
-    expect(used).toHaveLength(33);
+    expect(used).toHaveLength(31);
     for (const s of used) {
       const copy = s.howIUsedIt ?? "";
       expect(copy, s.id).toMatch(FIRST_PERSON);
@@ -204,18 +203,6 @@ describe("skills", () => {
       const s = content.skills.find((x) => x.id === id);
       expect(s?.howIUsedIt?.toLowerCase(), id).toContain(entryFor[id]);
       expect(s?.howIUsedIt, id).toMatch(FIRST_PERSON);
-    }
-  });
-
-  it("unsourced skills stay honest", () => {
-    for (const id of UNSOURCED) {
-      const s = content.skills.find((x) => x.id === id);
-      const copy = s?.howIUsedIt ?? "";
-      expect(sentences(copy), id).toBe(1);
-      expect(copy, id).toMatch(FIRST_PERSON);
-      for (const t of allShortTitles) {
-        expect(copy.toLowerCase(), `${id}: ${t}`).not.toContain(t);
-      }
     }
   });
 

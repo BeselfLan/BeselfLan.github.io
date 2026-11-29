@@ -107,15 +107,19 @@ describe("SkillPanel", () => {
     expect(screen.queryByRole("heading", { name: "Used in" })).toBeNull();
   });
 
-  it("no usage, no section", () => {
+  it("excel: no entry and no howIUsedIt, so the description alone", () => {
     const { el } = setup({ skillId: "excel" });
     render(el());
     expect(skill("excel").usedIn).toHaveLength(0);
+    expect(skill("excel").howIUsedIt).toBeUndefined();
     expect(h3(skill("excel").name)).toBeTruthy();
+    expect(h4("What it is").nextElementSibling?.textContent).toBe(
+      skill("excel").description,
+    );
+    expect(
+      screen.queryByRole("heading", { name: "How I've used it" }),
+    ).toBeNull();
     expect(screen.queryByRole("heading", { name: "Used in" })).toBeNull();
-    // The other two sections stay.
-    expect(h4("What it is")).toBeTruthy();
-    expect(h4("How I've used it")).toBeTruthy();
   });
 
   it("practice: shows the Practice chip", () => {
