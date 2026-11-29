@@ -196,14 +196,14 @@ describe("ProjectsApp", () => {
     expect(count(container)).toBe("3 items");
 
     press("Projects");
-    expect(count(container)).toBe("17 items");
+    expect(count(container)).toBe("16 items");
 
     press("All");
-    expect(count(container)).toBe("23 items");
+    expect(count(container)).toBe("22 items");
     const all = ids(container);
-    expect(all).toHaveLength(23);
+    expect(all).toHaveLength(22);
     expect(all[13]).toBe("kortright-volunteer");
-    expect(all[22]).toBe("stock-change-predictor");
+    expect(all[21]).toBe("edu-video-generator");
   });
 
   it("draws an icon for featured entries and a tile for the others", () => {
@@ -219,7 +219,7 @@ describe("ProjectsApp", () => {
     expect(pong.querySelector("[data-icon-tile]")?.textContent).toBe("P");
     expect(pong.querySelector("img")).toBeNull();
     expect(container.querySelectorAll("img")).toHaveLength(13);
-    expect(container.querySelectorAll("[data-icon-tile]")).toHaveLength(10);
+    expect(container.querySelectorAll("[data-icon-tile]")).toHaveLength(9);
   });
 
   it("selects the entry that the args name", () => {
@@ -332,7 +332,7 @@ describe("ProjectsApp", () => {
     const { container } = render(ui(api, args));
     press("Projects");
     press("All");
-    expect(ids(container)).toHaveLength(23);
+    expect(ids(container)).toHaveLength(22);
     expect(staticContent.entries().map((e) => e.id)).toEqual(BEFORE.all);
     expect(staticContent.featuredEntries().map((e) => e.id)).toEqual(
       BEFORE.featured,
@@ -404,15 +404,15 @@ describe("ProjectsApp", () => {
     expect(front(container)).toBe("emberhacks");
 
     press("All");
-    expect(index(container)).toBe("1 / 23");
+    expect(index(container)).toBe("1 / 22");
     fireEvent.click(item(container, "pong"));
     frames(1000);
-    expect(index(container)).toBe("18 / 23");
+    expect(index(container)).toBe("18 / 22");
 
     // The selected entry stays in front, with no animation.
     press("Projects");
     expect(front(container)).toBe("pong");
-    expect(index(container)).toBe("12 / 17");
+    expect(index(container)).toBe("12 / 16");
     expect(selected(container)).toEqual(["pong"]);
     expect(vi.getTimerCount()).toBe(0);
   });

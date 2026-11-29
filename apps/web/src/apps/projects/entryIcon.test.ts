@@ -69,9 +69,9 @@ describe("tileColour", () => {
     expect(tileColour("fnaf-project")).toBe("#B23A12");
   });
 
-  it("spreads the ten entries without a drawn icon over 5 colours", () => {
-    expect(plain).toHaveLength(10);
-    expect(new Set(plain.map((e) => tileColour(e.id))).size).toBe(5);
+  it("spreads the nine entries without a drawn icon over 4 colours", () => {
+    expect(plain).toHaveLength(9);
+    expect(new Set(plain.map((e) => tileColour(e.id))).size).toBe(4);
   });
 });
 
@@ -99,7 +99,7 @@ describe("tileInitials", () => {
 
 describe("hasDrawnIcon", () => {
   it("follows featured, for every entry", () => {
-    expect(entries.length).toBe(23);
+    expect(entries.length).toBe(22);
     for (const e of entries) expect(hasDrawnIcon(e), e.id).toBe(e.featured);
     expect(entries.filter(hasDrawnIcon)).toHaveLength(13);
   });

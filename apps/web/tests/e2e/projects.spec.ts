@@ -99,16 +99,16 @@ test("the chips filter the entries", async ({ page }) => {
   await expect(count(page)).toHaveText("2 items");
 
   await chip(page, "All").click();
-  await expect(entries(page)).toHaveCount(23);
-  await expect(count(page)).toHaveText("23 items");
+  await expect(entries(page)).toHaveCount(22);
+  await expect(count(page)).toHaveText("22 items");
 
   // Pong has no drawn icon: a tile of its initial, and no image.
   const pong = win(page).locator('[data-entry-id="pong"]');
   await expect(pong.locator("[data-icon-tile]")).toHaveText("P");
   await expect(pong.locator("img")).toHaveCount(0);
-  // Thirteen drawn icons stay, and ten entries have a tile.
+  // Thirteen drawn icons stay, and nine entries have a tile.
   await expect(win(page).locator("img")).toHaveCount(13);
-  await expect(win(page).locator("[data-icon-tile]")).toHaveCount(10);
+  await expect(win(page).locator("[data-icon-tile]")).toHaveCount(9);
 });
 
 test("an item link selects it", async ({ page }) => {
@@ -232,7 +232,7 @@ test("a link to an item that is not featured opens All at that item", async ({
 }) => {
   await openProjects(page, "&item=pong");
   await expect(chip(page, "All")).toHaveAttribute("aria-pressed", "true");
-  await expect(indicator(page)).toHaveText(/^18 \/ 23\b/);
+  await expect(indicator(page)).toHaveText(/^18 \/ 22\b/);
   await expect(inFront(page)).toHaveAttribute("data-entry-id", "pong");
   await expect(entry(page, "pong")).toHaveAttribute("data-selected", "");
 });
@@ -270,8 +270,8 @@ test("the chips rebuild the ring", async ({ page }) => {
   await expect(inFront(page)).toHaveAttribute("data-entry-id", "emberhacks");
 
   await chip(page, "All").click();
-  await expect(indicator(page)).toHaveText(/^1 \/ 23\b/);
-  await expect(entries(page)).toHaveCount(23);
+  await expect(indicator(page)).toHaveText(/^1 \/ 22\b/);
+  await expect(entries(page)).toHaveCount(22);
   await settle(entry(page, "bash-shell"));
 
   // The widest ring fills the stage with 15 units to spare (#81). Every item
@@ -286,7 +286,7 @@ test("the chips rebuild the ring", async ({ page }) => {
       items: [...root.querySelectorAll("[data-entry-id]")].map(rect),
     };
   });
-  expect(boxes.items).toHaveLength(23);
+  expect(boxes.items).toHaveLength(22);
   for (const b of boxes.items) {
     expect(b.left).toBeGreaterThanOrEqual(boxes.stage.left - 1);
     expect(b.right).toBeLessThanOrEqual(boxes.stage.right + 1);

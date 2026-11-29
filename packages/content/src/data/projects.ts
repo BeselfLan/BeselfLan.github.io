@@ -312,18 +312,4 @@ export const projects: Entry[] = [
     featured: false,
     order: 220,
   },
-  {
-    id: "stock-change-predictor",
-    kind: "project",
-    title: "Stock Change Predictor",
-    period: { start: "2026" },
-    tech: ["python"],
-    summary:
-      "A planned Python project to predict changes in stock prices; its repository has no code yet.",
-    bullets: [],
-    links: { github: "https://github.com/BeselfLan/StockChangePredictor" },
-    icon: "/icons/entries/stock-change-predictor.svg",
-    featured: false,
-    order: 230,
-  },
 ];

@@ -329,14 +329,14 @@ describe("boot script lines", () => {
           l.group === "hackathons" ||
           l.ids[0] === "thornhill-cs-club"),
     );
-    expect(labelled).toHaveLength(16 + 2 + 1);
+    expect(labelled).toHaveLength(15 + 2 + 1);
     const column = (l: BootLine): number => {
       const e = entry(l.ids[0]);
       return l.text.lastIndexOf(e.bootLabel ?? e.title);
     };
-    // The longest left part is "Mounted /projects/stock-change-predictor".
-    for (const l of labelled) expect(column(l), l.text).toBe(42);
-    for (const l of labelled) expect(l.text.slice(38, 42)).toMatch(/\s{2}$/);
+    // The longest left part is "Mounted /projects/edu-video-generator".
+    for (const l of labelled) expect(column(l), l.text).toBe(39);
+    for (const l of labelled) expect(l.text.slice(35, 39)).toMatch(/\s{2}$/);
   });
 
   it("widens the label column for a longer name", () => {
@@ -463,8 +463,8 @@ describe("boot script timing", () => {
       },
       year: 2026,
     });
-    expect(script).toHaveLength(57);
-    expect(calls).toHaveLength(57);
+    expect(script).toHaveLength(56);
+    expect(calls).toHaveLength(56);
 
     // The first line's jitter is the first value, so the order is the line order.
     const first = buildBootScript(staticContent, {
@@ -539,6 +539,6 @@ describe("boot script randomness and clock", () => {
   it("uses Math.random for the jitter when none is given", () => {
     const random = vi.spyOn(Math, "random").mockReturnValue(0.5);
     buildBootScript(staticContent, { year: 2026 });
-    expect(random).toHaveBeenCalledTimes(57);
+    expect(random).toHaveBeenCalledTimes(56);
   });
 });

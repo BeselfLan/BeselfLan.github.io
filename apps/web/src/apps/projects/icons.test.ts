@@ -101,7 +101,7 @@ describe("entry icon files", () => {
   });
 
   it("has no file for an entry without a drawn icon", () => {
-    expect(plain).toHaveLength(10);
+    expect(plain).toHaveLength(9);
     for (const e of plain) {
       expect(
         existsSync(`${publicDir}${e.icon}`),
