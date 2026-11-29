@@ -50,15 +50,15 @@ describe("entriesFor", () => {
     // entries() lists the experiences last, so an unsorted result has
     // fnaf-project at index 12.
     const list = ids("all");
-    expect(list).toHaveLength(23);
+    expect(list).toHaveLength(22);
     expect(list[12]).toBe("thornhill-cs-club");
     expect(list[13]).toBe("kortright-volunteer");
-    expect(list[22]).toBe("stock-change-predictor");
+    expect(list[21]).toBe("edu-video-generator");
   });
 
   it("puts the competitions under Projects, in order", () => {
     const list = ids("project");
-    expect(list).toHaveLength(17);
+    expect(list).toHaveLength(16);
     // Between 3d-engine and portfolio-site, not appended after the projects.
     expect(list[8]).toBe("competitive-programming");
     expect(list[7]).toBe("3d-engine");
