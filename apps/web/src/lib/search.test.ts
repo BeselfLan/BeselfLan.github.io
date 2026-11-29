@@ -354,11 +354,21 @@ describe("every record", () => {
     expect(seen.size).toBe(index.size);
   });
 
+  it("is found by its own id", () => {
+    // A certification has no id of its own: its id is its list position.
+    for (const r of index.records) {
+      if (r.source === "certification") continue;
+      expect(keysOf(r.id, Infinity), r.key).toContain(r.key);
+    }
+    expect(keysOf("trivia-knockouts", 1)).toEqual(["entry:trivia-knockouts"]);
+  });
+
   it("opens a registered app, and its args survive the deep link", () => {
     let entries = 0;
     let skills = 0;
     for (const [title] of titles) {
       for (const r of searchContent(index, title, { limit: Infinity })) {
+        expect(r.key).toBe(`${r.source}:${r.id}`);
         const def = getApp(r.target.appId);
         expect(def, `${r.key} opens ${r.target.appId}`).toBeDefined();
         const link = def?.deepLink;
@@ -468,12 +478,12 @@ describe("fixtures: ranks and ties", () => {
         entry({
           id: "r6",
           title: "Zeta",
-          summary: "Caught in a net.",
+          summary: "Caught in a NET.",
           order: 1,
         }),
         entry({ id: "r5", title: "Planet", order: 2 }),
         entry({ id: "r4", title: "Gamma", tech: ["net"], order: 3 }),
-        entry({ id: "r3", title: "Big Net Day", order: 4 }),
+        entry({ id: "r3", title: "Planet Net Day", order: 4 }),
         entry({ id: "r2", title: "Network Tools", order: 5 }),
       ],
       [skill("net", "Net")],
@@ -588,6 +598,17 @@ describe("fixtures: ranks and ties", () => {
       entry({ id: "u1", title: "Undated", period: { start: "unknown" } }),
     ]);
     expect(searchContent(idx, "undated")[0].detail).toBe("Project");
+  });
+
+  it("gives one year for a range inside one year", () => {
+    const idx = fixtureIndex([
+      entry({
+        id: "y1",
+        title: "Sameyear",
+        period: { start: "2025-01", end: "2025-06" },
+      }),
+    ]);
+    expect(searchContent(idx, "sameyear")[0].detail).toBe("Project · 2025");
   });
 });
 
