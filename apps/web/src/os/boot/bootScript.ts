@@ -2,9 +2,10 @@
 //
 // `buildBootScript` turns the content provider into one `BootLine` per log
 // line: the flavour lines, then one group per kind of record, each with a
-// header, then the summary. It is pure: no React, no DOM, no store. Every
-// string comes from the content package, so a phone number can never get in
-// (D18); nothing here reads `info.txt`.
+// header, then the summary. The projects group lists the featured entries and
+// then one line for the rest (ADR-0028). It is pure: no React, no DOM, no
+// store. Every string comes from the content package, so a phone number can
+// never get in (D18); nothing here reads `info.txt`.
 //
 // Call it from a client effect, never at module scope and never during render
 // (plan 9). The year and the jitter come from the clock and `Math.random`, and
@@ -16,10 +17,10 @@ import type { ContentProvider } from "@/content/provider";
 
 // Timing (ADR-0027, which amends plan 3.3 and #73). A line's time grows with
 // its words, so a long line stays on screen long enough to read. The header
-// pauses count inside the total. Today's 59 lines take 12,388 ms; the band for
-// today's content is 11-14 s, and bootScript.test.ts fails outside it, which is
-// the cue to retune. Override: change the constants here, the one place they
-// live, and update the ADR.
+// pauses count inside the total. Today's 54 lines take 11,670 ms (ADR-0028);
+// the band for today's content is 11-14 s, and bootScript.test.ts fails outside
+// it, which is the cue to retune. Override: change the constants here, the one
+// place they live, and update the ADR.
 
 /** Time every line takes before its words are counted. */
 export const LINE_BASE_MS = 60;
@@ -100,6 +101,16 @@ const HINTS: readonly string[] = [
   "Hint: open Projects > Experience for the roles I've held",
   "Hint: open About for my education and how to reach me",
 ];
+
+/**
+ * The line that stands for the projects the log does not list (ADR-0028). Fixed
+ * UI text with no personal data, like HINTS. "Projects" is the name of a dock
+ * app, and a unit test ties it to the registry.
+ */
+function moreProjects(count: number): string {
+  const noun = count === 1 ? "project" : "projects";
+  return `...and ${count} more ${noun} (open Projects to see them all)`;
+}
 
 /** How a skill category reads in "Loaded <category>: ...". */
 const CATEGORY_PLURAL: Readonly<Record<SkillCategory, string>> = {
@@ -250,13 +261,26 @@ export function buildBootScript(
 
   const flavour = source.bootFlavour().map(flavourDraft);
 
-  const projects = groups.projects.map((e): Draft => ({
-    status: "ok",
-    group: "projects",
-    ids: [e.id],
-    left: `Mounted /projects/${e.id}`,
-    right: withYears(e.bootLabel ?? e.title, e.period),
-  }));
+  // The featured projects get a line each; the rest share one (ADR-0028).
+  // filter copies, so the shared lists are never changed.
+  const projects = groups.projects
+    .filter((e) => e.featured)
+    .map((e): Draft => ({
+      status: "ok",
+      group: "projects",
+      ids: [e.id],
+      left: `Mounted /projects/${e.id}`,
+      right: withYears(e.bootLabel ?? e.title, e.period),
+    }));
+  const hidden = groups.projects.filter((e) => !e.featured);
+  if (hidden.length > 0) {
+    projects.push({
+      status: "ok",
+      group: "projects",
+      ids: hidden.map((e) => e.id),
+      text: moreProjects(hidden.length),
+    });
+  }
 
   const hackathons = groups.hackathons.map((e): Draft => ({
     status: "ok",
