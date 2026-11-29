@@ -86,13 +86,7 @@ export const EntrySchema = z
         message: "featured entries need a known start date",
       });
     }
-    if (entry.bullets.length === 0) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["bullets"],
-        message: "featured entries need at least one bullet",
-      });
-    }
+    // A featured entry may have no bullets (ADR-0026).
   });
 export type Entry = z.infer<typeof EntrySchema>;
 
@@ -120,7 +114,8 @@ export const SkillSchema = z.strictObject({
   icon: Str,
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
   description: Str,
-  howIUsedIt: Str,
+  // Optional (ADR-0026): when unset, the Skills panel shows the description only.
+  howIUsedIt: Str.optional(),
   level: z.number().int().min(1).max(5).optional(),
   since: PeriodDateSchema.optional(),
 });

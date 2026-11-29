@@ -249,7 +249,7 @@ test("click Python opens the panel, the wall clears it, Escape closes it", async
     panel(page).getByRole("heading", { level: 4, name: "How I've used it" }),
   ).toBeVisible();
   await expect(panel(page)).toContainText(python.description);
-  await expect(panel(page)).toContainText(python.howIUsedIt);
+  await expect(panel(page)).toContainText(python.howIUsedIt!);
   await expect(icon(page, "python")).toHaveAttribute("aria-expanded", "true");
 
   // The wall has had 1.5 s of frames to push every icon out from behind the

@@ -162,9 +162,10 @@ describe("skills", () => {
 
   it("every skill is used or described", () => {
     for (const s of usage) {
-      expect(s.usedIn.length > 0 || s.howIUsedIt.trim() !== "", s.id).toBe(
-        true,
-      );
+      expect(
+        s.usedIn.length > 0 || (s.howIUsedIt ?? "").trim() !== "",
+        s.id,
+      ).toBe(true);
     }
   });
 
@@ -179,12 +180,12 @@ describe("skills", () => {
     const used = usage.filter((s) => s.usedIn.length > 0);
     expect(used).toHaveLength(33);
     for (const s of used) {
-      const copy = s.howIUsedIt.toLowerCase();
-      expect(s.howIUsedIt, s.id).toMatch(FIRST_PERSON);
-      expect(sentences(s.howIUsedIt), s.id).toBeGreaterThanOrEqual(2);
-      expect(sentences(s.howIUsedIt), s.id).toBeLessThanOrEqual(3);
+      const copy = s.howIUsedIt ?? "";
+      expect(copy, s.id).toMatch(FIRST_PERSON);
+      expect(sentences(copy), s.id).toBeGreaterThanOrEqual(2);
+      expect(sentences(copy), s.id).toBeLessThanOrEqual(3);
       expect(
-        s.usedIn.some((e) => copy.includes(shortTitle(e.title))),
+        s.usedIn.some((e) => copy.toLowerCase().includes(shortTitle(e.title))),
         s.id,
       ).toBe(true);
     }
@@ -201,7 +202,7 @@ describe("skills", () => {
     };
     for (const id of LINKED) {
       const s = content.skills.find((x) => x.id === id);
-      expect(s?.howIUsedIt.toLowerCase(), id).toContain(entryFor[id]);
+      expect(s?.howIUsedIt?.toLowerCase(), id).toContain(entryFor[id]);
       expect(s?.howIUsedIt, id).toMatch(FIRST_PERSON);
     }
   });
@@ -240,7 +241,7 @@ describe("skills", () => {
 
   it("copy about this website claims nothing unshipped", () => {
     const about = content.skills.filter((s) =>
-      s.howIUsedIt.toLowerCase().includes("this website"),
+      (s.howIUsedIt ?? "").toLowerCase().includes("this website"),
     );
     expect(about.length).toBeGreaterThan(0);
     for (const s of about) {
