@@ -93,6 +93,8 @@ export interface IndexedRecord {
   tech: readonly string[];
   /** Folded. Empty for records without a summary. */
   summary: string;
+  /** The entry's bullets, folded. Empty for every other record. */
+  bullets: readonly string[];
   /** Tie order across kinds: skill 0, entry 1, app 2, about 3. */
   group: number;
   featured: boolean;
@@ -215,9 +217,18 @@ function byOrder(entries: readonly Entry[]): Entry[] {
     .map(({ entry }) => entry);
 }
 
-/** Dock apps by `dock.order`, then the App Grid only apps in list order. */
+// Apps the index leaves out, by id. Hello is the developer template (plan 2.4),
+// not portfolio content, so a visitor never needs to find it by search. It stays
+// registered and in the App Grid.
+const NOT_INDEXED: ReadonlySet<string> = new Set(["hello"]);
+
+/**
+ * Dock apps by `dock.order`, then the App Grid only apps in list order. The
+ * template app is left out.
+ */
 function indexedApps(apps: readonly SearchApp[]): SearchApp[] {
-  const docked = apps
+  const listed = apps.filter((app) => !NOT_INDEXED.has(app.id));
+  const docked = listed
     .map((app, position) => ({ app, position }))
     .filter(({ app }) => app.dock !== null)
     .sort(
@@ -226,14 +237,16 @@ function indexedApps(apps: readonly SearchApp[]): SearchApp[] {
         a.position - b.position,
     )
     .map(({ app }) => app);
-  const gridOnly = apps.filter((app) => app.dock === null && app.showInAppGrid);
+  const gridOnly = listed.filter(
+    (app) => app.dock === null && app.showInAppGrid,
+  );
   return [...docked, ...gridOnly];
 }
 
 /**
- * Builds the records: every entry, skill, app with a dock or App Grid entry,
- * education, certification and hobby. Build it once and keep it. The result
- * is read-only.
+ * Builds the records: every entry, skill, app with a dock or App Grid entry
+ * (except the Hello template), education, certification and hobby. Build it
+ * once and keep it. The result is read-only.
  */
 export function buildSearchIndex(
   content: SearchContent,
@@ -262,6 +275,7 @@ export function buildSearchIndex(
       ],
       tech: [],
       summary: "",
+      bullets: [],
       group: GROUP.skill,
       featured: false,
       order,
@@ -296,6 +310,7 @@ export function buildSearchIndex(
       ],
       tech,
       summary: fold(entry.summary),
+      bullets: entry.bullets.map(fold),
       group: GROUP.entry,
       featured: entry.featured,
       order,
@@ -315,6 +330,7 @@ export function buildSearchIndex(
       names: [fold(app.name), fold(app.id)],
       tech: [],
       summary: "",
+      bullets: [],
       group: GROUP.app,
       featured: false,
       order,
@@ -336,6 +352,7 @@ export function buildSearchIndex(
       names: [fold(school.school), fold(school.program), fold(school.id)],
       tech: [],
       summary: "",
+      bullets: [],
       group: GROUP.about,
       featured: false,
       order: aboutOrder++,
@@ -353,6 +370,7 @@ export function buildSearchIndex(
       names: [fold(cert.name)],
       tech: [],
       summary: "",
+      bullets: [],
       group: GROUP.about,
       featured: false,
       order: aboutOrder++,
@@ -370,6 +388,7 @@ export function buildSearchIndex(
       names: [fold(hobby.name), fold(hobby.id)],
       tech: [],
       summary: "",
+      bullets: [],
       group: GROUP.about,
       featured: false,
       order: aboutOrder++,
@@ -388,14 +407,15 @@ function atWordStart(field: string, q: string): boolean {
 }
 
 /**
- * How well a folded string `q` matches a record, 1 (best) to 6, or Infinity for
+ * How well a folded string `q` matches a record, 1 (best) to 7, or Infinity for
  * no match. The first rule that fits decides:
  *   1. a title-like field equals it;
  *   2. a title-like field starts with it;
  *   3. a word of a title-like field starts with it;
  *   4. a word of one of the record's tech skills starts with it;
  *   5. a title-like field contains it;
- *   6. the summary contains it.
+ *   6. the summary contains it;
+ *   7. a bullet of the entry contains it.
  */
 function rankOf(record: IndexedRecord, q: string): number {
   const { names } = record;
@@ -405,6 +425,7 @@ function rankOf(record: IndexedRecord, q: string): number {
   if (record.tech.some((t) => atWordStart(t, q))) return 4;
   if (names.some((n) => n.includes(q))) return 5;
   if (record.summary.includes(q)) return 6;
+  if (record.bullets.some((b) => b.includes(q))) return 7;
   return Infinity;
 }
 

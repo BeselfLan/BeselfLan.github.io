@@ -305,7 +305,10 @@ describe("real content: details and targets", () => {
 });
 
 describe("every record", () => {
-  const indexedApps = apps.filter((a) => a.dock !== null || a.showInAppGrid);
+  // Hello is the developer template: registered, but not indexed.
+  const indexedApps = apps.filter(
+    (a) => a.id !== "hello" && (a.dock !== null || a.showInAppGrid),
+  );
   const expectedSize =
     staticContent.entries().length +
     staticContent.skills().length +
@@ -339,6 +342,7 @@ describe("every record", () => {
     expect(titles).toHaveLength(expectedSize);
     expect(new Set(index.records.map((r) => r.key)).size).toBe(index.size);
     expect(index.records.map((r) => r.key)).not.toContain("app:video-player");
+    expect(index.records.map((r) => r.key)).not.toContain("app:hello");
   });
 
   it("is found by its own title", () => {
@@ -471,10 +475,42 @@ describe("the Terminal app", () => {
   });
 });
 
+describe("the Hello template app", () => {
+  it("is in the registry but not in the index", () => {
+    // The precondition: without it, the checks below would pass for nothing.
+    expect(apps.map((a) => a.id)).toContain("hello");
+    expect(index.records.map((r) => r.key)).not.toContain("app:hello");
+    expect(keysOf("hello", Infinity)).not.toContain("app:hello");
+  });
+
+  it("is left out by its id", () => {
+    // The name is not "Hello", so only the id can have left it out.
+    const idx = fixtureIndex(
+      [],
+      [],
+      [
+        { id: "hello", name: "Greeter", dock: null, showInAppGrid: true },
+        { id: "grid", name: "Gridonly", dock: null, showInAppGrid: true },
+      ],
+    );
+    expect(
+      idx.records.filter((r) => r.source === "app").map((r) => r.key),
+    ).toEqual(["app:grid"]);
+  });
+});
+
 describe("fixtures: ranks and ties", () => {
-  it("ranks the six levels, with content order against every level", () => {
+  it("ranks the seven levels, with content order against every level", () => {
     const idx = fixtureIndex(
       [
+        // The lowest `order` of all, so only its rank puts it last.
+        entry({
+          id: "r7",
+          title: "Omega",
+          order: 0,
+          summary: "x",
+          bullets: ["Cast a NET wide."],
+        }),
         entry({
           id: "r6",
           title: "Zeta",
@@ -495,6 +531,7 @@ describe("fixtures: ranks and ties", () => {
       "entry:r4",
       "entry:r5",
       "entry:r6",
+      "entry:r7",
     ]);
   });
 
