@@ -65,11 +65,29 @@ export const FOLDERS = [
 
 // Small builders for the segments, lines and blocks the commands print.
 const text = (value: string): Segment => ({ type: "text", text: value });
+const bold = (value: string): Segment => ({
+  type: "text",
+  text: value,
+  tone: "bold",
+});
 const run = (label: string, command: string): Segment => ({
   type: "run",
   label,
   command,
 });
+const link = (label: string, href: string): Segment => ({
+  type: "link",
+  label,
+  href,
+});
+const lines = (rows: readonly Line[]): CommandResult => ({
+  blocks: [{ type: "lines", lines: rows }],
+});
+
+/** A link as it reads on a card: no protocol and no trailing slash. */
+function bareUrl(url: string): string {
+  return url.replace(/^[a-z][a-z0-9+.-]*:[/][/]/i, "").replace(/\/+$/, "");
+}
 
 /** The first line the terminal prints. `help`, `ls` and `cat bash-shell` are buttons. */
 export const BANNER: Line = [
@@ -109,21 +127,74 @@ export function blockText(block: Block): string {
   return rows.join("\n");
 }
 
-type Handler = (
-  args: string[],
-  word: string,
-  env: TerminalEnv,
-) => CommandResult | Promise<CommandResult>;
+/** What a command is called with: its arguments, the word as typed, and the env. */
+interface Call {
+  args: string[];
+  word: string;
+  env: TerminalEnv;
+}
+type Handler = (call: Call) => CommandResult | Promise<CommandResult>;
 
 const SUDO_LINE =
   "beself is not in the sudoers file. This incident will be reported.";
 
+// One row per command `help` lists, in order. `sudo` is an easter egg and is
+// not listed. A command in RUNNABLE has its word printed as a button that runs
+// the bare command; every other row is plain text.
+const HELP: readonly (readonly [usage: string, description: string])[] = [
+  ["help", "show this list"],
+  ["ls [folder]", "list the folders, or what is in one"],
+  ["cat <id>", "show a project, a skill or about.txt"],
+  ["open <id or words>", "open the best match in its app"],
+  ["search <words>", "list up to 8 matches"],
+  ["whoami", "show who I am"],
+  ["contact", "show my email and GitHub"],
+  ["neofetch", "show a summary with counts"],
+  ["clear", "clear the screen"],
+  ["exit", "close the terminal"],
+];
+const RUNNABLE = new Set(["ls", "whoami", "contact", "neofetch"]);
+const USAGE_WIDTH = 20;
+
+function help(): CommandResult {
+  return lines(
+    HELP.map(([usage, description]) => {
+      const word = usage.split(" ")[0];
+      if (!RUNNABLE.has(word))
+        return [text(usage.padEnd(USAGE_WIDTH) + description)];
+      return [
+        run(word, word),
+        text(
+          usage.slice(word.length).padEnd(USAGE_WIDTH - word.length) +
+            description,
+        ),
+      ];
+    }),
+  );
+}
+
+function whoami({ env }: Call): CommandResult {
+  const { name, tagline } = env.content.profile();
+  return lines([[bold(name)], [text(tagline)]]);
+}
+
+function contact({ env }: Call): CommandResult {
+  const { email, github } = env.content.profile();
+  return lines([
+    [text("Email:  "), link(email, `mailto:${email}`)],
+    [text("GitHub: "), link(bareUrl(github), github)],
+  ]);
+}
+
 // Never a plain object indexed by what was typed: `constructor`, `toString`
 // and `__proto__` would reach Object.prototype.
 const HANDLERS = new Map<string, Handler>([
+  ["help", help],
+  ["whoami", whoami],
+  ["contact", contact],
   ["clear", () => ({ blocks: [], effect: { type: "clear" } })],
   ["exit", () => ({ blocks: [], effect: { type: "exit" } })],
-  ["sudo", () => ({ blocks: [{ type: "lines", lines: [[text(SUDO_LINE)]] }] })],
+  ["sudo", () => lines([[text(SUDO_LINE)]])],
 ]);
 
 function notFound(word: string): CommandResult {
@@ -132,7 +203,7 @@ function notFound(word: string): CommandResult {
     run("help", "help"),
     text(" to see the commands."),
   ];
-  return { blocks: [{ type: "lines", lines: [line] }] };
+  return lines([line]);
 }
 
 /**
@@ -147,6 +218,6 @@ export async function execute(
   if (parsed === null) return { blocks: [] };
   const handler = HANDLERS.get(parsed.name);
   return handler
-    ? handler(parsed.args, parsed.word, env)
+    ? handler({ args: parsed.args, word: parsed.word, env })
     : notFound(parsed.word);
 }
