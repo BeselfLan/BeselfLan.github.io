@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
   EntryKindSchema,
+  SkillCategorySchema,
   type Certification,
   type Entry,
   type EntryKind,
@@ -67,13 +68,17 @@ function envWith(
   const content = { ...staticContent };
   if (over.entries) {
     const entries = over.entries;
-    // Setup, not an expected value: every kind is present, each sorted by order.
+    // Setup, not an expected value: every kind is present, each sorted by
+    // order. The lists are frozen, as the provider says apps must treat them:
+    // a command that sorts one in place throws.
     const byKind = Object.fromEntries(
       EntryKindSchema.options.map((kind) => [
         kind,
-        entries
-          .filter((e) => e.kind === kind)
-          .sort((a, b) => a.order - b.order),
+        Object.freeze(
+          entries
+            .filter((e) => e.kind === kind)
+            .sort((a, b) => a.order - b.order),
+        ),
       ]),
     ) as Record<EntryKind, Entry[]>;
     content.entries = () => entries;
@@ -337,6 +342,314 @@ describe("contact", () => {
       href: "https://github.com/someone/",
     });
   });
+});
+
+describe("ls", () => {
+  it("prints the folders and about.txt on one line", async () => {
+    const result = await execute("ls", real);
+    expect(printed(result)).toEqual([
+      "projects/  hackathons/  experience/  volunteer/  skills/  about.txt",
+    ]);
+    expect(result.effect).toBeUndefined();
+  });
+
+  it("makes each name a button", async () => {
+    expect(runsOf(linesOf(await execute("ls", real)))).toEqual([
+      ["projects/", "ls projects"],
+      ["hackathons/", "ls hackathons"],
+      ["experience/", "ls experience"],
+      ["volunteer/", "ls volunteer"],
+      ["skills/", "ls skills"],
+      ["about.txt", "cat about.txt"],
+    ]);
+  });
+
+  it("has a folder button for every folder in FOLDERS", async () => {
+    const commands = runsOf(linesOf(await execute("ls", real))).map(
+      ([, command]) => command,
+    );
+    expect(commands.slice(0, -1)).toEqual(FOLDERS.map((f) => `ls ${f}`));
+  });
+});
+
+/** The ids, labels and printed titles of an `ls <folder>` listing. */
+async function listing(input: string, env: TerminalEnv = real) {
+  const rows = linesOf(await execute(input, env));
+  const ids = runsOf(rows);
+  return {
+    rows,
+    ids: ids.map(([label]) => label),
+    commands: ids.map(([, c]) => c),
+  };
+}
+const byOrder = (a: Entry, b: Entry): number => a.order - b.order;
+
+describe("ls projects", () => {
+  // From the raw entries, not from entriesByKind, so the test does not repeat
+  // the engine's path. The Projects chip lists projects and competitions.
+  const expected = staticContent
+    .entries()
+    .filter((e) => e.kind === "project" || e.kind === "competition")
+    .sort(byOrder);
+
+  it("lists projects and competitions, sorted by order", async () => {
+    const { ids } = await listing("ls projects");
+    expect(ids).toEqual(expected.map((e) => e.id));
+    expect(ids).toContain("competitive-programming");
+    expect(ids).toContain("bash-shell");
+    expect(ids).toContain("pong");
+    expect(staticContent.entry("bash-shell")?.featured).toBe(true);
+    expect(staticContent.entry("pong")?.featured).toBe(false);
+  });
+
+  it("makes each id a button that runs cat <id>", async () => {
+    const { ids, commands } = await listing("ls projects");
+    expect(commands).toEqual(ids.map((id) => `cat ${id}`));
+  });
+
+  it("starts every title in one column, two after the longest id", async () => {
+    const { rows } = await listing("ls projects");
+    const col = Math.max(...expected.map((e) => e.id.length)) + 2;
+    expect(rows).toHaveLength(expected.length);
+    rows.forEach((row, i) => {
+      const { id, title } = expected[i];
+      expect(lineText(row).slice(col)).toBe(title);
+      expect(lineText(row).slice(id.length, col)).toMatch(/^ +$/);
+      expect(row).toHaveLength(2);
+    });
+  });
+
+  it("sorts by order and not by title, and aligns on its own longest id", async () => {
+    const env = envWith({
+      entries: [
+        entry("zeta", "project", 2, "Aardvark"),
+        entry("alpha-long-id", "competition", 1, "Zebra"),
+        entry("mid", "project", 3, "Middle"),
+      ],
+    });
+    const { rows, ids } = await listing("ls projects", env);
+    expect(ids).toEqual(["alpha-long-id", "zeta", "mid"]);
+    expect(rows.map(lineText)).toEqual([
+      "alpha-long-id  Zebra",
+      "zeta           Aardvark",
+      "mid            Middle",
+    ]);
+  });
+
+  it("puts a project before a competition of the same order", async () => {
+    const env = envWith({
+      entries: [
+        entry("comp", "competition", 1),
+        entry("proj-a", "project", 1),
+        entry("proj-b", "project", 1),
+      ],
+    });
+    expect((await listing("ls projects", env)).ids).toEqual([
+      "proj-a",
+      "proj-b",
+      "comp",
+    ]);
+  });
+});
+
+describe("the other folders", () => {
+  it.each(["hackathon", "experience", "volunteer"] as const)(
+    "ls %s lists the entries of that kind",
+    async (kind) => {
+      const folder = kind === "hackathon" ? "hackathons" : kind;
+      const want = staticContent.entriesByKind()[kind];
+      expect(want.length).toBeGreaterThan(0);
+      const { ids, commands, rows } = await listing(`ls ${folder}`);
+      expect(ids).toEqual(want.map((e) => e.id));
+      expect(commands).toEqual(want.map((e) => `cat ${e.id}`));
+      const col = Math.max(...want.map((e) => e.id.length)) + 2;
+      rows.forEach((row, i) =>
+        expect(lineText(row).slice(col)).toBe(want[i].title),
+      );
+    },
+  );
+
+  it("keeps experience and volunteer apart", async () => {
+    const experience = (await listing("ls experience")).ids;
+    const volunteer = (await listing("ls volunteer")).ids;
+    expect(experience.filter((id) => volunteer.includes(id))).toEqual([]);
+  });
+
+  it("prints nothing for a folder with no entries", async () => {
+    const env = envWith({ entries: [entry("only", "project", 1)] });
+    expect(await execute("ls hackathons", env)).toStrictEqual({ blocks: [] });
+    expect(await execute("ls experience", env)).toStrictEqual({ blocks: [] });
+  });
+
+  it("does not sort or change the lists the provider hands out", async () => {
+    // The fixture's lists are frozen: a sort in place would throw.
+    const env = envWith({
+      entries: [
+        entry("b", "competition", 2),
+        entry("a", "project", 3),
+        entry("c", "project", 1),
+      ],
+    });
+    const before = env.content.entriesByKind().project.map((e) => e.id);
+    expect((await listing("ls projects", env)).ids).toEqual(["c", "b", "a"]);
+    expect(env.content.entriesByKind().project.map((e) => e.id)).toEqual(
+      before,
+    );
+  });
+});
+
+describe("ls skills", () => {
+  const HEADING: Record<SkillCategory, string> = {
+    language: "Languages",
+    framework: "Frameworks",
+    library: "Libraries",
+    tool: "Tools",
+    practice: "Practices",
+  };
+  /** The printed groups: each bold heading with the ids under it. */
+  async function groups(env: TerminalEnv) {
+    const out: { heading: string; ids: string[]; rows: Line[] }[] = [];
+    for (const row of linesOf(await execute("ls skills", env))) {
+      const [first] = row;
+      if (row.length === 1 && first.type === "text" && first.tone === "bold") {
+        out.push({ heading: first.text, ids: [], rows: [] });
+      } else {
+        const group = out[out.length - 1];
+        const [, button] = row;
+        if (button.type !== "run") throw new Error("expected a button");
+        group.ids.push(button.label);
+        group.rows.push(row);
+      }
+    }
+    return out;
+  }
+
+  it("groups the real skills under the schema's headings, in content order", async () => {
+    const skills = staticContent.skills();
+    const want = SkillCategorySchema.options
+      .map((category) => ({
+        heading: HEADING[category],
+        ids: skills.filter((s) => s.category === category).map((s) => s.id),
+      }))
+      .filter((g) => g.ids.length > 0);
+    const got = await groups(real);
+    expect(got.map(({ heading, ids }) => ({ heading, ids }))).toEqual(want);
+    const buttons = runsOf(linesOf(await execute("ls skills", real)));
+    expect(buttons).toHaveLength(skills.length);
+    for (const [label, command] of buttons)
+      expect(command).toBe(`cat ${label}`);
+  });
+
+  it("indents each skill and starts the names in one column", async () => {
+    const skills = staticContent.skills();
+    const col = 2 + Math.max(...skills.map((s) => s.id.length)) + 2;
+    for (const { rows, ids } of await groups(real)) {
+      rows.forEach((row, i) => {
+        const skill = staticContent.skill(ids[i]);
+        expect(row).toHaveLength(3);
+        expect(row[0]).toEqual({ type: "text", text: "  " });
+        expect(lineText(row).slice(col)).toBe(skill?.name);
+        expect(lineText(row).slice(2 + ids[i].length, col)).toMatch(/^ +$/);
+      });
+    }
+  });
+
+  it("prints a heading only for a category that has skills", async () => {
+    const env = envWith({
+      skills: [skill("git", "tool"), skill("c", "language")],
+    });
+    const got = await groups(env);
+    expect(got.map((g) => g.heading)).toEqual(["Languages", "Tools"]);
+  });
+
+  it("follows the schema's order, not the order skills first appear", async () => {
+    const env = envWith({
+      skills: [
+        skill("git", "tool"),
+        skill("python", "language"),
+        skill("react", "framework"),
+        skill("java", "language"),
+      ],
+    });
+    expect(await groups(env)).toEqual([
+      {
+        heading: "Languages",
+        ids: ["python", "java"],
+        rows: expect.any(Array),
+      },
+      { heading: "Frameworks", ids: ["react"], rows: expect.any(Array) },
+      { heading: "Tools", ids: ["git"], rows: expect.any(Array) },
+    ]);
+    // The column is set by the longest id overall: "python" is 6 characters.
+    expect(printed(await execute("ls skills", env))).toEqual([
+      "Languages",
+      "  python  python",
+      "  java    java",
+      "Frameworks",
+      "  react   react",
+      "Tools",
+      "  git     git",
+    ]);
+  });
+
+  it("prints nothing when there are no skills", async () => {
+    expect(await execute("ls skills", envWith({ skills: [] }))).toStrictEqual({
+      blocks: [],
+    });
+  });
+});
+
+describe("the argument of ls", () => {
+  it.each([
+    "LS Projects/",
+    "ls PROJECTS",
+    "ls projects//",
+    "ls projects skills",
+  ])("%s lists projects", async (input) => {
+    const want = await execute("ls projects", real);
+    expect(want.blocks.length).toBeGreaterThan(0);
+    expect((await execute(input, real)).blocks).toEqual(want.blocks);
+  });
+
+  it.each(["ls SKILLS/", "Ls Skills"])("%s lists skills", async (input) => {
+    expect((await execute(input, real)).blocks).toEqual(
+      (await execute("ls skills", real)).blocks,
+    );
+  });
+
+  it.each(["ls about.txt", "ls About.TXT"])(
+    "%s prints about.txt as a button",
+    async (input) => {
+      const result = await execute(input, real);
+      expect(linesOf(result)).toEqual([
+        [{ type: "run", label: "about.txt", command: "cat about.txt" }],
+      ]);
+    },
+  );
+
+  it("says so when there is no such folder", async () => {
+    expect(printed(await execute("ls zzz", real))).toEqual([
+      "ls: cannot access 'zzz': No such file or directory",
+    ]);
+  });
+
+  it("echoes the argument as typed, with its case and its slash", async () => {
+    expect(printed(await execute("ls Zzz/", real))).toEqual([
+      "ls: cannot access 'Zzz/': No such file or directory",
+    ]);
+    expect(printed(await execute("ls /", real))).toEqual([
+      "ls: cannot access '/': No such file or directory",
+    ]);
+  });
+
+  it.each(["constructor", "__proto__", "toString", "hasOwnProperty"])(
+    "ls %s is an error and not an object lookup",
+    async (name) => {
+      expect(printed(await execute(`ls ${name}`, real))).toEqual([
+        `ls: cannot access '${name}': No such file or directory`,
+      ]);
+    },
+  );
 });
 
 describe("sudo", () => {

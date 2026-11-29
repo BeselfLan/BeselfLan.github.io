@@ -2,6 +2,7 @@
 // no React, no DOM and no store. Every fact comes from env.content, which the
 // app is meant to fill from api.content (D9). Nothing imports this module yet.
 import type { ContentProvider } from "@/content/provider";
+import type { Entry, Skill, SkillCategory } from "@beself/content";
 
 export type Tone = "prompt" | "bold";
 /** A piece of a printed line. */
@@ -186,10 +187,104 @@ function contact({ env }: Call): CommandResult {
   ]);
 }
 
+const byOrder = (a: Entry, b: Entry): number => a.order - b.order;
+
+/**
+ * The entries of an entry folder, or undefined when `key` is not one. A switch,
+ * never a plain object indexed by what was typed.
+ */
+function folderEntries(
+  key: string,
+  content: TerminalContent,
+): readonly Entry[] | undefined {
+  const kinds = content.entriesByKind();
+  switch (key) {
+    case "projects":
+      // The Projects app's "Projects" chip lists both kinds (D22). The new
+      // array is sorted, never the provider's own (it is shared with apps).
+      return [...kinds.project, ...kinds.competition].sort(byOrder);
+    case "hackathons":
+      return kinds.hackathon;
+    case "experience":
+      return kinds.experience;
+    case "volunteer":
+      return kinds.volunteer;
+    default:
+      return undefined;
+  }
+}
+
+// The skill categories in the schema's order, with the heading each prints under.
+const SKILL_HEADINGS: readonly (readonly [SkillCategory, string])[] = [
+  ["language", "Languages"],
+  ["framework", "Frameworks"],
+  ["library", "Libraries"],
+  ["tool", "Tools"],
+  ["practice", "Practices"],
+];
+
+/** Spaces that put the next column two characters after the longest id. */
+const gap = (id: string, longest: number): string =>
+  " ".repeat(longest - id.length + 2);
+
+/** An id button and its title. They start in one column, set by the longest id. */
+function entryListing(entries: readonly Entry[]): CommandResult {
+  // An empty folder prints nothing, as it does in bash.
+  if (entries.length === 0) return { blocks: [] };
+  const longest = Math.max(...entries.map((e) => e.id.length));
+  return lines(
+    entries.map((e) => [
+      run(e.id, `cat ${e.id}`),
+      text(gap(e.id, longest) + e.title),
+    ]),
+  );
+}
+
+/** A bold heading for each category that has skills, and its skills under it. */
+function skillListing(skills: readonly Skill[]): CommandResult {
+  if (skills.length === 0) return { blocks: [] };
+  const longest = Math.max(...skills.map((s) => s.id.length));
+  const rows: Line[] = [];
+  for (const [category, heading] of SKILL_HEADINGS) {
+    const group = skills.filter((s) => s.category === category);
+    if (group.length === 0) continue;
+    rows.push([bold(heading)]);
+    for (const s of group) {
+      rows.push([
+        text("  "),
+        run(s.id, `cat ${s.id}`),
+        text(gap(s.id, longest) + s.name),
+      ]);
+    }
+  }
+  return lines(rows);
+}
+
+/** `projects/  hackathons/  ...  about.txt`, each name a button. */
+const FOLDER_LINE: Line = [
+  ...FOLDERS.flatMap((f): Segment[] => [run(`${f}/`, `ls ${f}`), text("  ")]),
+  run("about.txt", "cat about.txt"),
+];
+
+function ls({ args, env }: Call): CommandResult {
+  const arg = args[0];
+  if (arg === undefined) return lines([FOLDER_LINE]);
+  // Case does not matter, and `projects/` and `projects//` are the folder.
+  const key = arg.toLowerCase().replace(/\/+$/, "");
+  if (key === "about.txt") return lines([[run("about.txt", "cat about.txt")]]);
+  if (key === "skills") return skillListing(env.content.skills());
+  const entries = folderEntries(key, env.content);
+  if (entries) return entryListing(entries);
+  return lines([
+    [text(`ls: cannot access '${arg}': No such file or directory`)],
+  ]);
+}
+
 // Never a plain object indexed by what was typed: `constructor`, `toString`
 // and `__proto__` would reach Object.prototype.
 const HANDLERS = new Map<string, Handler>([
   ["help", help],
+  ["ls", ls],
   ["whoami", whoami],
   ["contact", contact],
   ["clear", () => ({ blocks: [], effect: { type: "clear" } })],
