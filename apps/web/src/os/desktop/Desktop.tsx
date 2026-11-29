@@ -11,6 +11,7 @@ import { Dock } from "./Dock";
 import { useFocusFollowsWindow, useFocusOrder } from "./focusOrder";
 import { Notifications } from "./Notifications";
 import { Signature } from "./Signature";
+import { StartHere } from "./StartHere";
 import { TopBar } from "./TopBar";
 import { Wallpaper } from "./Wallpaper";
 import { useWelcome } from "./welcome";
@@ -26,20 +27,21 @@ const openDesktopMenu = (e: MouseEvent<HTMLDivElement>) => {
 // The desktop surface (plan 4.1, #77). `children` is the window layer, and it
 // is rendered exactly once. The layer is `isolate`, so whatever is rendered
 // AFTER `children` paints above every window, and whatever is rendered before
-// it paints below. So the wallpaper and the signature go before `children`;
-// the top bar, the dock, the toasts, the App Grid, the context menu and the
-// Alt+Tab strip go after it, in that order, so the grid paints over the dock
-// and the toasts, the menu over the grid, and the strip over everything. The
-// toasts sit between the dock and the grid (#101).
+// it paints below. So the wallpaper, the signature and the Start here card go
+// before `children` (the card paints under every window and every later layer,
+// #165); the top bar, the dock, the toasts, the App Grid, the context menu and
+// the Alt+Tab strip go after it, in that order, so the grid paints over the
+// dock and the toasts, the menu over the grid, and the strip over everything.
+// The toasts sit between the dock and the grid (#101).
 // The root has no z-index and no `isolate`, so it adds nothing to the stacking.
 // Tab does not follow this paint order: useFocusOrder walks the top bar, the
-// dock, the windows by z and the toasts (plan 4.8, #102).
+// dock, the Start here card, the windows by z and the toasts (plan 4.8, #102).
 export function Desktop({ children }: { children: ReactNode }) {
   const { portalTarget } = useScreen();
   // Greets the first empty desktop of a session, once the boot reaches it.
   useWelcome();
-  // Tab walks the top bar, the dock, the windows by z and the toasts (plan
-  // 4.8), whatever the paint order of the layers below.
+  // Tab walks the top bar, the dock, the Start here card, the windows by z and
+  // the toasts (plan 4.8), whatever the paint order of the layers below.
   const rootRef = useRef<HTMLDivElement>(null);
   useFocusOrder(rootRef);
   // Focus goes with the window that is opened, restored or chosen (#146).
@@ -67,6 +69,7 @@ export function Desktop({ children }: { children: ReactNode }) {
     <div ref={rootRef} className="absolute inset-0">
       <Wallpaper onContextMenu={openDesktopMenu} />
       <Signature />
+      <StartHere />
       {children}
       <TopBar />
       <Dock />
