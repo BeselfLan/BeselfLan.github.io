@@ -652,6 +652,119 @@ describe("the argument of ls", () => {
   );
 });
 
+describe("neofetch", () => {
+  const LOGO = [
+    "  __________",
+    " |  >_      |",
+    " |          |",
+    " |__________|",
+    "/____________\\",
+  ];
+
+  /** The one neofetch block of a result. */
+  async function block(env: TerminalEnv) {
+    const result = await execute("neofetch", env);
+    expect(result.blocks).toHaveLength(1);
+    const [first] = result.blocks;
+    if (first.type !== "neofetch") throw new Error("expected a neofetch block");
+    expect(result.effect).toBeUndefined();
+    return first;
+  }
+
+  it("draws the laptop logo", async () => {
+    expect((await block(real)).logo).toEqual(LOGO);
+  });
+
+  it("starts the info with the prompt name and a rule of 15 dashes", async () => {
+    const { info } = await block(real);
+    expect(info[0]).toEqual([
+      { type: "text", text: "beself@beselfos", tone: "prompt" },
+    ]);
+    expect(lineText(info[1])).toBe("-".repeat(15));
+    expect(info[1]).toHaveLength(1);
+    expect(info).toHaveLength(7);
+  });
+
+  it("prints a bold label and a count for each of five rows", async () => {
+    const { info } = await block(real);
+    const entries = staticContent.entries();
+    const count = (...kinds: string[]) =>
+      entries.filter((e) => kinds.includes(e.kind)).length;
+    const skills = staticContent.skills();
+    expect(info.slice(2).map(lineText)).toEqual([
+      `Projects: ${count("project", "competition")}`,
+      `Hackathons: ${count("hackathon")}`,
+      `Skills: ${skills.length}`,
+      `Languages: ${skills.filter((s) => s.category === "language").length}`,
+      `Certifications: ${staticContent.certifications().length}`,
+    ]);
+    for (const row of info.slice(2)) {
+      expect(row).toHaveLength(2);
+      expect(row[0]).toMatchObject({ type: "text", tone: "bold" });
+      expect(row[1]).toMatchObject({ type: "text" });
+      expect(row[1]).not.toHaveProperty("tone");
+    }
+    expect(
+      info.slice(2).map((row) => (row[0] as { text: string }).text),
+    ).toEqual([
+      "Projects",
+      "Hackathons",
+      "Skills",
+      "Languages",
+      "Certifications",
+    ]);
+  });
+
+  it("counts competitions as projects, and only the languages as languages", async () => {
+    const env = envWith({
+      entries: [
+        entry("p1", "project", 1),
+        entry("c1", "competition", 2),
+        entry("c2", "competition", 3),
+        entry("h1", "hackathon", 4),
+        entry("v1", "volunteer", 5),
+      ],
+      skills: [
+        skill("python", "language"),
+        skill("react", "framework"),
+        skill("git", "tool"),
+      ],
+      certifications: [
+        { name: "One", issuer: "A" },
+        { name: "Two", issuer: "B", year: "2025" },
+      ],
+    });
+    expect((await block(env)).info.slice(2).map(lineText)).toEqual([
+      "Projects: 3",
+      "Hackathons: 1",
+      "Skills: 3",
+      "Languages: 1",
+      "Certifications: 2",
+    ]);
+  });
+
+  it("counts zero for a kind with no entries", async () => {
+    const env = envWith({ entries: [], skills: [], certifications: [] });
+    expect((await block(env)).info.slice(2).map(lineText)).toEqual([
+      "Projects: 0",
+      "Hackathons: 0",
+      "Skills: 0",
+      "Languages: 0",
+      "Certifications: 0",
+    ]);
+  });
+
+  it("ignores arguments, and blockText gives the logo and then the info", async () => {
+    const result = await execute("NEOFETCH now", real);
+    expect(result).toEqual(await execute("neofetch", real));
+    const [first] = result.blocks;
+    if (first.type !== "neofetch") throw new Error("expected a neofetch block");
+    const text = blockText(first);
+    expect(text.split("\n")).toEqual([...LOGO, ...first.info.map(lineText)]);
+    expect(text.split("\n")).toHaveLength(12);
+  });
+});
+
 describe("sudo", () => {
   const SUDO =
     "beself is not in the sudoers file. This incident will be reported.";

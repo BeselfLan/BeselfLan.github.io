@@ -280,6 +280,35 @@ function ls({ args, env }: Call): CommandResult {
   ]);
 }
 
+// An original laptop whose screen shows a prompt, like the dock icon.
+const LOGO = [
+  "  __________",
+  " |  >_      |",
+  " |          |",
+  " |__________|",
+  "/____________\\",
+] as const;
+
+function neofetch({ env }: Call): CommandResult {
+  const kinds = env.content.entriesByKind();
+  const skills = env.content.skills();
+  const title = PROMPT.slice(0, PROMPT.indexOf(":"));
+  // Every count is computed from the content, never written by hand.
+  const counts: readonly (readonly [string, number])[] = [
+    ["Projects", kinds.project.length + kinds.competition.length],
+    ["Hackathons", kinds.hackathon.length],
+    ["Skills", skills.length],
+    ["Languages", skills.filter((s) => s.category === "language").length],
+    ["Certifications", env.content.certifications().length],
+  ];
+  const info: Line[] = [
+    [{ type: "text", text: title, tone: "prompt" }],
+    [text("-".repeat(title.length))],
+    ...counts.map(([label, count]): Line => [bold(label), text(`: ${count}`)]),
+  ];
+  return { blocks: [{ type: "neofetch", logo: LOGO, info }] };
+}
+
 // Never a plain object indexed by what was typed: `constructor`, `toString`
 // and `__proto__` would reach Object.prototype.
 const HANDLERS = new Map<string, Handler>([
@@ -287,6 +316,7 @@ const HANDLERS = new Map<string, Handler>([
   ["ls", ls],
   ["whoami", whoami],
   ["contact", contact],
+  ["neofetch", neofetch],
   ["clear", () => ({ blocks: [], effect: { type: "clear" } })],
   ["exit", () => ({ blocks: [], effect: { type: "exit" } })],
   ["sudo", () => lines([[text(SUDO_LINE)]])],
