@@ -1,20 +1,25 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { staticContent } from "@/content/static";
 import * as search from "@/lib/search";
 import type { SearchResult } from "@/lib/search";
 import { apps, getApp } from "../apps/registry";
 import {
+  createSearchEngine,
+  createSearchLoader,
   EXAMPLE_QUERIES,
   iconFor,
+  loadSearch,
   noMatchesText,
   rowDetail,
   SEARCH_LABEL,
   SEARCH_PLACEHOLDER,
+  searchView,
   shortcutHint,
   splitTitle,
   TRY_LABEL,
+  type SearchModules,
 } from "./topBarSearch";
 
 // The search model of the top bar (#174). The real index is built from the real
@@ -23,6 +28,8 @@ import {
 // of app records or any row past [0]: #172 changes lib/search.
 
 const index = search.buildSearchIndex(staticContent, apps);
+const modules: SearchModules = { search, content: staticContent };
+const engine = createSearchEngine(modules);
 const publicDir = join(import.meta.dirname, "../../../public");
 
 describe("the copy", () => {
@@ -312,5 +319,252 @@ describe("iconFor, for every record of the real index", () => {
       type: "image",
       src: "/icons/apps/projects.svg",
     });
+  });
+});
+
+describe("the example chips (S2)", () => {
+  it.each(EXAMPLE_QUERIES)(
+    "%s finds the skill of that name first, and opens it",
+    (q) => {
+      const first = engine.rows(q)[0];
+      const id = q.toLowerCase();
+      expect(first.key).toBe(`skill:${id}`);
+      expect(first.title).toBe(q);
+      expect(first.result.target).toEqual({
+        appId: "skills",
+        args: { item: id },
+      });
+    },
+  );
+});
+
+describe("the engine's order (S1)", () => {
+  // A second index, so the engine is compared with the library and not with
+  // itself.
+  const other = search.buildSearchIndex(staticContent, apps);
+
+  it.each(["python", "trivia", "utm", "c", "a"])(
+    "gives %j in the order of searchContent, ungrouped and uncapped differently",
+    (q) => {
+      expect(engine.rows(q).map((r) => r.key)).toEqual(
+        search.searchContent(other, q).map((r) => r.key),
+      );
+    },
+  );
+
+  it("gives at most 8 rows, and 8 for a broad query", () => {
+    expect(engine.rows("a")).toHaveLength(8);
+  });
+
+  it("gives nothing for an empty query", () => {
+    expect(engine.rows("")).toEqual([]);
+    expect(engine.rows("   ")).toEqual([]);
+  });
+
+  it("puts the Python skill first and entries after it, not projects first", () => {
+    const keys = engine.rows("python").map((r) => r.key);
+    expect(keys[0]).toBe("skill:python");
+    expect(keys.slice(1).some((k) => k.startsWith("entry:"))).toBe(true);
+  });
+
+  it("carries the key, title, result, detail and icon of each row", () => {
+    const python = engine.rows("python")[0];
+    expect(python.key).toBe(python.result.key);
+    expect(python.title).toBe(python.result.title);
+    expect(python.detail).toBe("Skill · Language");
+    expect(python.icon?.type).toBe("ring");
+    const trivia = engine.rows("trivia")[0];
+    expect(trivia.detail).toBe(trivia.result.detail);
+    expect(trivia.detail.startsWith("Project · ")).toBe(true);
+  });
+
+  it("splits each title by the match, through matchRanges", () => {
+    expect(engine.rows("trivia")[0].parts).toEqual([
+      { text: "Trivia", match: true },
+      { text: " Game (knockouts)", match: false },
+    ]);
+    for (const row of engine.rows("a")) {
+      expect(row.parts.map((p) => p.text).join(""), row.key).toBe(row.title);
+    }
+  });
+
+  it("gives every call its own result, so one row's target is not shared", () => {
+    const first = engine.rows("python")[0].result.target;
+    const second = engine.rows("python")[0].result.target;
+    expect(second).toEqual(first);
+    expect(second).not.toBe(first);
+    expect(second.args).not.toBe(first.args);
+  });
+});
+
+describe("searchView", () => {
+  const EXAMPLES = {
+    type: "examples",
+    label: "Try:",
+    queries: EXAMPLE_QUERIES,
+  };
+
+  it("shows the chips for an empty query, with or without the engine", () => {
+    expect(searchView("", null)).toEqual(EXAMPLES);
+    expect(searchView("   ", engine)).toEqual(EXAMPLES);
+    expect(searchView("", engine)).toEqual(EXAMPLES);
+  });
+
+  it("shows nothing more while the engine is loading", () => {
+    expect(searchView("python", null)).toEqual({ type: "pending" });
+  });
+
+  it("shows the rows once the engine is there", () => {
+    const view = searchView("python", engine);
+    expect(view.type).toBe("results");
+    if (view.type !== "results") return;
+    expect(view.rows[0].key).toBe("skill:python");
+    expect(view.rows.map((r) => r.key)).toEqual(
+      engine.rows("python").map((r) => r.key),
+    );
+  });
+
+  it("says no match, with the query, instead of an empty list", () => {
+    expect(searchView("zzzz", engine)).toEqual({
+      type: "none",
+      text: noMatchesText("zzzz"),
+    });
+  });
+});
+
+describe("the loader", () => {
+  it("returns the same promise twice and loads the real engine", async () => {
+    const first = loadSearch();
+    expect(loadSearch()).toBe(first);
+    const loaded = await first;
+    expect(loaded.rows("python")[0].key).toBe("skill:python");
+  });
+
+  it("forgets a failed load, so the next call tries again", async () => {
+    const importer = vi
+      .fn<() => Promise<SearchModules>>()
+      .mockRejectedValueOnce(new Error("chunk failed"))
+      .mockResolvedValue(modules);
+    const loader = createSearchLoader(importer);
+    await expect(loader.load()).rejects.toThrow("chunk failed");
+    const loaded = await loader.load();
+    expect(loaded.rows("python")[0].key).toBe("skill:python");
+    expect(importer).toHaveBeenCalledTimes(2);
+  });
+
+  it("forgets a load whose importer throws at once", async () => {
+    const importer = vi
+      .fn<() => Promise<SearchModules>>()
+      .mockImplementationOnce(() => {
+        throw new Error("no chunk");
+      })
+      .mockResolvedValue(modules);
+    const loader = createSearchLoader(importer);
+    await expect(loader.load()).rejects.toThrow("no chunk");
+    await expect(loader.load()).resolves.toBeDefined();
+    expect(importer).toHaveBeenCalledTimes(2);
+  });
+
+  it("runs the importer once for concurrent calls, and once after a success", async () => {
+    const importer = vi
+      .fn<() => Promise<SearchModules>>()
+      .mockResolvedValue(modules);
+    const loader = createSearchLoader(importer);
+    const all = await Promise.all([
+      loader.load(),
+      loader.load(),
+      loader.load(),
+    ]);
+    expect(importer).toHaveBeenCalledTimes(1);
+    expect(all[1]).toBe(all[0]);
+    expect(all[2]).toBe(all[0]);
+    expect(await loader.load()).toBe(all[0]);
+    expect(importer).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets a failed preload go quietly and loads on the next call", async () => {
+    const importer = vi
+      .fn<() => Promise<SearchModules>>()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue(modules);
+    const loader = createSearchLoader(importer);
+    loader.preload();
+    // Let the rejection and the reset run. A rejection that escaped preload
+    // would fail the whole run as unhandled.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(importer).toHaveBeenCalledTimes(1);
+    const loaded = await loader.load();
+    expect(loaded.rows("python")[0].key).toBe("skill:python");
+    expect(importer).toHaveBeenCalledTimes(2);
+  });
+
+  it("starts the load on preload, and shares it with load", async () => {
+    const importer = vi
+      .fn<() => Promise<SearchModules>>()
+      .mockResolvedValue(modules);
+    const loader = createSearchLoader(importer);
+    loader.preload();
+    await loader.load();
+    expect(importer).toHaveBeenCalledTimes(1);
+  });
+});
+
+// D6, plan 8.3: the file reaches lib/search and the content only through
+// import(), so neither sits in the first chunk. lib/search.test.ts guards
+// lib/search for every file; this one covers the content too, for this file.
+describe("the first chunk", () => {
+  const FILE = join(import.meta.dirname, "topBarSearch.ts");
+
+  /** Comments out: block comments anywhere, then whole-line `//` comments. */
+  const strip = (text: string): string =>
+    text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+
+  /** The modules named by an import or re-export that is not type-only. */
+  function valueImports(text: string): string[] {
+    const code = strip(text);
+    const from =
+      /^\s*(?:import|export)\s+(?!type\b)[^;]*?\bfrom\s*["']([^"']+)["']/gm;
+    const bare = /^\s*import\s*["']([^"']+)["']/gm;
+    return [from, bare].flatMap((re) =>
+      [...code.matchAll(re)].map((m) => m[1]),
+    );
+  }
+
+  const HEAVY = /(?:^|\/)(?:lib\/search|content\/static)$|^@beself\/content/;
+
+  describe("the detector", () => {
+    it.each([
+      'import { staticContent } from "@/content/static";',
+      'import {\n  searchContent,\n} from "@/lib/search";',
+      'import * as s from "../../lib/search";',
+      'export { content } from "@beself/content";',
+      'import "@beself/content";',
+    ])("flags %j", (text) => {
+      expect(valueImports(text).some((m) => HEAVY.test(m))).toBe(true);
+    });
+
+    it.each([
+      'import type { ContentProvider } from "@/content/provider";',
+      'import type { SearchResult } from "@/lib/search";',
+      'type L = typeof import("@/lib/search");',
+      'const m = await import("@/content/static");',
+      '// import { staticContent } from "@/content/static";',
+      '/**\n * import { staticContent } from "@/content/static";\n */',
+    ])("does not flag %j", (text) => {
+      expect(valueImports(text).some((m) => HEAVY.test(m))).toBe(false);
+    });
+  });
+
+  it("imports neither lib/search nor the content as a value", () => {
+    const text = readFileSync(FILE, "utf8");
+    expect(valueImports(text).filter((m) => HEAVY.test(m))).toEqual([]);
+    // It still imports the registry, so the detector did see the imports.
+    expect(valueImports(text)).toContain("../apps/registry");
+  });
+
+  it("loads both through import()", () => {
+    const code = strip(readFileSync(FILE, "utf8"));
+    expect(code).toContain('import("@/lib/search")');
+    expect(code).toContain('import("@/content/static")');
   });
 });

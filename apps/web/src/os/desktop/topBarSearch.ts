@@ -1,6 +1,8 @@
 import type { ContentProvider } from "@/content/provider";
 import type { SearchResult } from "@/lib/search";
-import { getApp } from "../apps/registry";
+import { apps, getApp } from "../apps/registry";
+
+type SearchLib = typeof import("@/lib/search");
 
 // The model of the top-bar search (#171, child 1 of 3, #174). It holds
 // everything the search needs except its markup: the copy, the rows, the icon
@@ -170,3 +172,140 @@ export function iconFor(
       return appIcon(result.target.appId);
   }
 }
+
+// The engine
+
+/** What the engine is built from: the loaded `lib/search` and the content. */
+export interface SearchModules {
+  search: SearchLib;
+  content: ContentProvider;
+}
+
+/** Turns a query into rows. It holds the index, so no UI ever sees it. */
+export interface SearchEngine {
+  /**
+   * At most 8 rows, in `searchContent`'s rank order: never re-sorted or
+   * grouped, so row 0 is the best match. Empty for an empty query.
+   */
+  rows(query: string): SearchRow[];
+}
+
+/**
+ * Builds the index once, from the content and the registry's apps, and returns
+ * the engine over it. The modules are arguments, so a test can pass the real
+ * ones and the loader can pass what `import()` gave it.
+ */
+export function createSearchEngine({
+  search,
+  content,
+}: SearchModules): SearchEngine {
+  const index = search.buildSearchIndex(content, apps);
+  return {
+    rows(query) {
+      return search.searchContent(index, query).map((result) => ({
+        key: result.key,
+        title: result.title,
+        parts: splitTitle(
+          result.title,
+          search.matchRanges(result.title, query),
+        ),
+        detail: rowDetail(result),
+        icon: iconFor(result, content),
+        result,
+      }));
+    },
+  };
+}
+
+/** What the dropdown or the sheet shows for a query. */
+export type SearchView =
+  /** An empty query: the `Try:` label and its chips. */
+  | {
+      type: "examples";
+      label: typeof TRY_LABEL;
+      queries: typeof EXAMPLE_QUERIES;
+    }
+  /** The engine is still loading: show nothing more (D6). */
+  | { type: "pending" }
+  | { type: "results"; rows: readonly SearchRow[] }
+  | { type: "none"; text: string };
+
+/**
+ * Which of the four states a query is in. An empty or all-space query gives
+ * the examples and needs no engine, so they show before the load lands. With a
+ * query and no engine yet, it is `pending`.
+ */
+export function searchView(
+  query: string,
+  engine: SearchEngine | null,
+): SearchView {
+  if (query.trim() === "") {
+    return { type: "examples", label: TRY_LABEL, queries: EXAMPLE_QUERIES };
+  }
+  if (engine === null) return { type: "pending" };
+  const rows = engine.rows(query);
+  if (rows.length === 0) return { type: "none", text: noMatchesText(query) };
+  return { type: "results", rows };
+}
+
+// Loading (D6)
+
+/** Loads the engine on first use, once. */
+export interface SearchLoader {
+  /**
+   * The engine. Calls share one promise, so concurrent calls run the importer
+   * once. A rejected load is forgotten, so the next call tries again.
+   */
+  load(): Promise<SearchEngine>;
+  /** Starts the load and swallows a failure, for a hover or a focus. */
+  preload(): void;
+}
+
+/**
+ * A loader over `importer`. The default one is `searchLoader`; tests make their
+ * own, because its promise is module state.
+ */
+export function createSearchLoader(
+  importer: () => Promise<SearchModules>,
+): SearchLoader {
+  let pending: Promise<SearchEngine> | null = null;
+
+  const load = (): Promise<SearchEngine> => {
+    if (pending === null) {
+      // The wrapper turns a synchronous throw of the importer into a rejection.
+      const attempt = new Promise<SearchModules>((resolve) =>
+        resolve(importer()),
+      ).then(createSearchEngine);
+      pending = attempt;
+      // Registered before the caller's own handlers, so a caller that retries
+      // from its catch finds the slot empty.
+      attempt.catch(() => {
+        if (pending === attempt) pending = null;
+      });
+    }
+    return pending;
+  };
+
+  return {
+    load,
+    preload() {
+      load().catch(() => {});
+    },
+  };
+}
+
+/**
+ * The loader the field uses. The two `import()` calls are the only way this
+ * file reaches `lib/search` and the content: see the top of the file.
+ */
+export const searchLoader: SearchLoader = createSearchLoader(() =>
+  Promise.all([import("@/lib/search"), import("@/content/static")]).then(
+    ([search, { staticContent }]) => ({ search, content: staticContent }),
+  ),
+);
+
+/** `searchLoader.load`: the engine, loaded once. */
+export const loadSearch: () => Promise<SearchEngine> = searchLoader.load;
+
+/** `searchLoader.preload`: for the first focus or hover. */
+export const preloadSearch: () => void = searchLoader.preload;
