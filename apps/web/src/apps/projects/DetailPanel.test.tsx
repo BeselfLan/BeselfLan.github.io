@@ -93,6 +93,7 @@ const playButton = () => screen.getByRole("button", { name: "Play demo" });
 describe("DetailPanel", () => {
   it("shows the entry in plan 5.4's order", async () => {
     const { api } = makeApi();
+    const dk = entryOf("deadknight");
     const { container } = render(ui("deadknight", api));
     await flush();
 
@@ -112,9 +113,7 @@ describe("DetailPanel", () => {
     const icon = aside.querySelector("img")!;
     expect(icon.getAttribute("src")).toBe("/icons/entries/deadknight.svg");
     expect(icon.getAttribute("width")).toBe("128");
-    const summary = screen.getByText(
-      "A team roguelite platformer in Java with procedural levels and A* enemy pathfinding.",
-    );
+    const summary = screen.getByText(dk.summary);
     const FOLLOWING = Node.DOCUMENT_POSITION_FOLLOWING;
     expect(icon.compareDocumentPosition(heading) & FOLLOWING).toBeTruthy();
     expect(heading.compareDocumentPosition(summary) & FOLLOWING).toBeTruthy();
@@ -134,8 +133,10 @@ describe("DetailPanel", () => {
         .map((b) => b.textContent),
     ).toEqual(["Java", "Git", "GitHub"]);
 
-    // Four bullets, and nothing else is a list item.
-    expect(screen.getAllByRole("listitem")).toHaveLength(4);
+    // The entry's bullets, and nothing else is a list item.
+    expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toEqual(
+      dk.bullets,
+    );
 
     // One link, opened in a new tab without handing over the opener.
     const links = screen.getAllByRole("link");
@@ -168,6 +169,12 @@ describe("DetailPanel", () => {
     expect(play()).toBeNull();
     expect(media.resolve).not.toHaveBeenCalled();
     expect(container.querySelectorAll("h4")).toHaveLength(0);
+    // Featured, and with no bullets (ADR-0026): the panel draws no empty list.
+    expect(entryOf("thornhill-cs-club")).toMatchObject({
+      featured: true,
+      bullets: [],
+    });
+    expect(container.querySelector("aside")?.querySelector("ul")).toBeNull();
   });
 
   it("leaves out the years of an unknown start and the role line of none", () => {

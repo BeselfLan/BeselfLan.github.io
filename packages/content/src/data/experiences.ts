@@ -11,12 +11,8 @@ export const experiences: Entry[] = [
     period: { start: "2021", end: "2024" },
     tech: [],
     summary:
-      "Executive of the school programming club, teaching and running contests.",
-    bullets: [
-      "Coordinated with other executive members to teach programming concepts after school.",
-      "Taught algorithms and data structures alongside the other executives.",
-      "Wrote technical questions and hosted monthly programming contests to support club coding practice.",
-    ],
+      "An executive of Thornhill Secondary School's programming club. With the other executives, I taught algorithms and data structures after school, wrote contest problems and hosted monthly programming contests.",
+    bullets: [],
     links: {},
     icon: "/icons/entries/thornhill-cs-club.svg",
     featured: true,
@@ -31,12 +27,8 @@ export const experiences: Entry[] = [
     period: { start: "2022", end: "2023" },
     tech: [],
     summary:
-      "Volunteered at the Kortright Centre for Conservation helping visitors with events.",
-    bullets: [
-      "Helped explain events to the public.",
-      "Worked with staff to organize activities and keep a positive environment.",
-      "Managed resources such as campfires, hot chocolate and maple syrup.",
-    ],
+      "A volunteer at the Kortright Centre for Conservation, where I explained events to visitors, helped staff run activities, and looked after the campfires, hot chocolate and maple syrup.",
+    bullets: [],
     links: {},
     icon: "/icons/entries/kortright-volunteer.svg",
     featured: false,
@@ -51,12 +43,8 @@ export const experiences: Entry[] = [
     period: { start: "2022", end: "2024" },
     tech: [],
     summary:
-      "Volunteered at school concerts, setting up the stage and moving equipment.",
-    bullets: [
-      "Helped set up the stage between performances.",
-      "Split roles with other volunteers to move equipment efficiently.",
-      "Communicated with supervisors about performance time changes and other issues.",
-    ],
+      "A volunteer at Thornhill Secondary School's concerts, where I set up the stage between performances, split the equipment moves with the other volunteers, and kept supervisors updated on changes to performance times.",
+    bullets: [],
     links: {},
     icon: "/icons/entries/thornhill-concerts.svg",
     featured: false,
@@ -69,12 +57,9 @@ export const experiences: Entry[] = [
     title: "Thornhill Secondary Music Council Member",
     period: { start: "2022", end: "2024" },
     tech: [],
-    summary: "Member of the school music council, helping plan music events.",
-    bullets: [
-      "Brainstormed events and ideas such as event names and parties.",
-      "Helped organize music-related events such as concerts.",
-      "Worked with other members to set up and take down decorations.",
-    ],
+    summary:
+      "A member of Thornhill Secondary School's music council, where I helped plan and run music events such as concerts, from brainstorming event names and parties to setting up and taking down decorations.",
+    bullets: [],
     links: {},
     icon: "/icons/entries/music-council.svg",
     featured: false,

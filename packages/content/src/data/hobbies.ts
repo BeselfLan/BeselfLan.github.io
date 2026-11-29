@@ -22,8 +22,9 @@ export const hobbies: Hobby[] = [
     icon: "/icons/entries/swimming.svg",
   },
   {
-    // Adds no new text: name, period and bullets come from the entry of the
-    // same id.
+    // Adds no new claim: the name and period are those of the entry with the
+    // same id, and every name and number in these bullets appears in that
+    // entry's summary or bullets (content.test.ts).
     id: "competitive-programming",
     name: "Competitive Programming",
     period: { start: "2021", end: "present" },

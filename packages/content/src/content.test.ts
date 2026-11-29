@@ -31,6 +31,8 @@ const streetShaped = (s: string): boolean =>
   );
 const everything = JSON.stringify({ content, bootFlavour });
 
+const sentences = (s: string): number => s.trim().split(/(?<=[.!?])\s+/).length;
+
 // id kind period featured video tech... ("-" for none)
 const INVENTORY = [
   "bash-shell project 2026-present F - c posix valgrind python",
@@ -83,16 +85,15 @@ describe("entry inventory (Appendix A.1)", () => {
     expect(e?.tech).toEqual(tech[0] === "-" ? [] : tech);
   });
 
-  it("every featured entry has 3 to 5 bullets", () => {
-    for (const e of content.entries.filter((x) => x.featured)) {
-      expect(e.bullets.length).toBeGreaterThanOrEqual(3);
-      expect(e.bullets.length).toBeLessThanOrEqual(5);
+  it("every entry has 0 to 4 bullets (ADR-0026)", () => {
+    for (const e of content.entries) {
+      expect(e.bullets.length, e.id).toBeLessThanOrEqual(4);
     }
   });
 
-  it("every summary is one sentence", () => {
+  it("every summary is 1 to 3 sentences (ADR-0026)", () => {
     for (const e of content.entries) {
-      expect(e.summary).not.toMatch(/[.!?]\s+\S/);
+      expect(sentences(e.summary), e.id).toBeLessThanOrEqual(3);
     }
   });
 
@@ -121,7 +122,6 @@ const UNSOURCED =
 
 const shortTitle = (title: string): string =>
   title.split(/ --| \(| in | for | with /)[0].toLowerCase();
-const sentences = (s: string): number => s.trim().split(/(?<=[.!?])\s+/).length;
 const FIRST_PERSON = /\b(I|my)\b/;
 const allShortTitles = content.entries.map((e) => shortTitle(e.title));
 
@@ -460,7 +460,21 @@ describe("hobbies and flavour", () => {
     expect(cp).toBeDefined();
     expect(h?.period).toEqual(cp?.period);
     expect(h?.bullets).toHaveLength(2);
-    for (const b of h?.bullets ?? []) expect(cp?.bullets).toContain(b);
+    // Every number, and every capitalised word after the first, in a hobby
+    // bullet must come from the entry's own summary or bullets.
+    const source = [cp?.summary ?? "", ...(cp?.bullets ?? [])].join(" ");
+    for (const b of h?.bullets ?? []) {
+      const claims = [
+        ...(b.match(/\d+(?:,\d{3})*\+?/g) ?? []),
+        ...b
+          .split(/\s+/)
+          .slice(1)
+          .map((w) => w.replace(/[^\w+]/g, ""))
+          .filter((w) => /^[A-Z]/.test(w)),
+      ];
+      expect(claims.length, b).toBeGreaterThan(0);
+      for (const c of claims) expect(source, `${b}: ${c}`).toContain(c);
+    }
   });
 
   it("competitive-programming prints once", () => {
