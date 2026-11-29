@@ -11,7 +11,7 @@ type SearchLib = typeof import("@/lib/search");
 // everything the search needs except its markup: the copy, the rows, the icon
 // of each row, the loader, and the call that opens a row. The field (#175) and
 // the phone sheet (#177) render it. It is a plain module: no JSX and no React
-// state, so a node test can read it.
+// state.
 //
 // Rows keep `searchContent`'s order (S1): one flat list, no headings, and row 0
 // is the best match, which the UI preselects, so Enter opens it. A row's detail
@@ -32,6 +32,7 @@ type SearchLib = typeof import("@/lib/search");
 /** The field's accessible name and, on a phone, the button's label. */
 export const SEARCH_LABEL = "Search";
 
+/** The field's placeholder (D1). */
 export const SEARCH_PLACEHOLDER = "Search projects, skills, experience";
 
 /** The label before the example chips, shown while the field is empty. */
