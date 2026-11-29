@@ -1,10 +1,22 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { act, render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { staticContent } from "@/content/static";
 import * as search from "@/lib/search";
 import type { SearchResult } from "@/lib/search";
+import { Screen } from "@/os/screen/Screen";
+import { os, useOS } from "@/os/store";
+import { WindowLayer } from "@/os/window/WindowLayer";
+import {
+  chromeOf,
+  register,
+  setupBrowser,
+  teardownBrowser,
+} from "../../../tests/unit/window/mountLayer";
 import { apps, getApp } from "../apps/registry";
+import { Desktop } from "./Desktop";
 import {
   createSearchEngine,
   createSearchLoader,
@@ -12,6 +24,7 @@ import {
   iconFor,
   loadSearch,
   noMatchesText,
+  openResult,
   rowDetail,
   SEARCH_LABEL,
   SEARCH_PLACEHOLDER,
@@ -566,5 +579,267 @@ describe("the first chunk", () => {
     const code = strip(readFileSync(FILE, "utf8"));
     expect(code).toContain('import("@/lib/search")');
     expect(code).toContain('import("@/content/static")');
+  });
+});
+
+// The eight kinds of row that open an app. The first row of each query is the
+// one the UI preselects, so it is the one Enter opens. The keys are checked, so
+// a change in lib/search that moves a record shows as a failure here.
+const OPENED = [
+  ["trivia", "entry:trivia-knockouts"],
+  ["competitive programming", "entry:competitive-programming"],
+  ["emberhacks", "entry:emberhacks"],
+  ["kortright", "entry:kortright-volunteer"],
+  ["computer programming club", "entry:thornhill-cs-club"],
+  ["python", "skill:python"],
+  ["skills", "app:skills"],
+  ["utm", "education:utm"],
+] as const;
+
+const resultOf = (query: string): SearchResult => engine.rows(query)[0].result;
+
+describe("openResult, with openApp spied", () => {
+  beforeEach(() => {
+    setupBrowser();
+  });
+  afterEach(teardownBrowser);
+
+  it.each(OPENED)(
+    "%j opens the app and the args of its first row (%s)",
+    (q, key) => {
+      const spy = vi.spyOn(os.windows, "openApp").mockReturnValue("x");
+      const result = resultOf(q);
+      expect(result.key).toBe(key);
+      expect(openResult(result)).toBe("x");
+      expect(spy).toHaveBeenCalledTimes(1);
+      const [appId, args] = spy.mock.calls[0];
+      expect(appId).toBe(result.target.appId);
+      if (result.target.args === undefined) {
+        // No second argument at all: not `{}` and not an explicit `undefined`.
+        expect(spy.mock.calls[0]).toHaveLength(1);
+      } else {
+        expect(args).toEqual(result.target.args);
+        expect(args).not.toBe(result.target.args);
+      }
+    },
+  );
+
+  it.each(OPENED)(
+    "%j targets a registered app, and its args round-trip",
+    (q) => {
+      const { target } = resultOf(q);
+      const app = getApp(target.appId);
+      expect(app, target.appId).toBeDefined();
+      const link = app?.deepLink;
+      expect(link, target.appId).toBeDefined();
+      const args = target.args ?? {};
+      expect(link?.parse(new URLSearchParams(link.format(args)))).toEqual(args);
+    },
+  );
+
+  it("passes exactly one argument for an app and for an About record", () => {
+    const spy = vi.spyOn(os.windows, "openApp").mockReturnValue("x");
+    openResult(resultOf("skills"));
+    openResult(resultOf("utm"));
+    expect(spy.mock.calls).toEqual([["skills"], ["about"]]);
+    expect(spy.mock.calls.map((call) => call.length)).toEqual([1, 1]);
+  });
+
+  it("passes the filter that lists the entry's kind", () => {
+    const spy = vi.spyOn(os.windows, "openApp").mockReturnValue("x");
+    openResult(resultOf("kortright"));
+    openResult(resultOf("python"));
+    expect(spy.mock.calls).toEqual([
+      ["projects", { item: "kortright-volunteer", filter: "volunteer" }],
+      ["skills", { item: "python" }],
+    ]);
+  });
+
+  it("passes new args on every call for the same result", () => {
+    const spy = vi.spyOn(os.windows, "openApp").mockReturnValue("x");
+    const result = resultOf("trivia");
+    openResult(result);
+    openResult(result);
+    const [first, second] = spy.mock.calls.map((call) => call[1]);
+    expect(second).toEqual(first);
+    expect(second).not.toBe(first);
+    expect(first).not.toBe(result.target.args);
+  });
+
+  it("leaves the result's own args as they were", () => {
+    vi.spyOn(os.windows, "openApp").mockReturnValue("x");
+    const result = resultOf("trivia");
+    const before = structuredClone(result);
+    openResult(result);
+    expect(result).toEqual(before);
+  });
+
+  it("closes the App Grid", () => {
+    vi.spyOn(os.windows, "openApp").mockReturnValue("x");
+    os.shell.setActivitiesOpen(true);
+    openResult(resultOf("python"));
+    expect(useOS.getState().shell.activitiesOpen).toBe(false);
+  });
+
+  it("opens, then closes the grid, then runs `close` once, in that order", () => {
+    const order: string[] = [];
+    vi.spyOn(os.windows, "openApp").mockImplementation(() => {
+      order.push("open");
+      return "x";
+    });
+    os.shell.setActivitiesOpen(true);
+    const close = vi.fn(() => {
+      order.push(`close:grid-${useOS.getState().shell.activitiesOpen}`);
+    });
+    openResult(resultOf("python"), close);
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(order).toEqual(["open", "close:grid-false"]);
+  });
+});
+
+// The S3 harness, from focusOrder.test.tsx: the desktop with one test window per
+// app the results open, each holding one button.
+
+function content(id: string): ReactNode {
+  return (
+    <div>
+      <button>{`${id}-1`}</button>
+    </div>
+  );
+}
+
+function mount() {
+  return render(
+    <Screen>
+      <Desktop>
+        <WindowLayer chromeOf={chromeOf} renderContent={content} />
+      </Desktop>
+    </Screen>,
+  );
+}
+
+const focusButton = (name: string) => {
+  const button = screen.getByRole("button", { name, hidden: true });
+  act(() => button.focus());
+  return button;
+};
+
+const frameOf = (id: string) =>
+  document.querySelector<HTMLElement>(`[data-window-id="${id}"]`);
+
+/** True when keyboard focus is inside the window's frame. */
+const focusIsIn = (id: string): boolean => {
+  const frame = frameOf(id);
+  return frame !== null && frame.contains(document.activeElement);
+};
+
+const windowOf = (id: string) =>
+  useOS.getState().windows.items.find((w) => w.id === id);
+
+describe("openResult on the mounted desktop (S3)", () => {
+  beforeEach(() => {
+    setupBrowser();
+    register({ id: "skills" }, { id: "projects" }, { id: "about" });
+    mount();
+  });
+  afterEach(teardownBrowser);
+
+  it("moves focus into the window it opens, from Activities", () => {
+    focusButton("Activities");
+    let id = "";
+    act(() => {
+      id = openResult(resultOf("python"));
+    });
+    expect(id).toBe("skills");
+    expect(focusIsIn("skills")).toBe(true);
+  });
+
+  it("does the same for a project and an About record", () => {
+    focusButton("Activities");
+    act(() => {
+      openResult(resultOf("trivia"));
+    });
+    expect(focusIsIn("projects")).toBe(true);
+    focusButton("Activities");
+    act(() => {
+      openResult(resultOf("utm"));
+    });
+    expect(focusIsIn("about")).toBe(true);
+  });
+
+  it("moves focus into a window that is already open and focused", () => {
+    // The focused window does not change, so useFocusFollowsWindow does nothing
+    // and only the module's own focusInto can take focus off Activities.
+    act(() => {
+      os.windows.openApp("skills");
+    });
+    expect(focusIsIn("skills")).toBe(true);
+    focusButton("Activities");
+    expect(focusIsIn("skills")).toBe(false);
+    act(() => {
+      openResult(resultOf("react"));
+    });
+    expect(windowOf("skills")?.args).toEqual({ item: "react" });
+    expect(focusIsIn("skills")).toBe(true);
+  });
+
+  it("restores a minimised window and focuses it", () => {
+    act(() => {
+      os.windows.openApp("skills");
+    });
+    act(() => {
+      os.windows.minimizeWindow("skills");
+    });
+    expect(windowOf("skills")?.status).toBe("minimized");
+    focusButton("Activities");
+    act(() => {
+      openResult(resultOf("python"));
+    });
+    expect(windowOf("skills")?.status).toBe("open");
+    expect(focusIsIn("skills")).toBe(true);
+  });
+
+  // What a popover's "give focus back" does when it closes.
+  const giveFocusBack = () =>
+    vi.fn(() => {
+      screen.getByRole("button", { name: "Activities", hidden: true }).focus();
+    });
+
+  it("runs `close` once, and the window still ends up with focus", () => {
+    const close = giveFocusBack();
+    focusButton("Activities");
+    act(() => {
+      openResult(resultOf("python"), close);
+    });
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(focusIsIn("skills")).toBe(true);
+  });
+
+  it("moves focus after `close`, so `close` cannot take it back from a window that is already focused", () => {
+    // Focus is inside Skills before the call, so a focus move that came before
+    // `close` would find nothing to do, and `close` would then leave it on the
+    // bar.
+    act(() => {
+      os.windows.openApp("skills");
+    });
+    expect(focusIsIn("skills")).toBe(true);
+    const close = giveFocusBack();
+    act(() => {
+      openResult(resultOf("react"), close);
+    });
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(focusIsIn("skills")).toBe(true);
+  });
+
+  it("closes an open App Grid and ends inside the window", () => {
+    act(() => {
+      os.shell.setActivitiesOpen(true);
+    });
+    expect(document.querySelector("[data-app-grid]")).not.toBeNull();
+    act(() => {
+      openResult(resultOf("python"));
+    });
+    expect(useOS.getState().shell.activitiesOpen).toBe(false);
+    expect(focusIsIn("skills")).toBe(true);
   });
 });

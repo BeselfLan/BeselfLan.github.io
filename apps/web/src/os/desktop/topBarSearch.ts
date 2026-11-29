@@ -1,6 +1,9 @@
+import { flushSync } from "react-dom";
 import type { ContentProvider } from "@/content/provider";
 import type { SearchResult } from "@/lib/search";
 import { apps, getApp } from "../apps/registry";
+import { os } from "../store";
+import { focusInto } from "./focusOrder";
 
 type SearchLib = typeof import("@/lib/search");
 
@@ -289,6 +292,8 @@ export function createSearchLoader(
   return {
     load,
     preload() {
+      // The reset handler above already counts a rejection as handled. This
+      // catch keeps preload quiet on its own if that ever changes.
       load().catch(() => {});
     },
   };
@@ -309,3 +314,45 @@ export const loadSearch: () => Promise<SearchEngine> = searchLoader.load;
 
 /** `searchLoader.preload`: for the first focus or hover. */
 export const preloadSearch: () => void = searchLoader.preload;
+
+// Opening (S3)
+
+/**
+ * Opens a result's window, closes the App Grid, runs `close`, and moves
+ * keyboard focus into the window (S3). It returns the window's id.
+ *
+ * The three store and React changes run inside one `flushSync`, as `commit` in
+ * AltTab.tsx does, so the frame is drawn (a minimised one stays hidden until
+ * React renders it, and a browser will not focus inside a hidden box) before
+ * `focusInto` runs. The call is explicit because `useFocusFollowsWindow` moves
+ * focus only when the focused window changes: with Skills already focused, a
+ * search for "react" would leave focus on the emptied field. `close` is the
+ * caller's own "clear the field and shut the dropdown", and it runs before the
+ * focus move so a popover that gives focus back cannot take it from the window.
+ *
+ * `args` is copied on every call, never shared. The store freezes what it
+ * keeps, and Projects resets its view only when its args are not `===` the old
+ * ones, so a second open with the same object would do nothing (#165). A
+ * target with no args is opened with one argument, not `{}` or `undefined`
+ * (About takes none).
+ *
+ * For event handlers and promise callbacks: `flushSync` warns during a render
+ * or an effect.
+ */
+export function openResult(
+  result: Pick<SearchResult, "target">,
+  close?: () => void,
+): string {
+  const { appId, args } = result.target;
+  let id = "";
+  flushSync(() => {
+    id =
+      args === undefined
+        ? os.windows.openApp(appId)
+        : os.windows.openApp(appId, { ...args });
+    os.shell.setActivitiesOpen(false);
+    close?.();
+  });
+  focusInto(id);
+  return id;
+}
