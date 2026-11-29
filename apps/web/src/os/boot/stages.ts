@@ -6,7 +6,8 @@ export type BootMode = "full" | "fast" | "skip";
 export interface StageContext {
   mode: BootMode;
   showLogin: boolean; // settings.showLogin
-  bootLogMs: number; // summed boot log delays, supplied by #13
+  // The lines' delays plus the end hold: bootLogDuration() (ADR-0027).
+  bootLogMs: number;
 }
 
 export interface StageDef {

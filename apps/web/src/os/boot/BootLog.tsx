@@ -6,9 +6,9 @@ import { STATUS_LABEL, type BootLine } from "./bootScript";
 // The container is a column that ends at the bottom and clips at the top. The
 // newest line is always at the bottom and older lines scroll off the top: the
 // auto-scroll of 3.3 with no scroll code and no layout reads. It is
-// aria-hidden because it grows by dozens of lines in two seconds; a screen
-// reader gets the one live region in BootSequence instead. Whitespace is kept
-// (pre-wrap) so the label column's padding survives, and long lines wrap.
+// aria-hidden because it grows by dozens of lines in about twelve seconds; a
+// screen reader gets the one live region in BootSequence instead. Whitespace is
+// kept (pre-wrap) so the label column's padding survives, and long lines wrap.
 
 type Labelled = keyof typeof STATUS_LABEL;
 

@@ -2,12 +2,18 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { content, type BootGroups, type Entry } from "@beself/content";
 import { staticContent } from "@/content/static";
+import { dockApps } from "@/os/apps/registry";
 import {
   bootLogDuration,
   buildBootScript,
+  END_HOLD_MS,
   HEADER_PAUSE_MS,
-  LOG_BUDGET_MS,
+  JITTER,
+  LINE_BASE_MS,
+  LINE_MAX_MS,
+  LINE_MIN_MS,
   LOG_MAX_MS,
+  MS_PER_WORD,
   type BootGroup,
   type BootLine,
   type BootSource,
@@ -305,14 +311,35 @@ describe("boot script lines", () => {
         "Certifications: Emergency First Aid with CPR-B, Bronze Cross, Bronze Medallion, Bronze Star",
       ],
       ["info", "Contact: beselflan@gmail.com  github.com/BeselfLan"],
+      ["info", "Hint: open Skills for the languages and tools I use"],
+      ["info", "Hint: open Projects > Experience for the roles I've held"],
+      ["info", "Hint: open About for my education and how to reach me"],
       ["ok", "Reached target BeselfOS Desktop"],
     ]);
 
+    // The hints are not tied to the certifications: they print without them.
     const none = buildBootScript(
       { ...staticContent, certifications: () => [] },
       OPTIONS,
     );
     expect(none.some((l) => l.text.startsWith("Certifications"))).toBe(false);
+    expect(none.slice(-5).map((l) => l.text)).toEqual([
+      expect.stringMatching(/^Contact: /),
+      "Hint: open Skills for the languages and tools I use",
+      "Hint: open Projects > Experience for the roles I've held",
+      "Hint: open About for my education and how to reach me",
+      "Reached target BeselfOS Desktop",
+    ]);
+  });
+
+  it("the hints name apps that are in the dock", () => {
+    const hints = today().filter((l) => l.text.startsWith("Hint: open "));
+    const named = hints.map((l) => l.text.match(/^Hint: open (\S+) /)?.[1]);
+    expect(named).toEqual(["Skills", "Projects", "About"]);
+
+    // Renaming an app breaks this test, not the visitor's hint.
+    const names = dockApps.map((a) => a.name);
+    for (const app of named) expect(names, app).toContain(app);
   });
 
   it("prints no long numbers", () => {
@@ -403,55 +430,146 @@ function withManyProjects(count: number): BootSource {
   }));
 }
 
+/** `count` words, each a different token. */
+const wordsOf = (count: number): string =>
+  Array.from({ length: count }, (_, i) => `w${i}`).join(" ");
+
+/** The log of today's content, with the flavour lines replaced. */
+function withFlavour(lines: string[]): BootSource {
+  return { ...staticContent, bootFlavour: () => lines };
+}
+
 describe("boot script timing", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it("lasts 2200 to 2600 ms for today's content", () => {
+  it("uses the ADR-0027 constants", () => {
+    // A change here is a change to the ADR, so it is pinned on purpose.
+    expect({
+      LINE_BASE_MS,
+      MS_PER_WORD,
+      LINE_MIN_MS,
+      LINE_MAX_MS,
+      HEADER_PAUSE_MS,
+      JITTER,
+      LOG_MAX_MS,
+      END_HOLD_MS,
+    }).toEqual({
+      LINE_BASE_MS: 60,
+      MS_PER_WORD: 22,
+      LINE_MIN_MS: 120,
+      LINE_MAX_MS: 400,
+      HEADER_PAUSE_MS: 200,
+      JITTER: 0.15,
+      LOG_MAX_MS: 15000,
+      END_HOLD_MS: 1500,
+    });
+  });
+
+  it("lasts 11 to 14 s for today's content, then holds 1.5 s", () => {
     const generators = {
       "all zero": () => 0,
       "nearly one": () => 0.999999,
       seeded: mulberry32(1),
+      alternating: alternating(),
     };
+    const sums: number[] = [];
     for (const [name, random] of Object.entries(generators)) {
-      const total = bootLogDuration(
-        buildBootScript(staticContent, { random, year: 2026 }),
-      );
-      expect(total, name).toBeGreaterThanOrEqual(2200);
-      expect(total, name).toBeLessThanOrEqual(2600);
-      // The cap does not bite today: the whole budget is spent.
-      expect(total, name).toBe(LOG_BUDGET_MS);
+      const script = buildBootScript(staticContent, { random, year: 2026 });
+      const sum = script.reduce((total, l) => total + l.delayMs, 0);
+      expect(sum, name).toBeGreaterThanOrEqual(11_000);
+      expect(sum, name).toBeLessThanOrEqual(14_000);
+      // The cap does not bite today, and the hold is on top of the lines.
+      expect(sum, name).toBeLessThan(LOG_MAX_MS);
+      expect(bootLogDuration(script), name).toBe(sum + END_HOLD_MS);
+      sums.push(sum);
     }
+    // The draws move time between lines and never change the total.
+    expect(Math.max(...sums) - Math.min(...sums)).toBeLessThanOrEqual(1);
   });
 
-  it("gives a header line its pause", () => {
-    // With no jitter to speak of, a line takes about 20 ms today.
-    const script = buildBootScript(staticContent, OPTIONS);
+  it("adds the hold once, after the last line", () => {
+    const line = (delayMs: number): BootLine => ({
+      text: "x",
+      status: "ok",
+      group: "flavour",
+      delayMs,
+      ids: [],
+    });
+    expect(bootLogDuration([line(7)])).toBe(7 + END_HOLD_MS);
+    expect(bootLogDuration([line(7), line(5), line(0)])).toBe(12 + END_HOLD_MS);
+  });
+
+  it("weights a line by its words, between the clamps", () => {
+    // Random 0.5 is no jitter, so each delay is its base time, to the ms.
+    const script = buildBootScript(
+      withFlavour([
+        wordsOf(1), // 60 + 22 = 82, raised to the floor
+        wordsOf(3), // 60 + 66
+        wordsOf(10), // 60 + 220
+        wordsOf(15), // 60 + 330, just under the ceiling
+        wordsOf(30), // 60 + 660 = 720, held at the ceiling
+        `[  OK  ] ${wordsOf(3)}`, // the status column is not text
+      ]),
+      OPTIONS,
+    );
+    expect(script.slice(0, 6).map((l) => l.delayMs)).toEqual([
+      LINE_MIN_MS,
+      126,
+      280,
+      390,
+      LINE_MAX_MS,
+      126,
+    ]);
+    expect(script[5]).toMatchObject({ status: "ok", text: wordsOf(3) });
+  });
+
+  it("does not count the label padding", () => {
+    // "Mounted /projects/bash-shell  <label> (2026)", then the padding that
+    // lines the labels up: eight tokens, not the many spaces between them.
+    const line = lineFor(today(), "bash-shell");
+    expect(line.text).toMatch(/ {3,}/);
+    expect(line.text.split(/\s+/)).toHaveLength(8);
+    expect(line.delayMs).toBe(LINE_BASE_MS + 8 * MS_PER_WORD);
+    expect(line.delayMs).toBe(236);
+  });
+
+  it("gives a header line its pause after the clamp", () => {
+    const script = today();
     const headers = script.filter((l) => l.status === "header");
-    const others = script.filter((l) => l.status !== "header");
     expect(headers).toHaveLength(7);
-    for (const l of others) expect(l.delayMs).toBeLessThanOrEqual(21);
     for (const l of headers) {
-      expect(l.delayMs, l.text).toBeGreaterThanOrEqual(HEADER_PAUSE_MS + 19);
+      // Two words are 104 ms, raised to the floor of 120; the pause follows.
+      // A pause inside the clamp would give 304 ms for the three-word one.
+      const base = l.text.split(/\s+/).length === 3 ? 126 : LINE_MIN_MS;
+      expect(l.delayMs, l.text).toBe(base + HEADER_PAUSE_MS);
     }
+    expect(headers.map((l) => l.delayMs)).toEqual([
+      326, 320, 320, 320, 320, 320, 320,
+    ]);
   });
 
-  it("moves time between lines but keeps the total", () => {
+  it("moves time between lines by at most 15 percent and keeps the total", () => {
     const jittered = buildBootScript(staticContent, {
       random: alternating(),
       year: 2026,
     });
-    const flat = buildBootScript(staticContent, OPTIONS);
-
-    const delays = jittered
-      .filter((l) => l.status !== "header")
-      .map((l) => l.delayMs);
-    // Not all equal, and by more than rounding.
-    expect(Math.max(...delays) - Math.min(...delays)).toBeGreaterThanOrEqual(8);
+    const flat = today();
     expect(
       Math.abs(bootLogDuration(jittered) - bootLogDuration(flat)),
     ).toBeLessThanOrEqual(1);
+
+    // Header lines are left out: their pause is not jittered.
+    const moved = flat
+      .map((l, i) => ({ l, shift: Math.abs(jittered[i].delayMs - l.delayMs) }))
+      .filter(({ l }) => l.status !== "header");
+    for (const { l, shift } of moved) {
+      // 15 percent, a little more for the rescale and the rounding.
+      expect(shift, l.text).toBeLessThanOrEqual(0.2 * l.delayMs + 1);
+    }
+    // And the jitter is not nothing.
+    expect(moved.some(({ l, shift }) => shift >= 0.1 * l.delayMs)).toBe(true);
   });
 
   it("calls random once per line, in order", () => {
@@ -463,8 +581,8 @@ describe("boot script timing", () => {
       },
       year: 2026,
     });
-    expect(script).toHaveLength(56);
-    expect(calls).toHaveLength(56);
+    expect(script).toHaveLength(59);
+    expect(calls).toHaveLength(59);
 
     // The first line's jitter is the first value, so the order is the line order.
     const first = buildBootScript(staticContent, {
@@ -485,9 +603,11 @@ describe("boot script timing", () => {
       year: 2026,
     });
     expect(script.filter((l) => l.ids[0]?.startsWith("p-"))).toHaveLength(300);
-    // The 18 ms floor alone would give about 7.5 s.
-    expect(bootLogDuration(script)).toBeLessThanOrEqual(LOG_MAX_MS);
-    expect(bootLogDuration(script)).toBeGreaterThan(LOG_BUDGET_MS);
+    // Uncapped, the 300 lines of 236 ms and today's log would take over 80 s.
+    const sum = script.reduce((total, l) => total + l.delayMs, 0);
+    expect(sum).toBe(LOG_MAX_MS);
+    // The hold is not part of the cap.
+    expect(bootLogDuration(script)).toBe(LOG_MAX_MS + END_HOLD_MS);
     for (const l of script) expect(l.delayMs).toBeGreaterThanOrEqual(0);
   });
 
@@ -501,13 +621,14 @@ describe("boot script timing", () => {
           expect(l.delayMs, l.text).toBeGreaterThanOrEqual(0);
         }
         const sum = script.reduce((total, l) => total + l.delayMs, 0);
-        expect(sum).toBe(bootLogDuration(script));
+        expect(bootLogDuration(script)).toBe(sum + END_HOLD_MS);
         expect(sum).toBeLessThanOrEqual(LOG_MAX_MS);
       }
     }
   });
 
   it("is zero for a log with no lines", () => {
+    // No lines, no stage: not the hold alone.
     expect(bootLogDuration([])).toBe(0);
   });
 });
@@ -539,6 +660,6 @@ describe("boot script randomness and clock", () => {
   it("uses Math.random for the jitter when none is given", () => {
     const random = vi.spyOn(Math, "random").mockReturnValue(0.5);
     buildBootScript(staticContent, { year: 2026 });
-    expect(random).toHaveBeenCalledTimes(56);
+    expect(random).toHaveBeenCalledTimes(59);
   });
 });

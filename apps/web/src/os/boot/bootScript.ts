@@ -14,25 +14,29 @@
 import type { Skill, SkillCategory } from "@beself/content";
 import type { ContentProvider } from "@/content/provider";
 
-// Timing (plan 3.3, #73). The header pauses count inside the budget. Read
-// literally, plan 3.3 puts 150 ms per header on top of 2200 ms, which is about
-// 3250 ms today and breaks its own "~2.2-2.6 s" and the Phase 3 bound of
-// 2600 ms. The cost is lines of about 20 ms, not Appendix B's estimate of
-// about 40 ms. Override: change the constants but keep LOG_MAX_MS at 2600 or
-// less. HEADER_PAUSE_MS = 50 gives lines of about 32 ms at the same total.
+// Timing (ADR-0027, which amends plan 3.3 and #73). A line's time grows with
+// its words, so a long line stays on screen long enough to read. The header
+// pauses count inside the total. Today's 59 lines take 12,388 ms; the band for
+// today's content is 11-14 s, and bootScript.test.ts fails outside it, which is
+// the cue to retune. Override: change the constants here, the one place they
+// live, and update the ADR.
 
-/** Total time of today's log, header pauses included. */
-export const LOG_BUDGET_MS = 2200;
-/** Extra wait on a group header line. */
-export const HEADER_PAUSE_MS = 150;
-/** Least average time per line, so a long log stays readable. */
-export const LINE_MIN_MS = 18;
-/** Most average time per line, so a short log is not slow. */
-export const LINE_MAX_MS = 60;
-/** How far one line may stray from the average: +/- 30 percent. */
-export const JITTER = 0.3;
-/** The log never lasts longer than this, whatever the amount of content. */
-export const LOG_MAX_MS = 2600;
+/** Time every line takes before its words are counted. */
+export const LINE_BASE_MS = 60;
+/** Time added per word of the printed text, without the status column. */
+export const MS_PER_WORD = 22;
+/** Least base time of a line: the log never flickers past a short line. */
+export const LINE_MIN_MS = 120;
+/** Most base time of a line: the longest line is not a stall. */
+export const LINE_MAX_MS = 400;
+/** Extra wait on a group header line, after the clamp. */
+export const HEADER_PAUSE_MS = 200;
+/** How far one line may stray from its base time: +/- 15 percent. */
+export const JITTER = 0.15;
+/** The lines never last longer than this, whatever the amount of content. */
+export const LOG_MAX_MS = 15000;
+/** How long the finished log stays on screen before the desktop fades in. */
+export const END_HOLD_MS = 1500;
 
 export type BootStatus = "ok" | "info" | "warn" | "header" | "text";
 
@@ -84,6 +88,18 @@ const HEADERS: Readonly<Partial<Record<BootGroup, string>>> = {
   skills: "Loading skills...",
   hobbies: "Loading hobbies...",
 };
+
+/**
+ * The hints that end the log, in order (ADR-0027). Fixed UI text with no
+ * personal data, like HEADERS. "Skills", "Projects" and "About" are the names
+ * of dock apps, and "Experience" is a filter in Projects; a unit test ties the
+ * three app names to the registry.
+ */
+const HINTS: readonly string[] = [
+  "Hint: open Skills for the languages and tools I use",
+  "Hint: open Projects > Experience for the roles I've held",
+  "Hint: open About for my education and how to reach me",
+];
 
 /** How a skill category reads in "Loaded <category>: ...". */
 const CATEGORY_PLURAL: Readonly<Record<SkillCategory, string>> = {
@@ -158,38 +174,50 @@ function section(group: BootGroup, lines: readonly Draft[]): Draft[] {
 
 const service = (id: string): string => `Started ${id}.service`;
 
+/** Whitespace-separated tokens: the label padding counts as nothing. */
+const words = (text: string): number =>
+  text.split(/\s+/).filter(Boolean).length;
+
+const clamp = (value: number, least: number, most: number): number =>
+  Math.min(most, Math.max(least, value));
+
+/** A line as timing sees it: the printed text, without the status column. */
+interface Timed {
+  status: BootStatus;
+  text: string;
+}
+
 /**
- * Whole-millisecond delays for the lines, in order.
+ * Whole-millisecond delays for the lines, in order (ADR-0027).
  *
- * 1. The average is the budget minus the header pauses, spread over every
- *    line, held between LINE_MIN_MS and LINE_MAX_MS.
- * 2. Each line gets the average times a jitter. The jitters are rescaled so
- *    they sum to the average times the line count: jitter moves time between
- *    lines but never changes the total.
- * 3. A header line adds HEADER_PAUSE_MS.
- * 4. If the sum is over LOG_MAX_MS, every value is scaled down to fit. This
- *    is what holds the cap when the floor of step 1 would not.
+ * 1. The base time of a line is LINE_BASE_MS + MS_PER_WORD times its words,
+ *    held between LINE_MIN_MS and LINE_MAX_MS.
+ * 2. Each base is multiplied by a jitter. The jittered values are rescaled so
+ *    they sum to the sum of the bases: jitter moves time between lines but
+ *    never changes the total. The clamp of step 1 comes before the jitter, so
+ *    the random draws cannot change the total either.
+ * 3. A header line adds HEADER_PAUSE_MS, after the clamp and with no jitter.
+ * 4. If the sum is over LOG_MAX_MS, every value is scaled down to fit.
  * 5. Delays are differences of rounded running totals. Rounding each delay on
  *    its own would drift by tens of milliseconds over a long log.
  *
  * `random` is called once per line, in order, headers included. It is used
  * only in the formula, so a value of 1 is fine.
  */
-function timeLines(drafts: readonly Draft[], random: () => number): number[] {
-  const lines = drafts.length;
-  if (lines === 0) return [];
-  const headers = drafts.filter((d) => d.status === "header").length;
-  const average = Math.min(
-    LINE_MAX_MS,
-    Math.max(LINE_MIN_MS, (LOG_BUDGET_MS - HEADER_PAUSE_MS * headers) / lines),
-  );
+function timeLines(lines: readonly Timed[], random: () => number): number[] {
+  if (lines.length === 0) return [];
 
-  const raw = drafts.map((d) => ({
-    pause: d.status === "header" ? HEADER_PAUSE_MS : 0,
-    ms: average * (1 + JITTER * (2 * random() - 1)),
-  }));
-  const rawTotal = raw.reduce((sum, r) => sum + r.ms, 0);
-  const weights = raw.map((r) => (r.ms * average * lines) / rawTotal + r.pause);
+  const bases = lines.map((l) =>
+    clamp(LINE_BASE_MS + MS_PER_WORD * words(l.text), LINE_MIN_MS, LINE_MAX_MS),
+  );
+  const jittered = bases.map((b) => b * (1 + JITTER * (2 * random() - 1)));
+  const baseTotal = bases.reduce((sum, b) => sum + b, 0);
+  const jitteredTotal = jittered.reduce((sum, j) => sum + j, 0);
+  const weights = jittered.map(
+    (j, i) =>
+      (j * baseTotal) / jitteredTotal +
+      (lines[i].status === "header" ? HEADER_PAUSE_MS : 0),
+  );
 
   const total = weights.reduce((sum, w) => sum + w, 0);
   const fit = total > LOG_MAX_MS ? LOG_MAX_MS / total : 1;
@@ -307,6 +335,12 @@ export function buildBootScript(
       ids: [],
       text: `Contact: ${profile.email}  ${profile.github.replace(/^https?:\/\//, "")}`,
     },
+    ...HINTS.map((text): Draft => ({
+      status: "info",
+      group: "summary",
+      ids: [],
+      text,
+    })),
     {
       status: "ok",
       group: "summary",
@@ -332,10 +366,16 @@ export function buildBootScript(
     drafts.reduce((w, d) => ("left" in d ? Math.max(w, d.left.length) : w), 0) +
     2;
 
-  const delays = timeLines(drafts, options.random ?? Math.random);
+  const texts = drafts.map((d) =>
+    "left" in d ? d.left.padEnd(width) + d.right : d.text,
+  );
+  const delays = timeLines(
+    drafts.map((d, i) => ({ status: d.status, text: texts[i] })),
+    options.random ?? Math.random,
+  );
 
   return drafts.map((d, i): BootLine => ({
-    text: "left" in d ? d.left.padEnd(width) + d.right : d.text,
+    text: texts[i],
     status: d.status,
     group: d.group,
     delayMs: delays[i],
@@ -343,7 +383,12 @@ export function buildBootScript(
   }));
 }
 
-/** The time the whole log takes: the sum of its delays, in ms. */
+/**
+ * How long the boot-log stage lasts: the sum of the lines' delays, then the
+ * hold on the finished log (ADR-0027), in ms. A log with no lines has no
+ * stage. The hold is not part of the cap: LOG_MAX_MS limits the lines only.
+ */
 export function bootLogDuration(script: readonly BootLine[]): number {
-  return script.reduce((total, line) => total + line.delayMs, 0);
+  if (script.length === 0) return 0;
+  return script.reduce((total, line) => total + line.delayMs, 0) + END_HOLD_MS;
 }

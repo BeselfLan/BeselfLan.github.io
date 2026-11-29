@@ -6,6 +6,18 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 
 test.setTimeout(60_000); // The first request compiles the route.
 
+// The full boot's schedule (ADR-0027). The fixed stages are lid 1000, power-on
+// 300, firmware 500 and desktop-enter 400. The log's lines take 11 to 14 s for
+// today's content, then the finished log holds for 1500 ms, so a full boot is
+// scheduled at 14.7 to 17.7 s. These come from the ADR and not from today's
+// exact total, so a content edit inside the band does not break the specs.
+const LINES_MIN_MS = 11_000;
+const LINES_MAX_MS = 14_000;
+const HOLD_MS = 1_500;
+const FIXED_MS = 2_200;
+// How long a wait for a full boot's frame or desktop may take.
+const FULL_BOOT_WAIT = 30_000;
+
 const errors: string[] = [];
 test.beforeEach(({ page }) => {
   errors.length = 0;
@@ -45,7 +57,7 @@ test.beforeAll(async ({ browser }) => {
  * 500 and then 1000 ms, so a time read after it can be a second late; this one
  * reads in the frame where the condition first holds.
  */
-async function inFrame<R>(page: Page, fn: () => R, timeout = 15_000) {
+async function inFrame<R>(page: Page, fn: () => R, timeout = FULL_BOOT_WAIT) {
   const handle = await page.waitForFunction(fn, undefined, {
     polling: "raf",
     timeout,
@@ -101,15 +113,16 @@ async function bootMarks(page: Page): Promise<BootMark[]> {
   return marks.slice(first);
 }
 
-// A starved browser can stretch one boot past 6 s on a busy host (#124: one
-// run in 11 at a 4x CPU throttle). A boot that is slow by design fails both
-// attempts, because the scheduled total and the stage timers repeat exactly;
-// a stall rarely repeats, and Playwright reports the pass as flaky.
+// A starved browser can stretch one boot past its schedule on a busy host
+// (#124: one run in 11 at a 4x CPU throttle, when the boot was 4.4 s). A boot
+// that is slow by design fails both attempts, because the scheduled total and
+// the stage timers repeat exactly; a stall rarely repeats, and Playwright
+// reports the pass as flaky.
 // Override: delete the configure line and accept the rare failure.
 test.describe("the full boot's time", () => {
   test.describe.configure({ retries: 1 });
 
-  test("a fresh context reaches the desktop in under 6 s", async ({
+  test("a fresh context reaches the desktop within 1.6 s of its 14.7-17.7 s schedule", async ({
     page,
   }, testInfo) => {
     await page.goto("/");
@@ -125,7 +138,8 @@ test.describe("the full boot's time", () => {
     ]);
     for (const m of marks) expect(m.mode, m.stage).toBe("full");
     // What the stage clock scheduled, which no host can stretch: 3.2's fixed
-    // stages total 2200 ms, and the log is capped at 2600 (LOG_MAX_MS, #73).
+    // stages total 2200 ms, the lines take 11 to 14 s, and the finished log
+    // holds for 1500 ms (ADR-0027).
     const scheduled = marks.reduce((sum, m) => sum + (m.ms ?? 0), 0);
     // How long it took, from the first stage's mark to the desktop's. Loading
     // the page comes before the first mark and is not counted: a busy host
@@ -140,10 +154,15 @@ test.describe("the full boot's time", () => {
     console.log(
       `boot (attempt ${testInfo.retry + 1}): first stage at ${Math.round(marks[0].at)} ms, scheduled ${scheduled} ms, took ${Math.round(took)} ms; ${offsets}`,
     );
-    expect(scheduled, "scheduled ms").toBeGreaterThanOrEqual(4000);
-    expect(scheduled, "scheduled ms").toBeLessThanOrEqual(4800);
+    expect(scheduled, "scheduled ms").toBeGreaterThanOrEqual(
+      FIXED_MS + LINES_MIN_MS + HOLD_MS,
+    );
+    expect(scheduled, "scheduled ms").toBeLessThanOrEqual(
+      FIXED_MS + LINES_MAX_MS + HOLD_MS,
+    );
     expect(took, "the boot took (ms)").toBeGreaterThanOrEqual(scheduled - 50);
-    expect(took, "the boot took (ms)").toBeLessThan(6000);
+    // The old slack, 1.6 s, is kept over the schedule (6000 against 4400).
+    expect(took, "the boot took (ms)").toBeLessThan(scheduled + 1_600);
     await expect(page.locator("[data-desktop]")).toBeVisible();
   });
 });
@@ -200,8 +219,18 @@ test("stages play in order with the 3.2 durations", async ({ page }) => {
     expect(lasted(i), label(i)).toBeGreaterThanOrEqual(target - 50);
     expect(lasted(i), label(i)).toBeLessThanOrEqual(target + 400);
   }
-  expect(lasted(3), label(3)).toBeGreaterThanOrEqual(2150);
-  expect(lasted(3), label(3)).toBeLessThanOrEqual(3000);
+  // The log lasts what its own clock scheduled: the lines' 11 to 14 s, then the
+  // hold (ADR-0027). It is read from the boot-log mark, so a content edit
+  // inside the band does not break this.
+  const log = (await bootMarks(page)).find((m) => m.stage === "boot-log")!.ms!;
+  expect(log, "boot-log scheduled ms").toBeGreaterThanOrEqual(
+    LINES_MIN_MS + HOLD_MS,
+  );
+  expect(log, "boot-log scheduled ms").toBeLessThanOrEqual(
+    LINES_MAX_MS + HOLD_MS,
+  );
+  expect(lasted(3), label(3)).toBeGreaterThanOrEqual(log - 50);
+  expect(lasted(3), label(3)).toBeLessThanOrEqual(log + 400);
 });
 
 test("the log is Ubuntu Mono, wraps, and keeps the newest line on screen", async ({
@@ -480,7 +509,8 @@ for (const [width, height] of [
     page,
   }) => {
     await page.setViewportSize({ width, height });
-    await page.goto("/");
+    // Only the settled laptop is checked here, so skip the 16 s boot.
+    await page.goto("/?boot=skip");
     await inFrame(page, DESKTOP_UP);
     await expect(page.locator("[data-desktop]")).toBeVisible();
 
@@ -625,7 +655,7 @@ const readFrames = (page: Page) =>
   page.evaluate(() => (window as unknown as Framed).__frames ?? []);
 
 /** The boot has ended: the desktop is up, and the recorder has seen it go. */
-async function afterBoot(page: Page, timeout = 15_000) {
+async function afterBoot(page: Page, timeout = FULL_BOOT_WAIT) {
   await inFrame(page, DESKTOP_UP, timeout);
   await inFrame(
     page,
@@ -662,8 +692,9 @@ const lastedOf = (rs: Run[], stage: string) => {
 };
 
 /**
- * A fast boot: the first stage to the desktop is quick (a full boot takes 4400
- * ms or more), the log is never drawn, and it fades from black.
+ * A fast boot: the first stage to the desktop is quick (a full boot is
+ * scheduled at 14.7 s or more, ADR-0027), the log is never drawn, and it fades
+ * from black.
  *
  * Scheduled time is checked on the app's own clock, first: contract 4.3 says
  * every boot stage is 0 ms and desktop-enter 400, and no host can stretch that.
@@ -794,7 +825,9 @@ test.describe("fast boot", () => {
 
     const frames = await readFrames(page);
     const rs = runs(frames);
-    expect(lastedOf(rs, "boot-log")).toBeGreaterThanOrEqual(2150);
+    expect(lastedOf(rs, "boot-log")).toBeGreaterThanOrEqual(
+      LINES_MIN_MS + HOLD_MS - 50,
+    );
     expect(Math.max(...frames.map((f) => f.lines))).toBeGreaterThanOrEqual(10);
     await expect(hello(page)).toBeVisible();
   });
@@ -839,7 +872,69 @@ test.describe("fast boot", () => {
       expect(f.camT).toBe("none");
     }
     expect(frames.filter((f) => f.scan)).toHaveLength(0);
-    expect(lastedOf(runs(frames), "boot-log")).toBeGreaterThanOrEqual(2150);
+    expect(lastedOf(runs(frames), "boot-log")).toBeGreaterThanOrEqual(
+      LINES_MIN_MS + HOLD_MS - 50,
+    );
+  });
+});
+
+test.describe("the end of the log", () => {
+  test("the finished log shows the three hints, then holds for 1.5 s", async ({
+    page,
+  }) => {
+    await page.addInitScript(record);
+    await page.goto("/");
+
+    // In the frame where the last line first shows: the last four lines.
+    const tail = await inFrame(page, () => {
+      const lines = [
+        ...document.querySelectorAll<HTMLElement>("[data-boot-line]"),
+      ];
+      const last = lines.at(-1);
+      if (!last?.textContent?.endsWith("Reached target BeselfOS Desktop")) {
+        return null;
+      }
+      return lines.slice(-4).map((el) => ({
+        status: el.getAttribute("data-status"),
+        text: el.textContent,
+        label: el.querySelector("span")?.className ?? "",
+      }));
+    });
+    expect(tail?.map((l) => [l.status, l.text])).toEqual([
+      ["info", "[ INFO ] Hint: open Skills for the languages and tools I use"],
+      [
+        "info",
+        "[ INFO ] Hint: open Projects > Experience for the roles I've held",
+      ],
+      [
+        "info",
+        "[ INFO ] Hint: open About for my education and how to reach me",
+      ],
+      ["ok", "[  OK  ] Reached target BeselfOS Desktop"],
+    ]);
+    for (const hint of tail?.slice(0, 3) ?? []) {
+      expect(hint.label).toContain("text-cyan-400");
+    }
+
+    // Then the log holds. Without the hold, desktop-enter would start in the
+    // frame after the last line; a late frame on a loaded host (#124) shortens
+    // the gap measured here, so the lower bound is 200 ms under the hold.
+    await afterBoot(page);
+    const frames = await readFrames(page);
+    const total = Math.max(...frames.map((f) => f.lines));
+    const done = frames.find(
+      (f) => f.stage === "boot-log" && f.lines === total,
+    );
+    const enter = frames.find((f) => f.stage === "desktop-enter");
+    expect(done, "no frame with the whole log").toBeDefined();
+    expect(enter, "no desktop-enter frame").toBeDefined();
+    const held = enter!.at - done!.at;
+    expect(held, `the finished log held for ${held} ms`).toBeGreaterThanOrEqual(
+      HOLD_MS - 200,
+    );
+    expect(held, `the finished log held for ${held} ms`).toBeLessThanOrEqual(
+      HOLD_MS + 500,
+    );
   });
 });
 
@@ -896,9 +991,12 @@ test.describe("the power cycle", () => {
     // The button is a full boot, lid included.
     const t0 = await page.evaluate(() => performance.now());
     await powerButton(page).click();
-    const t1 = await inFrame(page, DESKTOP_UP, 15_000);
-    expect(t1 - t0).toBeGreaterThanOrEqual(4000);
-    expect(t1 - t0).toBeLessThanOrEqual(6500);
+    const t1 = await inFrame(page, DESKTOP_UP, FULL_BOOT_WAIT);
+    expect(t1 - t0).toBeGreaterThanOrEqual(FIXED_MS + LINES_MIN_MS + HOLD_MS);
+    // The old slack, 1.7 s, is kept over the longest schedule (6500 against 4800).
+    expect(t1 - t0).toBeLessThanOrEqual(
+      FIXED_MS + LINES_MAX_MS + HOLD_MS + 1_700,
+    );
 
     const again = await readFrames(page);
     const opening = again.filter((f) => f.stage === "lid-opening");
@@ -907,7 +1005,7 @@ test.describe("the power cycle", () => {
     await afterBoot(page);
     expect(
       lastedOf(runs(await readFrames(page)), "boot-log"),
-    ).toBeGreaterThanOrEqual(2150);
+    ).toBeGreaterThanOrEqual(LINES_MIN_MS + HOLD_MS - 50);
   });
 
   test("after Power Off on a phone the power button is in the middle", async ({
@@ -958,7 +1056,9 @@ test.describe("the power cycle", () => {
           f.lastShown === "reboot: Restarting system",
       ),
     ).toBe(true);
-    expect(lastedOf(rs, "boot-log")).toBeGreaterThanOrEqual(2150);
+    expect(lastedOf(rs, "boot-log")).toBeGreaterThanOrEqual(
+      LINES_MIN_MS + HOLD_MS - 50,
+    );
     for (const f of frames) {
       expect(f.lid).toBe("open");
       expect(f.lidT).toBe("none");

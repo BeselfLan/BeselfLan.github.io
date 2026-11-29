@@ -472,6 +472,11 @@ test("Hello's bounds are its content box", async ({ page }) => {
 });
 
 test("`/` boots to the desktop", async ({ page }) => {
+  // As a reload in the same tab: the full boot takes about 16 s (ADR-0027) and
+  // boot.spec.ts plays it. The bare path is still what this test loads.
+  await page.addInitScript(() =>
+    sessionStorage.setItem("beselfos:booted", "1"),
+  );
   await page.goto("/");
   await expect(page.locator("[data-desktop]")).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("[data-window-id]")).toHaveCount(0);
