@@ -1,4 +1,4 @@
-import { content } from "@beself/content";
+import { bootGroups, content } from "@beself/content";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 // The full boot on `/` (plan 3.2, 3.3). #75's laptop tests join this file, so
@@ -233,7 +233,7 @@ test("stages play in order with the 3.2 durations", async ({ page }) => {
   expect(lasted(3), label(3)).toBeLessThanOrEqual(log + 400);
 });
 
-test("the log is Ubuntu Mono, wraps, and keeps the newest line on screen", async ({
+test("the log is Ubuntu Mono, wraps, keeps the newest line on screen, and lists only the featured projects", async ({
   page,
 }) => {
   await page.goto("/");
@@ -272,6 +272,7 @@ test("the log is Ubuntu Mono, wraps, and keeps the newest line on screen", async
       overflowing: lines.filter((l) => l.scrollWidth > l.clientWidth + 1)
         .length,
       count: lines.length,
+      texts: lines.map((l) => l.textContent ?? ""),
     };
   });
   expect(m).not.toBeNull();
@@ -290,6 +291,31 @@ test("the log is Ubuntu Mono, wraps, and keeps the newest line on screen", async
   expect(m.longestLength).toBeGreaterThan(174);
   const scale = m.boxWidth / 1440;
   expect(m.longestHeight).toBeGreaterThanOrEqual(2 * 20 * scale - 1);
+
+  // The projects group lists the featured projects, then one line for the
+  // rest (ADR-0028). Every line has printed by now, so this adds no wait. The
+  // expected values come from the content, so featuring a project does not
+  // break the spec.
+  const projects = bootGroups().projects;
+  const featured = projects.filter((e) => e.featured).map((e) => e.id);
+  const hidden = projects.length - featured.length;
+  expect(hidden, "today's content hides some projects").toBeGreaterThan(0);
+  // Header lines have no status column, so they match whole.
+  const from = m.texts.indexOf("Loading my projects...");
+  const to = m.texts.indexOf("Loading hackathons...");
+  expect(from, "the projects header").toBeGreaterThanOrEqual(0);
+  expect(to, "the hackathons header").toBeGreaterThan(from);
+  const block = m.texts.slice(from + 1, to);
+  expect(
+    block
+      .slice(0, -1)
+      .map(
+        (t) => t.match(/^\[ {2}OK {2}\] Mounted \/projects\/(\S+) {2,}\S/)?.[1],
+      ),
+  ).toEqual(featured);
+  expect(block.at(-1)).toBe(
+    `[  OK  ] ...and ${hidden} more ${hidden === 1 ? "project" : "projects"} (open Projects to see them all)`,
+  );
 });
 
 interface Seen {
