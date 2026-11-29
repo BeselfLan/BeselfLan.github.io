@@ -17,6 +17,7 @@ import type { BootMarkDetail } from "./trace";
 import {
   bootLogDuration,
   buildBootScript,
+  END_HOLD_MS,
   type BootGroup,
   type BootLine,
 } from "./bootScript";
@@ -110,9 +111,13 @@ describe("BootSequence", () => {
   it("each stage lasts its 3.2 duration", () => {
     render(<BootSequence />);
     const logMs = boot().bootLogMs;
-    expect(logMs).toBeGreaterThanOrEqual(2200);
-    expect(logMs).toBeLessThanOrEqual(2600);
+    // 11 to 14 s of lines, then the hold (ADR-0027).
+    expect(logMs).toBeGreaterThanOrEqual(11_000 + END_HOLD_MS);
+    expect(logMs).toBeLessThanOrEqual(14_000 + END_HOLD_MS);
     expect(logMs).toBe(bootLogDuration(built()));
+    expect(logMs).toBe(
+      built().reduce((total, l) => total + l.delayMs, 0) + END_HOLD_MS,
+    );
 
     const walkOfStages = [
       ["lid-opening", 1000, "power-on"],
@@ -167,13 +172,12 @@ describe("BootSequence", () => {
     toBootLog();
     const script = built();
     const at = cumulative(script);
-    const total = at[at.length - 1];
     expect(lineEls()).toHaveLength(0);
     expect(boot().lineIndex).toBe(0);
 
-    // Every instant a line prints, except the last, which shares its instant
-    // with the end of the stage.
-    const instants = [...new Set(at.slice(0, -1))];
+    // Every instant a line prints, the last included: the stage does not end
+    // there, it holds the finished log for END_HOLD_MS (ADR-0027).
+    const instants = [...new Set(at)];
     let now = 0;
     let shown = 0;
     for (const t of instants) {
@@ -190,11 +194,18 @@ describe("BootSequence", () => {
       expect(lineEls(), `at ${t} ms`).toHaveLength(shown);
       expect(boot().lineIndex, `at ${t} ms`).toBe(shown);
     }
-    expect(shown).toBeLessThan(script.length);
+    // The last line is on the screen and the stage is still the boot log.
+    expect(shown).toBe(script.length);
     expect(stage()).toBe("boot-log");
+    expect(lineEls()[script.length - 1].textContent).toMatch(
+      /Reached target BeselfOS Desktop$/,
+    );
 
-    // The stage ends on its own timer and the last line is on the screen.
-    walk(total - now);
+    // The hold: the finished log stays for END_HOLD_MS, to the millisecond.
+    walk(END_HOLD_MS - 1);
+    expect(stage()).toBe("boot-log");
+    expect(lineEls()).toHaveLength(script.length);
+    walk(1);
     expect(stage()).toBe("desktop-enter");
     expect(lineEls()).toHaveLength(script.length);
     expect(boot().lineIndex).toBe(script.length);
@@ -938,10 +949,11 @@ describe("boot marks (#124)", () => {
       row("desktop-enter", "full", 400),
       row("desktop", "full", null),
     ]);
-    // The bounds that boot.spec.ts holds the total to.
+    // The bounds that boot.spec.ts holds the total to (ADR-0027): 2200 ms of
+    // fixed stages, 11 to 14 s of lines, and the 1500 ms hold.
     const scheduled = marks().reduce((sum, m) => sum + (m.ms ?? 0), 0);
-    expect(scheduled).toBeGreaterThanOrEqual(4000);
-    expect(scheduled).toBeLessThanOrEqual(4800);
+    expect(scheduled).toBeGreaterThanOrEqual(14_700);
+    expect(scheduled).toBeLessThanOrEqual(17_700);
   });
 
   it("a fast boot marks 0 for every boot stage and 400 for desktop-enter", () => {
@@ -956,6 +968,22 @@ describe("boot marks (#124)", () => {
       row("boot-log", "fast", 0),
       row("desktop-enter", "fast", 400),
       row("desktop", "fast", null),
+    ]);
+  });
+
+  it("a skip boot marks 0 for every stage, with no hold", () => {
+    window.history.replaceState(null, "", "/?boot=skip");
+    render(<BootSequence />);
+    // The script still gets its length, and that length carries the hold.
+    expect(boot().bootLogMs).toBeGreaterThan(END_HOLD_MS);
+    walkZero("desktop");
+    expect(marks()).toEqual([
+      row("lid-opening", "skip", 0),
+      row("power-on", "skip", 0),
+      row("firmware", "skip", 0),
+      row("boot-log", "skip", 0),
+      row("desktop-enter", "skip", 0),
+      row("desktop", "skip", null),
     ]);
   });
 

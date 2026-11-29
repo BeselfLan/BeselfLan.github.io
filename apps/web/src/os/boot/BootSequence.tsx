@@ -121,8 +121,9 @@ export function BootSequence() {
     markBootStage({ stage, mode: state.boot.mode, ms });
     if (ms === null) return;
     const timer = setTimeout(() => {
-      // The last line's timer is due at this instant: draw it before leaving.
-      // A boot-log that lasts 0 ms is a fast boot, which fades from black.
+      // The last line printed END_HOLD_MS ago (ADR-0027); if its timer has not
+      // run, draw it before leaving. A boot-log that lasts 0 ms is a fast boot,
+      // which fades from black.
       if (stage === "boot-log" && ms > 0) {
         os.boot.setLineIndex(scripts.get().length);
       }
