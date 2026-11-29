@@ -578,7 +578,9 @@ test.describe("the page", () => {
     await expect(page.locator('[data-boot-stage="boot-log"]')).toBeAttached({
       timeout: 10_000,
     });
-    await expect(desktop).toBeVisible({ timeout: 15_000 });
+    // The wait starts at the boot log, with about 14 s of the boot to come
+    // (ADR-0027).
+    await expect(desktop).toBeVisible({ timeout: 30_000 });
     await expect(stages).toHaveCount(0, { timeout: 5_000 });
 
     // 2. The welcome comes at once, and the noscript block is not in the DOM.
@@ -705,7 +707,7 @@ test.describe("the page", () => {
     await expect(page.locator('[data-boot-stage="boot-log"]')).toBeAttached({
       timeout: 10_000,
     });
-    await expect(desktop).toBeVisible({ timeout: 15_000 });
+    await expect(desktop).toBeVisible({ timeout: 30_000 });
     await expect(stages).toHaveCount(0, { timeout: 5_000 });
     await expect(dockIcon("projects")).toBeVisible();
   });

@@ -38,10 +38,14 @@ const dockIcon = (page: Page, id: string) =>
   page.locator(`[data-dock-app="${id}"]`);
 
 /**
- * Waits for the desktop to show, with room for a full boot (#74), and then for
- * the boot to finish. The desktop is mounted during desktop-enter while the
- * boot overlay fades for 400 ms, and the stage table accepts Restart and Power
- * Off only from desktop, the one stage where BootSequence renders nothing.
+ * Waits for the desktop to show, and then for the boot to finish. The desktop
+ * is mounted during desktop-enter while the boot overlay fades for 400 ms, and
+ * the stage table accepts Restart and Power Off only from desktop, the one
+ * stage where BootSequence renders nothing.
+ *
+ * The session starts out booted, so `/` fast-boots, as a reload in the same tab
+ * does: a full boot takes about 16 s (ADR-0027) and boot.spec.ts plays it. The
+ * welcome flag below is a separate key (#101).
  *
  * The welcome toast (#101) shows for 4 s at the top centre of the first empty
  * desktop of a session, and would cover what a test clicks there. So unless
@@ -52,6 +56,9 @@ async function openDesktop(
   page: Page,
   { path = "/", allowWelcome = false } = {},
 ) {
+  await page.addInitScript(() =>
+    sessionStorage.setItem("beselfos:booted", "1"),
+  );
   if (!allowWelcome) {
     await page.addInitScript(() =>
       sessionStorage.setItem("beselfos:welcomed", "1"),
@@ -225,8 +232,9 @@ test.describe("the popovers", () => {
     await expect(page.locator('[data-boot-stage="boot-log"]')).toBeAttached({
       timeout: 10_000,
     });
+    // Restart is always a full boot, about 16 s (ADR-0027).
     await expect(page.locator("[data-desktop]")).toBeVisible({
-      timeout: 15_000,
+      timeout: 30_000,
     });
   });
 

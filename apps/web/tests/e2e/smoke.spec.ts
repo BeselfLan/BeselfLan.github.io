@@ -10,8 +10,9 @@ test("the composed page renders with tokens and fonts, no console errors", async
   });
   page.on("pageerror", (err) => errors.push(err.message));
 
-  await page.goto("/");
-  // The boot has run and the desktop is up, so a late error would show.
+  await page.goto("/?boot=skip");
+  // The boot has run, in skip mode, and the desktop is up, so a late error
+  // would show. boot.spec.ts plays the full boot and fails on any console error.
   await expect(page.locator("[data-desktop]")).toBeVisible({ timeout: 15_000 });
 
   // Visually hidden, so attached rather than visible.
