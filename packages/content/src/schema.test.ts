@@ -69,15 +69,24 @@ describe("EntrySchema", () => {
     expect(ok(EntrySchema, withEntry(patch))).toBe(false);
   });
 
-  it.each([
-    ["unknown start", { period: { start: "unknown" } }],
-    ["empty bullets", { bullets: [] }],
-  ])("%s passes unfeatured and fails featured", (_n, patch) => {
-    expect(ok(EntrySchema, withEntry({ ...patch, featured: false }))).toBe(
+  it.each([["unknown start", { period: { start: "unknown" } }]])(
+    "%s passes unfeatured and fails featured",
+    (_n, patch) => {
+      expect(ok(EntrySchema, withEntry({ ...patch, featured: false }))).toBe(
+        true,
+      );
+      expect(ok(EntrySchema, withEntry({ ...patch, featured: true }))).toBe(
+        false,
+      );
+    },
+  );
+
+  it("a featured entry may have no bullets (ADR-0026)", () => {
+    expect(ok(EntrySchema, withEntry({ bullets: [], featured: true }))).toBe(
       true,
     );
-    expect(ok(EntrySchema, withEntry({ ...patch, featured: true }))).toBe(
-      false,
+    expect(ok(EntrySchema, withEntry({ bullets: [], featured: false }))).toBe(
+      true,
     );
   });
 });
@@ -95,10 +104,16 @@ describe("SkillSchema", () => {
   it("parses a valid skill", () => {
     expect(ok(SkillSchema, skill)).toBe(true);
   });
+  it("parses a skill without howIUsedIt (ADR-0026)", () => {
+    const bare: Record<string, unknown> = { ...skill };
+    delete bare.howIUsedIt;
+    expect(ok(SkillSchema, bare)).toBe(true);
+  });
   it.each([
     ["level 6", { level: 6 }],
     ["bad color", { color: "red" }],
     ["usedIn key", { usedIn: [] }],
+    ["empty howIUsedIt", { howIUsedIt: "" }],
   ])("rejects %s", (_n, patch) => {
     expect(ok(SkillSchema, { ...skill, ...patch })).toBe(false);
   });

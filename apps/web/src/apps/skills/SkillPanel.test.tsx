@@ -77,15 +77,49 @@ describe("SkillPanel", () => {
     expect(document.activeElement).toBe(aside);
   });
 
-  it("no usage, no section", () => {
+  it("a skill without howIUsedIt has no How I've used it section", () => {
+    const content: typeof staticContent = {
+      ...staticContent,
+      skillsWithUsage: () =>
+        staticContent
+          .skillsWithUsage()
+          .map((s) =>
+            s.id === "python" ? { ...s, howIUsedIt: undefined } : s,
+          ),
+    };
+    const { el } = setup({ api: { content, openApp: vi.fn() } });
+    render(el());
+    expect(h3("Python")).toBeTruthy();
+    expect(h4("What it is")).toBeTruthy();
+    expect(h4("Used in")).toBeTruthy();
+    expect(
+      screen.queryByRole("heading", { name: "How I've used it" }),
+    ).toBeNull();
+  });
+
+  it("sql: no entry, but its howIUsedIt shows, and no Used in", () => {
+    const { el } = setup({ skillId: "sql" });
+    render(el());
+    expect(skill("sql").usedIn).toHaveLength(0);
+    expect(h4("How I've used it").nextElementSibling?.textContent).toBe(
+      skill("sql").howIUsedIt,
+    );
+    expect(screen.queryByRole("heading", { name: "Used in" })).toBeNull();
+  });
+
+  it("excel: no entry and no howIUsedIt, so the description alone", () => {
     const { el } = setup({ skillId: "excel" });
     render(el());
     expect(skill("excel").usedIn).toHaveLength(0);
+    expect(skill("excel").howIUsedIt).toBeUndefined();
     expect(h3(skill("excel").name)).toBeTruthy();
+    expect(h4("What it is").nextElementSibling?.textContent).toBe(
+      skill("excel").description,
+    );
+    expect(
+      screen.queryByRole("heading", { name: "How I've used it" }),
+    ).toBeNull();
     expect(screen.queryByRole("heading", { name: "Used in" })).toBeNull();
-    // The other two sections stay.
-    expect(h4("What it is")).toBeTruthy();
-    expect(h4("How I've used it")).toBeTruthy();
   });
 
   it("practice: shows the Practice chip", () => {

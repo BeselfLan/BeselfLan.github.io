@@ -17,9 +17,9 @@ import { SkillIcon } from "./SkillIcon";
 import { CATEGORY_LABEL } from "./tabs";
 
 // The skill's detail panel (plan 6.5, D16, D23): the emblem, the name and the
-// category, what the skill is, how it was used, and a chip for each entry that
-// uses it, which opens that entry in Projects. Every word comes from the
-// content package.
+// category, what the skill is, how it was used (when the content has that text,
+// ADR-0026), and a chip for each entry that uses it, which opens that entry in
+// Projects. Every word comes from the content package.
 //
 // It exists only while a skill is selected, so closing unmounts it. It slides
 // in with a CSS keyframe animation on mount (skills.css), which needs no state
@@ -100,12 +100,14 @@ export function SkillPanel({
           </h4>
           <p>{skill.description}</p>
         </section>
-        <section className="flex flex-col gap-1">
-          <h4 className="text-xs font-semibold uppercase opacity-70">
-            {"How I've used it"}
-          </h4>
-          <p>{skill.howIUsedIt}</p>
-        </section>
+        {skill.howIUsedIt !== undefined && (
+          <section className="flex flex-col gap-1">
+            <h4 className="text-xs font-semibold uppercase opacity-70">
+              {"How I've used it"}
+            </h4>
+            <p>{skill.howIUsedIt}</p>
+          </section>
+        )}
         {skill.usedIn.length > 0 && (
           <section className="flex flex-col gap-2">
             <h4 className="text-xs font-semibold uppercase opacity-70">
