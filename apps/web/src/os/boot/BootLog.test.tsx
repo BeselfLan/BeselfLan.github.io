@@ -109,6 +109,25 @@ describe("BootLog", () => {
     );
   });
 
+  it("prints the hints as cyan INFO lines just before the last line", () => {
+    const script = buildBootScript(staticContent, { random: () => 0.5 });
+    const { container } = render(<BootLog lines={script} />);
+    const els = lineEls(container);
+    const hints = els.slice(-4, -1);
+    expect(hints.map((e) => e.textContent)).toEqual([
+      "[ INFO ] Hint: open Skills for the languages and tools I use",
+      "[ INFO ] Hint: open Projects > Experience for the roles I've held",
+      "[ INFO ] Hint: open About for my education and how to reach me",
+    ]);
+    for (const hint of hints) {
+      expect(hint.getAttribute("data-status")).toBe("info");
+      expect(hint.querySelector("span")?.className).toContain("text-cyan-400");
+    }
+    expect(els.at(-1)?.textContent).toBe(
+      "[  OK  ] Reached target BeselfOS Desktop",
+    );
+  });
+
   it("the visual log is hidden from screen readers", () => {
     const { container } = render(<BootLog lines={[line("ok", "x")]} />);
     const log = container.querySelector("[data-boot-log]");

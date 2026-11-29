@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { content, type BootGroups, type Entry } from "@beself/content";
 import { staticContent } from "@/content/static";
+import { dockApps } from "@/os/apps/registry";
 import {
   bootLogDuration,
   buildBootScript,
@@ -310,14 +311,35 @@ describe("boot script lines", () => {
         "Certifications: Emergency First Aid with CPR-B, Bronze Cross, Bronze Medallion, Bronze Star",
       ],
       ["info", "Contact: beselflan@gmail.com  github.com/BeselfLan"],
+      ["info", "Hint: open Skills for the languages and tools I use"],
+      ["info", "Hint: open Projects > Experience for the roles I've held"],
+      ["info", "Hint: open About for my education and how to reach me"],
       ["ok", "Reached target BeselfOS Desktop"],
     ]);
 
+    // The hints are not tied to the certifications: they print without them.
     const none = buildBootScript(
       { ...staticContent, certifications: () => [] },
       OPTIONS,
     );
     expect(none.some((l) => l.text.startsWith("Certifications"))).toBe(false);
+    expect(none.slice(-5).map((l) => l.text)).toEqual([
+      expect.stringMatching(/^Contact: /),
+      "Hint: open Skills for the languages and tools I use",
+      "Hint: open Projects > Experience for the roles I've held",
+      "Hint: open About for my education and how to reach me",
+      "Reached target BeselfOS Desktop",
+    ]);
+  });
+
+  it("the hints name apps that are in the dock", () => {
+    const hints = today().filter((l) => l.text.startsWith("Hint: open "));
+    const named = hints.map((l) => l.text.match(/^Hint: open (\S+) /)?.[1]);
+    expect(named).toEqual(["Skills", "Projects", "About"]);
+
+    // Renaming an app breaks this test, not the visitor's hint.
+    const names = dockApps.map((a) => a.name);
+    for (const app of named) expect(names, app).toContain(app);
   });
 
   it("prints no long numbers", () => {
@@ -559,8 +581,8 @@ describe("boot script timing", () => {
       },
       year: 2026,
     });
-    expect(script).toHaveLength(56);
-    expect(calls).toHaveLength(56);
+    expect(script).toHaveLength(59);
+    expect(calls).toHaveLength(59);
 
     // The first line's jitter is the first value, so the order is the line order.
     const first = buildBootScript(staticContent, {
@@ -638,6 +660,6 @@ describe("boot script randomness and clock", () => {
   it("uses Math.random for the jitter when none is given", () => {
     const random = vi.spyOn(Math, "random").mockReturnValue(0.5);
     buildBootScript(staticContent, { year: 2026 });
-    expect(random).toHaveBeenCalledTimes(56);
+    expect(random).toHaveBeenCalledTimes(59);
   });
 });

@@ -89,6 +89,18 @@ const HEADERS: Readonly<Partial<Record<BootGroup, string>>> = {
   hobbies: "Loading hobbies...",
 };
 
+/**
+ * The hints that end the log, in order (ADR-0027). Fixed UI text with no
+ * personal data, like HEADERS. "Skills", "Projects" and "About" are the names
+ * of dock apps, and "Experience" is a filter in Projects; a unit test ties the
+ * three app names to the registry.
+ */
+const HINTS: readonly string[] = [
+  "Hint: open Skills for the languages and tools I use",
+  "Hint: open Projects > Experience for the roles I've held",
+  "Hint: open About for my education and how to reach me",
+];
+
 /** How a skill category reads in "Loaded <category>: ...". */
 const CATEGORY_PLURAL: Readonly<Record<SkillCategory, string>> = {
   language: "languages",
@@ -323,6 +335,12 @@ export function buildBootScript(
       ids: [],
       text: `Contact: ${profile.email}  ${profile.github.replace(/^https?:\/\//, "")}`,
     },
+    ...HINTS.map((text): Draft => ({
+      status: "info",
+      group: "summary",
+      ids: [],
+      text,
+    })),
     {
       status: "ok",
       group: "summary",
