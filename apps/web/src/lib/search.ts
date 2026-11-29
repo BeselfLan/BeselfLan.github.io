@@ -11,6 +11,11 @@
 // `searchContent` ranks them for a query, and `matchRanges` finds the parts of
 // a text that matched, with the same folding, so a caller's bold text can never
 // disagree with the match.
+//
+// Three rules shape the records (#178). One Contact record opens About. The
+// words "contact", "email" and "github", the profile's email and its GitHub
+// handle all find it, but it never shows the email. An entry's bullets match at
+// the lowest rank. The Hello template app is left out.
 
 import type {
   Entry,
@@ -35,7 +40,13 @@ export type SearchKind =
 
 /** The collection a record came from. */
 export type SearchSource =
-  "entry" | "skill" | "app" | "education" | "certification" | "hobby";
+  | "entry"
+  | "skill"
+  | "app"
+  | "education"
+  | "certification"
+  | "hobby"
+  | "contact";
 
 /** What to pass to `openApp`. `args` is left out when the app takes none. */
 export interface SearchTarget {
@@ -49,8 +60,9 @@ export interface SearchResult {
   kind: SearchKind;
   source: SearchSource;
   /**
-   * The entry, skill, app, education or hobby id. A certification has none, so
-   * it carries its 0-based index in the content list, as a string.
+   * The entry, skill, app, education or hobby id, or `contact` for the Contact
+   * record. A certification has none, so it carries its 0-based index in the
+   * content list, as a string.
    */
   id: string;
   title: string;
@@ -63,7 +75,7 @@ export interface SearchResult {
 /** The parts of the provider the index reads. */
 export type SearchContent = Pick<
   ContentProvider,
-  "entries" | "skills" | "education" | "certifications" | "hobbies"
+  "profile" | "entries" | "skills" | "education" | "certifications" | "hobbies"
 >;
 
 /** The parts of an app definition the index reads. */
@@ -193,6 +205,27 @@ function years(period: EntryPeriod): string | null {
   return to === from ? from : `${from}–${to}`;
 }
 
+/**
+ * The last non-empty path segment of a profile URL: `BeselfLan` for
+ * `https://github.com/BeselfLan`. Copied from about/format.ts `handleOf`,
+ * because lib imports no app code at runtime, as `years` is.
+ */
+function handleOf(url: string): string {
+  try {
+    const { pathname, hostname } = new URL(url);
+    return pathname.split("/").filter(Boolean).at(-1) ?? hostname;
+  } catch {
+    return url.split("/").filter(Boolean).at(-1) ?? url;
+  }
+}
+
+// The Contact record. Its title and detail never hold the email: a result row
+// shows them, and the email is found by typing it.
+const CONTACT_ID = "contact";
+const CONTACT_TITLE = "Contact";
+const CONTACT_DETAIL = "Email and GitHub";
+const CONTACT_WORDS: readonly string[] = ["contact", "email", "github"];
+
 function detailOf(label: string, period?: EntryPeriod): string {
   const range = period ? years(period) : null;
   return range === null ? label : `${label}${SEPARATOR}${range}`;
@@ -245,8 +278,8 @@ function indexedApps(apps: readonly SearchApp[]): SearchApp[] {
 
 /**
  * Builds the records: every entry, skill, app with a dock or App Grid entry
- * (except the Hello template), education, certification and hobby. Build it
- * once and keep it. The result is read-only.
+ * (except the Hello template), education, certification and hobby, and one
+ * Contact record. Build it once and keep it. The result is read-only.
  */
 export function buildSearchIndex(
   content: SearchContent,
@@ -337,8 +370,8 @@ export function buildSearchIndex(
     });
   });
 
-  // Education, certifications and hobbies all open About. `order` runs on
-  // across the three lists.
+  // Education, certifications, hobbies and the Contact record all open About.
+  // `order` runs on across the four.
   let aboutOrder = 0;
   for (const school of content.education()) {
     records.push({
@@ -394,6 +427,29 @@ export function buildSearchIndex(
       order: aboutOrder++,
     });
   }
+
+  // Contact, after the hobbies. It has no `args` key: About takes none.
+  const profile = content.profile();
+  records.push({
+    key: `contact:${CONTACT_ID}`,
+    kind: "about",
+    source: "contact",
+    id: CONTACT_ID,
+    title: CONTACT_TITLE,
+    detail: CONTACT_DETAIL,
+    appId: "about",
+    names: [
+      ...CONTACT_WORDS,
+      fold(profile.email),
+      fold(handleOf(profile.github)),
+    ],
+    tech: [],
+    summary: "",
+    bullets: [],
+    group: GROUP.about,
+    featured: false,
+    order: aboutOrder++,
+  });
 
   return { size: records.length, records };
 }
@@ -463,10 +519,11 @@ function toResult(record: IndexedRecord): SearchResult {
 /**
  * The records that match `query`, best first, at most `limit` of them. The best
  * rank comes first (see `rankOf`). Equal ranks go to the skill before the
- * entries that use it (skill, entry, app, about), then featured entries, then
- * the content order. An empty or all-space query returns nothing: the caller
- * shows its own suggestions. A `limit` of 0, below 0 or NaN returns nothing,
- * a fraction rounds down and `Infinity` returns every match.
+ * entries that use it (skill, entry, app, about; the Contact record counts as
+ * about), then featured entries, then the content order. An empty or all-space
+ * query returns nothing: the caller shows its own suggestions. A `limit` of 0,
+ * below 0 or NaN returns nothing, a fraction rounds down and `Infinity`
+ * returns every match.
  */
 export function searchContent(
   index: SearchIndex,
