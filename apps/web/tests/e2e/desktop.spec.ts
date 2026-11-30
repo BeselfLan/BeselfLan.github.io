@@ -270,7 +270,7 @@ test.describe("the dock", () => {
     const ids = await page
       .locator("[data-dock-app]")
       .evaluateAll((els) => els.map((el) => el.getAttribute("data-dock-app")));
-    expect(ids).toEqual(["projects", "skills", "about"]);
+    expect(ids).toEqual(["projects", "skills", "about", "terminal"]);
 
     // A missing file would fail the test through its console error as well.
     for (const id of ids) {
@@ -517,7 +517,7 @@ test("right-click on the desktop shows its menu, opens upwards low down, and Esc
     "Display Settings",
     "Open in Terminal",
   ]);
-  await expect(item("Open in Terminal")).toBeDisabled();
+  await expect(item("Open in Terminal")).toBeEnabled();
   await expect(item("Change Background...")).toBeEnabled();
   // At the pointer, with the popover's 4 unit gap below it.
   await expect(async () => {
