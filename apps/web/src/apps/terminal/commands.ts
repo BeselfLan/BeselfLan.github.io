@@ -2,6 +2,7 @@
 // no React, no DOM and no store. Every fact comes from env.content, which the
 // app is meant to fill from api.content (D9). Nothing imports this module yet.
 import type { ContentProvider } from "@/content/provider";
+import type { SearchResult } from "@/lib/search";
 import type { Entry, Skill, SkillCategory } from "@beself/content";
 
 export type Tone = "prompt" | "bold";
@@ -36,6 +37,11 @@ export type TerminalContent = Pick<
   | "certifications"
   | "hobbies"
 >;
+/** `searchContent` behind a lazy load: at most `limit` results, best first. */
+export type SearchFn = (
+  query: string,
+  limit: number,
+) => Promise<readonly SearchResult[]>;
 export interface TerminalEnv {
   content: TerminalContent;
 }
