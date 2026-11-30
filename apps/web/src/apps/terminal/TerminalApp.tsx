@@ -4,11 +4,13 @@
 // and runs what the visitor types or clicks. It reaches the OS only through api
 // (plan 3.4), and every fact comes from api.content (D6).
 import {
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type KeyboardEvent,
+  type MouseEvent,
   type UIEvent,
 } from "react";
 import type { AppProps, NoArgs } from "@/os/apps/types";
@@ -22,6 +24,7 @@ import {
   type TerminalEnv,
 } from "./commands";
 import { addToHistory, readHistory } from "./history";
+import { isLaptopMode } from "./screenMode";
 import { createTerminalSearch } from "./searchLoader";
 import { EntryView, type LogEntry } from "./TerminalOutput";
 
@@ -171,6 +174,29 @@ export default function TerminalApp({ api }: AppProps<NoArgs>) {
     }
   };
 
+  // On a laptop the visitor can type at once. On a phone (the fullscreen mode,
+  // T3) nothing takes focus on open, because that would raise the keyboard: the
+  // input focuses only when it is tapped. The mode is read here, in an effect,
+  // and never in render (plan 9, hydration).
+  useEffect(() => {
+    if (isLaptopMode()) inputRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  // A click on the panel focuses the input, as in a real terminal, on a laptop
+  // only: on a phone a tap on the output would raise the keyboard, so only a tap
+  // on the input itself focuses it (T3). It does not steal a click that is
+  // already doing something, a button, a link or the input, and it leaves the
+  // click of a visitor who is selecting text (T2: the email, to copy it).
+  // `getSelection` is read here, in the handler, and never in render.
+  const onClick = (e: MouseEvent<HTMLDivElement>) => {
+    if (!isLaptopMode()) return;
+    if (e.target instanceof Element && e.target.closest("button, a, input")) {
+      return;
+    }
+    if (window.getSelection()?.isCollapsed === false) return;
+    inputRef.current?.focus({ preventScroll: true });
+  };
+
   const onScroll = (e: UIEvent<HTMLDivElement>) => {
     const el = e.currentTarget;
     stick.current =
@@ -189,6 +215,7 @@ export default function TerminalApp({ api }: AppProps<NoArgs>) {
       data-terminal=""
       ref={rootRef}
       onScroll={onScroll}
+      onClick={onClick}
       className="@container h-full overflow-y-auto bg-black p-3 font-mono text-base leading-6 text-os-panel-fg"
     >
       <div role="log" aria-live="polite" aria-label="Terminal output">

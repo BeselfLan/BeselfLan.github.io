@@ -5,6 +5,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { staticContent } from "@/content/static";
 import type { AppApi } from "@/os/apps/types";
@@ -636,6 +637,133 @@ describe("the other keys", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(entries()).toHaveLength(1);
     expect(input().value).toBe("whoami");
+  });
+});
+
+// The fullscreen query matches on a phone (D4); on a laptop it does not.
+function stubScreen(fullscreen: boolean) {
+  vi.stubGlobal(
+    "matchMedia",
+    vi.fn(() => ({ matches: fullscreen })),
+  );
+}
+const bannerText = () => screen.getByText(/^BeselfOS terminal\. Type/);
+const focused = () => document.activeElement;
+
+describe("focus on open (T3)", () => {
+  it("goes to the input on a laptop, without scrolling", () => {
+    stubScreen(false);
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
+    mount();
+    expect(focused()).toBe(input());
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+  });
+
+  it("stays off the input on a phone, so no keyboard opens", () => {
+    stubScreen(true);
+    mount();
+    expect(focused()).not.toBe(input());
+  });
+
+  it("stays off the input, and does not throw, with no matchMedia", () => {
+    expect(typeof window.matchMedia).toBe("undefined");
+    expect(() => mount()).not.toThrow();
+    expect(focused()).not.toBe(input());
+  });
+});
+
+describe("a click on the panel", () => {
+  it("focuses the input on a laptop, from the output text or the padding", () => {
+    stubScreen(false);
+    mount();
+    input().blur();
+    expect(focused()).not.toBe(input());
+
+    fireEvent.click(bannerText());
+    expect(focused()).toBe(input());
+
+    input().blur();
+    fireEvent.click(root());
+    expect(focused()).toBe(input());
+  });
+
+  it("leaves the focus alone while text is selected, so it can be copied (T2)", () => {
+    stubScreen(false);
+    mount();
+    input().blur();
+    vi.spyOn(window, "getSelection").mockReturnValue({
+      isCollapsed: false,
+    } as Selection);
+    fireEvent.click(bannerText());
+    expect(focused()).not.toBe(input());
+  });
+
+  it("focuses it again once the selection is gone", () => {
+    stubScreen(false);
+    mount();
+    input().blur();
+    const selection = vi
+      .spyOn(window, "getSelection")
+      .mockReturnValue({ isCollapsed: false } as Selection);
+    fireEvent.click(bannerText());
+    expect(focused()).not.toBe(input());
+
+    selection.mockReturnValue({ isCollapsed: true } as Selection);
+    fireEvent.click(bannerText());
+    expect(focused()).toBe(input());
+  });
+
+  it("does not focus the input on a phone: a tap on the output opens no keyboard", async () => {
+    stubScreen(true);
+    mount();
+    expect(focused()).not.toBe(input());
+    await userEvent.click(bannerText());
+    expect(focused()).not.toBe(input());
+    fireEvent.click(root());
+    expect(focused()).not.toBe(input());
+  });
+
+  it("focuses the input on a phone only when the input itself is tapped", async () => {
+    stubScreen(true);
+    mount();
+    await userEvent.click(bannerText());
+    expect(focused()).not.toBe(input());
+    await userEvent.click(input());
+    expect(focused()).toBe(input());
+  });
+
+  it("runs a button on a laptop and leaves the focus on that button", async () => {
+    stubScreen(false);
+    mount();
+    expect(focused()).toBe(input());
+    const ls = screen.getByRole("button", { name: "ls" });
+    await userEvent.click(ls);
+    await entriesCount(2);
+    expect(entries()[1].textContent).toContain("beself@beselfos:~$ ls");
+    expect(focused()).toBe(ls);
+    expect(focused()).not.toBe(input());
+  });
+
+  it("runs a button on a phone and leaves the focus on that button", async () => {
+    stubScreen(true);
+    mount();
+    const ls = screen.getByRole("button", { name: "ls" });
+    await userEvent.click(ls);
+    await entriesCount(2);
+    expect(focused()).toBe(ls);
+  });
+
+  it("does not take a click on a link", async () => {
+    stubScreen(false);
+    mount();
+    submit("contact");
+    await entriesCount(2);
+    const link = screen.getAllByRole("link")[0];
+    // jsdom does not navigate; the click must still not move focus to the input.
+    link.addEventListener("click", (e) => e.preventDefault());
+    input().blur();
+    fireEvent.click(link);
+    expect(focused()).not.toBe(input());
   });
 });
 
