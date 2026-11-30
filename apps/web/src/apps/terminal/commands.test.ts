@@ -1,0 +1,964 @@
+// @vitest-environment node
+import { describe, expect, it } from "vitest";
+import {
+  EntryKindSchema,
+  SkillCategorySchema,
+  type Certification,
+  type Entry,
+  type EntryKind,
+  type Profile,
+  type Skill,
+  type SkillCategory,
+} from "@beself/content";
+import { staticContent } from "@/content/static";
+import {
+  BANNER,
+  blockText,
+  COMMANDS,
+  execute,
+  FOLDERS,
+  lineText,
+  parse,
+  PROMPT,
+  type CommandResult,
+  type Line,
+  type Segment,
+  type TerminalEnv,
+} from "./commands";
+
+// No DOM in this file: the engine is pure, and a call to `window` fails here.
+
+const real: TerminalEnv = { content: staticContent };
+
+// Fixtures, for the rules the real data cannot pin.
+function entry(id: string, kind: EntryKind, order: number, title = id): Entry {
+  return {
+    id,
+    kind,
+    title,
+    period: { start: "2024" },
+    tech: [],
+    summary: "A summary.",
+    bullets: [],
+    links: {},
+    icon: "box",
+    featured: false,
+    order,
+  };
+}
+function skill(id: string, category: SkillCategory, name = id): Skill {
+  return {
+    id,
+    name,
+    category,
+    icon: "box",
+    color: "#123456",
+    description: "d",
+  };
+}
+/** The real content, with the named parts replaced. */
+function envWith(
+  over: {
+    entries?: Entry[];
+    skills?: Skill[];
+    certifications?: Certification[];
+    profile?: Partial<Profile>;
+  } = {},
+): TerminalEnv {
+  const content = { ...staticContent };
+  if (over.entries) {
+    const entries = over.entries;
+    // Setup, not an expected value: every kind is present, each sorted by
+    // order. The lists are frozen, as the provider says apps must treat them:
+    // a command that sorts one in place throws.
+    const byKind = Object.fromEntries(
+      EntryKindSchema.options.map((kind) => [
+        kind,
+        Object.freeze(
+          entries
+            .filter((e) => e.kind === kind)
+            .sort((a, b) => a.order - b.order),
+        ),
+      ]),
+    ) as Record<EntryKind, Entry[]>;
+    content.entries = () => entries;
+    content.entriesByKind = () => byKind;
+  }
+  if (over.skills) {
+    const skills = over.skills;
+    content.skills = () => skills;
+  }
+  if (over.certifications) {
+    const certifications = over.certifications;
+    content.certifications = () => certifications;
+  }
+  if (over.profile) {
+    const profile = { ...staticContent.profile(), ...over.profile };
+    content.profile = () => profile;
+  }
+  return { content };
+}
+
+/** The lines of a result that has exactly one `lines` block. */
+function linesOf(result: CommandResult): readonly Line[] {
+  expect(result.blocks).toHaveLength(1);
+  const [block] = result.blocks;
+  if (block.type !== "lines") throw new Error("expected a lines block");
+  return block.lines;
+}
+const printed = (result: CommandResult): string[] =>
+  linesOf(result).map(lineText);
+const only = <T extends Segment["type"]>(
+  lines: readonly Line[],
+  type: T,
+): Extract<Segment, { type: T }>[] =>
+  lines.flatMap((l) =>
+    l.filter((s): s is Extract<Segment, { type: T }> => s.type === type),
+  );
+/** The buttons of some lines as `[label, command]`. */
+const runsOf = (lines: readonly Line[]): [string, string][] =>
+  only(lines, "run").map((s) => [s.label, s.command]);
+
+describe("the constants", () => {
+  it("name the prompt, the commands and the folders", () => {
+    expect(PROMPT).toBe("beself@beselfos:~$ ");
+    expect(COMMANDS).toEqual([
+      "help",
+      "ls",
+      "cat",
+      "open",
+      "search",
+      "whoami",
+      "contact",
+      "neofetch",
+      "clear",
+      "exit",
+      "sudo",
+    ]);
+    expect(FOLDERS).toEqual([
+      "projects",
+      "hackathons",
+      "experience",
+      "volunteer",
+      "skills",
+    ]);
+  });
+});
+
+describe("the banner", () => {
+  it("is T6's sentence, word for word", () => {
+    expect(lineText(BANNER)).toBe(
+      "BeselfOS terminal. Type help to see what you can do, ls to look around, or cat bash-shell to read about the Unix-style shell I wrote in C.",
+    );
+  });
+
+  it("has three buttons: help, ls and cat bash-shell", () => {
+    expect(runsOf([BANNER])).toEqual([
+      ["help", "help"],
+      ["ls", "ls"],
+      ["cat bash-shell", "cat bash-shell"],
+    ]);
+    // Everything else is plain text: no link, no tone.
+    expect(only([BANNER], "link")).toEqual([]);
+    for (const s of only([BANNER], "text")) expect(s.tone).toBeUndefined();
+  });
+
+  it("offers a project that exists", () => {
+    expect(staticContent.entry("bash-shell")).toBeDefined();
+  });
+});
+
+describe("parse", () => {
+  it("lowercases the name, keeps the word and the arguments as typed", () => {
+    expect(parse("  LS   Projects/ ")).toEqual({
+      name: "ls",
+      word: "LS",
+      args: ["Projects/"],
+    });
+    expect(parse("help")).toEqual({ name: "help", word: "help", args: [] });
+  });
+
+  it("splits on a tab as well as a space", () => {
+    expect(parse("cat\tbash-shell  x")).toEqual({
+      name: "cat",
+      word: "cat",
+      args: ["bash-shell", "x"],
+    });
+  });
+
+  it("does not treat quotes as special", () => {
+    expect(parse('search "a b"')?.args).toEqual(['"a', 'b"']);
+  });
+
+  it("gives null for a blank line", () => {
+    expect(parse("")).toBeNull();
+    expect(parse("   ")).toBeNull();
+    expect(parse(" \t ")).toBeNull();
+  });
+});
+
+describe("lineText and blockText", () => {
+  it("join the segments, a button or a link by its label", () => {
+    const line: Line = [
+      { type: "text", text: "a ", tone: "bold" },
+      { type: "run", label: "b", command: "ignored" },
+      { type: "text", text: " c " },
+      { type: "link", label: "d", href: "https://example.com/ignored" },
+    ];
+    expect(lineText(line)).toBe("a b c d");
+    expect(lineText([])).toBe("");
+  });
+
+  it("put a line break between the lines of a block", () => {
+    const one: Line = [{ type: "text", text: "one" }];
+    const two: Line = [
+      { type: "text", text: "t" },
+      { type: "run", label: "wo", command: "two" },
+    ];
+    expect(blockText({ type: "lines", lines: [one, two] })).toBe("one\ntwo");
+    expect(blockText({ type: "lines", lines: [] })).toBe("");
+  });
+});
+
+describe("help", () => {
+  // usage, then the description; the usage is padded to 20 characters.
+  const TABLE = [
+    ["help", "show this list"],
+    ["ls [folder]", "list the folders, or what is in one"],
+    ["cat <id>", "show a project, a skill or about.txt"],
+    ["open <id or words>", "open the best match in its app"],
+    ["search <words>", "list up to 8 matches"],
+    ["whoami", "show who I am"],
+    ["contact", "show my email and GitHub"],
+    ["neofetch", "show a summary with counts"],
+    ["clear", "clear the screen"],
+    ["exit", "close the terminal"],
+  ] as const;
+
+  it("prints ten rows, in order, with the descriptions in one column", async () => {
+    const result = await execute("help", real);
+    expect(printed(result)).toEqual(
+      TABLE.map(([usage, description]) => usage.padEnd(20) + description),
+    );
+    for (const line of printed(result)) {
+      expect(line.slice(20)).not.toMatch(/^\s/);
+      expect(line[19]).toBe(" ");
+    }
+    expect(result.effect).toBeUndefined();
+  });
+
+  it("makes ls, whoami, contact and neofetch buttons that run the bare command", async () => {
+    const rows = linesOf(await execute("help", real));
+    expect(runsOf(rows)).toEqual([
+      ["ls", "ls"],
+      ["whoami", "whoami"],
+      ["contact", "contact"],
+      ["neofetch", "neofetch"],
+    ]);
+    // The button is the command word at the start of its row.
+    for (const row of rows) {
+      const [first] = row;
+      if (first.type === "run")
+        expect(lineText(row).startsWith(first.label)).toBe(true);
+    }
+    expect(only(rows, "link")).toEqual([]);
+  });
+
+  it("does not mention sudo or history", async () => {
+    for (const line of printed(await execute("help", real))) {
+      expect(line).not.toMatch(/sudo|history/i);
+    }
+  });
+
+  it("lists every command that is not an easter egg, in COMMANDS order", async () => {
+    const words = printed(await execute("help", real)).map(
+      (l) => l.split(" ")[0],
+    );
+    expect(words).toEqual(COMMANDS.filter((c) => c !== "sudo"));
+  });
+
+  it("ignores arguments", async () => {
+    expect(await execute("HELP me", real)).toEqual(await execute("help", real));
+  });
+});
+
+describe("whoami", () => {
+  it("prints the name in bold, then the tagline", async () => {
+    const { name, tagline } = staticContent.profile();
+    const result = await execute("whoami", real);
+    expect(printed(result)).toEqual([name, tagline]);
+    expect(linesOf(result)).toEqual([
+      [{ type: "text", text: name, tone: "bold" }],
+      [{ type: "text", text: tagline }],
+    ]);
+  });
+
+  it("reads the profile from env.content", async () => {
+    const env = envWith({
+      profile: { name: "Ada Lovelace", tagline: "Analyst." },
+    });
+    expect(printed(await execute("whoami now", env))).toEqual([
+      "Ada Lovelace",
+      "Analyst.",
+    ]);
+  });
+});
+
+describe("contact", () => {
+  it("prints the email and the GitHub link", async () => {
+    const { email, github } = staticContent.profile();
+    const rows = linesOf(await execute("contact", real));
+    expect(rows).toHaveLength(2);
+    const [first, second] = rows;
+    expect(first[0]).toEqual({ type: "text", text: "Email:  " });
+    expect(first.slice(1)).toEqual([
+      { type: "link", label: email, href: `mailto:${email}` },
+    ]);
+    expect(second[0]).toEqual({ type: "text", text: "GitHub: " });
+    expect(second).toHaveLength(2);
+    const label = (second[1] as { label: string }).label;
+    expect(second[1]).toMatchObject({ type: "link", href: github });
+    // The bare URL: no protocol, no trailing slash.
+    expect(label).not.toContain("://");
+    expect(label).not.toMatch(/\/$/);
+    expect(github).toContain(label);
+  });
+
+  it("strips a trailing slash from the label and leaves the href alone", async () => {
+    const env = envWith({
+      profile: {
+        github: "https://github.com/someone/",
+        email: "me@example.org",
+      },
+    });
+    const rows = linesOf(await execute("contact", env));
+    expect(rows.map(lineText)).toEqual([
+      "Email:  me@example.org",
+      "GitHub: github.com/someone",
+    ]);
+    expect(rows[1][1]).toEqual({
+      type: "link",
+      label: "github.com/someone",
+      href: "https://github.com/someone/",
+    });
+  });
+});
+
+describe("ls", () => {
+  it("prints the folders and about.txt on one line", async () => {
+    const result = await execute("ls", real);
+    expect(printed(result)).toEqual([
+      "projects/  hackathons/  experience/  volunteer/  skills/  about.txt",
+    ]);
+    expect(result.effect).toBeUndefined();
+  });
+
+  it("makes each name a button", async () => {
+    expect(runsOf(linesOf(await execute("ls", real)))).toEqual([
+      ["projects/", "ls projects"],
+      ["hackathons/", "ls hackathons"],
+      ["experience/", "ls experience"],
+      ["volunteer/", "ls volunteer"],
+      ["skills/", "ls skills"],
+      ["about.txt", "cat about.txt"],
+    ]);
+  });
+
+  it("has a folder button for every folder in FOLDERS", async () => {
+    const commands = runsOf(linesOf(await execute("ls", real))).map(
+      ([, command]) => command,
+    );
+    expect(commands.slice(0, -1)).toEqual(FOLDERS.map((f) => `ls ${f}`));
+  });
+});
+
+/** The ids, labels and printed titles of an `ls <folder>` listing. */
+async function listing(input: string, env: TerminalEnv = real) {
+  const rows = linesOf(await execute(input, env));
+  const ids = runsOf(rows);
+  return {
+    rows,
+    ids: ids.map(([label]) => label),
+    commands: ids.map(([, c]) => c),
+  };
+}
+const byOrder = (a: Entry, b: Entry): number => a.order - b.order;
+
+describe("ls projects", () => {
+  // From the raw entries, not from entriesByKind, so the test does not repeat
+  // the engine's path. The Projects chip lists projects and competitions.
+  const expected = staticContent
+    .entries()
+    .filter((e) => e.kind === "project" || e.kind === "competition")
+    .sort(byOrder);
+
+  it("lists projects and competitions, sorted by order", async () => {
+    const { ids } = await listing("ls projects");
+    expect(ids).toEqual(expected.map((e) => e.id));
+    expect(ids).toContain("competitive-programming");
+    expect(ids).toContain("bash-shell");
+    expect(ids).toContain("pong");
+    expect(staticContent.entry("bash-shell")?.featured).toBe(true);
+    expect(staticContent.entry("pong")?.featured).toBe(false);
+  });
+
+  it("makes each id a button that runs cat <id>", async () => {
+    const { ids, commands } = await listing("ls projects");
+    expect(commands).toEqual(ids.map((id) => `cat ${id}`));
+  });
+
+  it("starts every title in one column, two after the longest id", async () => {
+    const { rows } = await listing("ls projects");
+    const col = Math.max(...expected.map((e) => e.id.length)) + 2;
+    expect(rows).toHaveLength(expected.length);
+    rows.forEach((row, i) => {
+      const { id, title } = expected[i];
+      expect(lineText(row).slice(col)).toBe(title);
+      expect(lineText(row).slice(id.length, col)).toMatch(/^ +$/);
+      expect(row).toHaveLength(2);
+    });
+  });
+
+  it("sorts by order and not by title, and aligns on its own longest id", async () => {
+    const env = envWith({
+      entries: [
+        entry("zeta", "project", 2, "Aardvark"),
+        entry("alpha-long-id", "competition", 1, "Zebra"),
+        entry("mid", "project", 3, "Middle"),
+      ],
+    });
+    const { rows, ids } = await listing("ls projects", env);
+    expect(ids).toEqual(["alpha-long-id", "zeta", "mid"]);
+    expect(rows.map(lineText)).toEqual([
+      "alpha-long-id  Zebra",
+      "zeta           Aardvark",
+      "mid            Middle",
+    ]);
+  });
+
+  it("puts a project before a competition of the same order", async () => {
+    const env = envWith({
+      entries: [
+        entry("comp", "competition", 1),
+        entry("proj-a", "project", 1),
+        entry("proj-b", "project", 1),
+      ],
+    });
+    expect((await listing("ls projects", env)).ids).toEqual([
+      "proj-a",
+      "proj-b",
+      "comp",
+    ]);
+  });
+});
+
+describe("the other folders", () => {
+  it.each(["hackathon", "experience", "volunteer"] as const)(
+    "ls %s lists the entries of that kind",
+    async (kind) => {
+      const folder = kind === "hackathon" ? "hackathons" : kind;
+      const want = staticContent.entriesByKind()[kind];
+      expect(want.length).toBeGreaterThan(0);
+      const { ids, commands, rows } = await listing(`ls ${folder}`);
+      expect(ids).toEqual(want.map((e) => e.id));
+      expect(commands).toEqual(want.map((e) => `cat ${e.id}`));
+      const col = Math.max(...want.map((e) => e.id.length)) + 2;
+      rows.forEach((row, i) =>
+        expect(lineText(row).slice(col)).toBe(want[i].title),
+      );
+    },
+  );
+
+  it("keeps experience and volunteer apart", async () => {
+    const experience = (await listing("ls experience")).ids;
+    const volunteer = (await listing("ls volunteer")).ids;
+    expect(experience.filter((id) => volunteer.includes(id))).toEqual([]);
+  });
+
+  it("prints nothing for a folder with no entries", async () => {
+    const env = envWith({ entries: [entry("only", "project", 1)] });
+    expect(await execute("ls hackathons", env)).toStrictEqual({ blocks: [] });
+    expect(await execute("ls experience", env)).toStrictEqual({ blocks: [] });
+  });
+
+  it("does not sort or change the lists the provider hands out", async () => {
+    // The fixture's lists are frozen: a sort in place would throw.
+    const env = envWith({
+      entries: [
+        entry("b", "competition", 2),
+        entry("a", "project", 3),
+        entry("c", "project", 1),
+      ],
+    });
+    const before = env.content.entriesByKind().project.map((e) => e.id);
+    expect((await listing("ls projects", env)).ids).toEqual(["c", "b", "a"]);
+    expect(env.content.entriesByKind().project.map((e) => e.id)).toEqual(
+      before,
+    );
+  });
+});
+
+describe("ls skills", () => {
+  const HEADING: Record<SkillCategory, string> = {
+    language: "Languages",
+    framework: "Frameworks",
+    library: "Libraries",
+    tool: "Tools",
+    practice: "Practices",
+  };
+  /** The printed groups: each bold heading with the ids under it. */
+  async function groups(env: TerminalEnv) {
+    const out: { heading: string; ids: string[]; rows: Line[] }[] = [];
+    for (const row of linesOf(await execute("ls skills", env))) {
+      const [first] = row;
+      if (row.length === 1 && first.type === "text" && first.tone === "bold") {
+        out.push({ heading: first.text, ids: [], rows: [] });
+      } else {
+        const group = out[out.length - 1];
+        const [, button] = row;
+        if (button.type !== "run") throw new Error("expected a button");
+        group.ids.push(button.label);
+        group.rows.push(row);
+      }
+    }
+    return out;
+  }
+
+  it("groups the real skills under the schema's headings, in content order", async () => {
+    const skills = staticContent.skills();
+    const want = SkillCategorySchema.options
+      .map((category) => ({
+        heading: HEADING[category],
+        ids: skills.filter((s) => s.category === category).map((s) => s.id),
+      }))
+      .filter((g) => g.ids.length > 0);
+    const got = await groups(real);
+    expect(got.map(({ heading, ids }) => ({ heading, ids }))).toEqual(want);
+    const buttons = runsOf(linesOf(await execute("ls skills", real)));
+    expect(buttons).toHaveLength(skills.length);
+    for (const [label, command] of buttons)
+      expect(command).toBe(`cat ${label}`);
+  });
+
+  it("indents each skill and starts the names in one column", async () => {
+    const skills = staticContent.skills();
+    const col = 2 + Math.max(...skills.map((s) => s.id.length)) + 2;
+    for (const { rows, ids } of await groups(real)) {
+      rows.forEach((row, i) => {
+        const skill = staticContent.skill(ids[i]);
+        expect(row).toHaveLength(3);
+        expect(row[0]).toEqual({ type: "text", text: "  " });
+        expect(lineText(row).slice(col)).toBe(skill?.name);
+        expect(lineText(row).slice(2 + ids[i].length, col)).toMatch(/^ +$/);
+      });
+    }
+  });
+
+  it("prints a heading only for a category that has skills", async () => {
+    const env = envWith({
+      skills: [skill("git", "tool"), skill("c", "language")],
+    });
+    const got = await groups(env);
+    expect(got.map((g) => g.heading)).toEqual(["Languages", "Tools"]);
+  });
+
+  it("follows the schema's order, not the order skills first appear", async () => {
+    const env = envWith({
+      skills: [
+        skill("git", "tool"),
+        skill("python", "language"),
+        skill("react", "framework"),
+        skill("java", "language"),
+      ],
+    });
+    expect(await groups(env)).toEqual([
+      {
+        heading: "Languages",
+        ids: ["python", "java"],
+        rows: expect.any(Array),
+      },
+      { heading: "Frameworks", ids: ["react"], rows: expect.any(Array) },
+      { heading: "Tools", ids: ["git"], rows: expect.any(Array) },
+    ]);
+    // The column is set by the longest id overall: "python" is 6 characters.
+    expect(printed(await execute("ls skills", env))).toEqual([
+      "Languages",
+      "  python  python",
+      "  java    java",
+      "Frameworks",
+      "  react   react",
+      "Tools",
+      "  git     git",
+    ]);
+  });
+
+  it("prints nothing when there are no skills", async () => {
+    expect(await execute("ls skills", envWith({ skills: [] }))).toStrictEqual({
+      blocks: [],
+    });
+  });
+});
+
+describe("the argument of ls", () => {
+  it.each([
+    "LS Projects/",
+    "ls PROJECTS",
+    "ls projects//",
+    "ls projects skills",
+  ])("%s lists projects", async (input) => {
+    const want = await execute("ls projects", real);
+    expect(want.blocks.length).toBeGreaterThan(0);
+    expect((await execute(input, real)).blocks).toEqual(want.blocks);
+  });
+
+  it.each(["ls SKILLS/", "Ls Skills"])("%s lists skills", async (input) => {
+    expect((await execute(input, real)).blocks).toEqual(
+      (await execute("ls skills", real)).blocks,
+    );
+  });
+
+  it.each(["ls about.txt", "ls About.TXT"])(
+    "%s prints about.txt as a button",
+    async (input) => {
+      const result = await execute(input, real);
+      expect(linesOf(result)).toEqual([
+        [{ type: "run", label: "about.txt", command: "cat about.txt" }],
+      ]);
+    },
+  );
+
+  it("says so when there is no such folder", async () => {
+    expect(printed(await execute("ls zzz", real))).toEqual([
+      "ls: cannot access 'zzz': No such file or directory",
+    ]);
+  });
+
+  it("echoes the argument as typed, with its case and its slash", async () => {
+    expect(printed(await execute("ls Zzz/", real))).toEqual([
+      "ls: cannot access 'Zzz/': No such file or directory",
+    ]);
+    expect(printed(await execute("ls /", real))).toEqual([
+      "ls: cannot access '/': No such file or directory",
+    ]);
+  });
+
+  it.each(["constructor", "__proto__", "toString", "hasOwnProperty"])(
+    "ls %s is an error and not an object lookup",
+    async (name) => {
+      expect(printed(await execute(`ls ${name}`, real))).toEqual([
+        `ls: cannot access '${name}': No such file or directory`,
+      ]);
+    },
+  );
+});
+
+describe("neofetch", () => {
+  const LOGO = [
+    "  __________",
+    " |  >_      |",
+    " |          |",
+    " |__________|",
+    "/____________\\",
+  ];
+
+  /** The one neofetch block of a result. */
+  async function block(env: TerminalEnv) {
+    const result = await execute("neofetch", env);
+    expect(result.blocks).toHaveLength(1);
+    const [first] = result.blocks;
+    if (first.type !== "neofetch") throw new Error("expected a neofetch block");
+    expect(result.effect).toBeUndefined();
+    return first;
+  }
+
+  it("draws the laptop logo", async () => {
+    expect((await block(real)).logo).toEqual(LOGO);
+  });
+
+  it("starts the info with the prompt name and a rule of 15 dashes", async () => {
+    const { info } = await block(real);
+    expect(info[0]).toEqual([
+      { type: "text", text: "beself@beselfos", tone: "prompt" },
+    ]);
+    expect(lineText(info[1])).toBe("-".repeat(15));
+    expect(info[1]).toHaveLength(1);
+    expect(info).toHaveLength(7);
+  });
+
+  it("prints a bold label and a count for each of five rows", async () => {
+    const { info } = await block(real);
+    const entries = staticContent.entries();
+    const count = (...kinds: string[]) =>
+      entries.filter((e) => kinds.includes(e.kind)).length;
+    const skills = staticContent.skills();
+    expect(info.slice(2).map(lineText)).toEqual([
+      `Projects: ${count("project", "competition")}`,
+      `Hackathons: ${count("hackathon")}`,
+      `Skills: ${skills.length}`,
+      `Languages: ${skills.filter((s) => s.category === "language").length}`,
+      `Certifications: ${staticContent.certifications().length}`,
+    ]);
+    for (const row of info.slice(2)) {
+      expect(row).toHaveLength(2);
+      expect(row[0]).toMatchObject({ type: "text", tone: "bold" });
+      expect(row[1]).toMatchObject({ type: "text" });
+      expect(row[1]).not.toHaveProperty("tone");
+    }
+    expect(
+      info.slice(2).map((row) => (row[0] as { text: string }).text),
+    ).toEqual([
+      "Projects",
+      "Hackathons",
+      "Skills",
+      "Languages",
+      "Certifications",
+    ]);
+  });
+
+  it("counts competitions as projects, and only the languages as languages", async () => {
+    const env = envWith({
+      entries: [
+        entry("p1", "project", 1),
+        entry("c1", "competition", 2),
+        entry("c2", "competition", 3),
+        entry("h1", "hackathon", 4),
+        entry("v1", "volunteer", 5),
+      ],
+      skills: [
+        skill("python", "language"),
+        skill("react", "framework"),
+        skill("git", "tool"),
+      ],
+      certifications: [
+        { name: "One", issuer: "A" },
+        { name: "Two", issuer: "B", year: "2025" },
+      ],
+    });
+    expect((await block(env)).info.slice(2).map(lineText)).toEqual([
+      "Projects: 3",
+      "Hackathons: 1",
+      "Skills: 3",
+      "Languages: 1",
+      "Certifications: 2",
+    ]);
+  });
+
+  it("counts zero for a kind with no entries", async () => {
+    const env = envWith({ entries: [], skills: [], certifications: [] });
+    expect((await block(env)).info.slice(2).map(lineText)).toEqual([
+      "Projects: 0",
+      "Hackathons: 0",
+      "Skills: 0",
+      "Languages: 0",
+      "Certifications: 0",
+    ]);
+  });
+
+  it("ignores arguments, and blockText gives the logo and then the info", async () => {
+    const result = await execute("NEOFETCH now", real);
+    expect(result).toEqual(await execute("neofetch", real));
+    const [first] = result.blocks;
+    if (first.type !== "neofetch") throw new Error("expected a neofetch block");
+    const text = blockText(first);
+    expect(text.split("\n")).toEqual([...LOGO, ...first.info.map(lineText)]);
+    expect(text.split("\n")).toHaveLength(12);
+  });
+});
+
+describe("sudo", () => {
+  const SUDO =
+    "beself is not in the sudoers file. This incident will be reported.";
+
+  it.each(["sudo", "sudo rm -rf /", "SUDO ls"])(
+    "%s prints the line",
+    async (input) => {
+      const result = await execute(input, real);
+      expect(printed(result)).toEqual([SUDO]);
+      expect(result.effect).toBeUndefined();
+      expect(runsOf(linesOf(result))).toEqual([]);
+    },
+  );
+});
+
+describe("a command that is not found", () => {
+  it("echoes the first word as typed and offers help as a button", async () => {
+    const result = await execute("foo", real);
+    expect(printed(result)).toEqual([
+      "foo: command not found. Type help to see the commands.",
+    ]);
+    expect(linesOf(result)).toEqual([
+      [
+        { type: "text", text: "foo: command not found. Type " },
+        { type: "run", label: "help", command: "help" },
+        { type: "text", text: " to see the commands." },
+      ],
+    ]);
+    expect(result.effect).toBeUndefined();
+  });
+
+  it("keeps the case of the word, and ignores the rest of the line", async () => {
+    expect(printed(await execute("Foo bar baz", real))).toEqual([
+      "Foo: command not found. Type help to see the commands.",
+    ]);
+  });
+
+  it.each([
+    "history",
+    "constructor",
+    "toString",
+    "__proto__",
+    "hasOwnProperty",
+  ])("%s is not a command", async (word) => {
+    expect(printed(await execute(word, real))).toEqual([
+      `${word}: command not found. Type help to see the commands.`,
+    ]);
+  });
+});
+
+describe("a blank line, clear and exit", () => {
+  it.each(["", "   ", " \t "])(
+    "%j prints nothing and has no effect",
+    async (input) => {
+      // toStrictEqual: an `effect: undefined` key would fail.
+      expect(await execute(input, real)).toStrictEqual({ blocks: [] });
+    },
+  );
+
+  it.each(["clear", "CLEAR", "clear now"])(
+    "%s clears the screen",
+    async (input) => {
+      expect(await execute(input, real)).toStrictEqual({
+        blocks: [],
+        effect: { type: "clear" },
+      });
+    },
+  );
+
+  it.each(["exit", "Exit", "exit now"])(
+    "%s closes the terminal",
+    async (input) => {
+      expect(await execute(input, real)).toStrictEqual({
+        blocks: [],
+        effect: { type: "exit" },
+      });
+    },
+  );
+});
+
+// D6 and D18: a phone number or a street address never reaches the screen. The
+// detectors are copied from packages/content/src/content.test.ts.
+const phoneShaped = (s: string): boolean =>
+  /(?:\+?\d[\s().-]*){10,}|(?:\d[^A-Za-z0-9]{0,3}){9,}\d/.test(s);
+const streetShaped = (s: string): boolean =>
+  /\b\d{1,5}\s+(?:[A-Z][a-z]+\s+){1,3}(?:Dr|Drive|Ave|Avenue|St|Street|Rd|Road|Blvd|Boulevard|Cres|Crescent|Ct|Court|Way|Lane|Ln)\b/.test(
+    s,
+  );
+
+/** Every printed line of a result (a neofetch logo too), and every link in it. */
+function printedLines(result: CommandResult): {
+  texts: string[];
+  hrefs: string[];
+} {
+  const rows = result.blocks.flatMap((b) =>
+    b.type === "lines" ? b.lines : b.info,
+  );
+  const logo = result.blocks.flatMap((b) =>
+    b.type === "neofetch" ? b.logo : [],
+  );
+  return {
+    texts: [...logo, ...rows.map(lineText)],
+    hrefs: rows.flatMap((l) =>
+      l.flatMap((s) => (s.type === "link" ? [s.href] : [])),
+    ),
+  };
+}
+
+describe("privacy (D6)", () => {
+  const INPUTS = [
+    "help",
+    "ls",
+    ...FOLDERS.map((f) => `ls ${f}`),
+    "ls about.txt",
+    "ls zzz",
+    "whoami",
+    "contact",
+    "neofetch",
+    "sudo x",
+    "foo",
+  ];
+  const printedByAll = () =>
+    Promise.all(
+      INPUTS.map(async (input) => printedLines(await execute(input, real))),
+    );
+
+  it("the detectors work on values built at runtime", () => {
+    const d = "9".repeat(3);
+    expect(phoneShaped("9".repeat(10))).toBe(true);
+    expect(phoneShaped([d, d, "9".repeat(4)].join("-"))).toBe(true);
+    expect(phoneShaped([d, d, "9".repeat(4)].join(" "))).toBe(true);
+    expect(phoneShaped("2021-2024")).toBe(false);
+    expect(streetShaped(["12", "Sample", "Road"].join(" "))).toBe(true);
+    expect(streetShaped("no address here")).toBe(false);
+  });
+
+  it("the check sees a phone number in what a command prints", async () => {
+    const d = "9".repeat(3);
+    const tagline = [d, d, "9".repeat(4)].join("-");
+    const { texts } = printedLines(
+      await execute("whoami", envWith({ profile: { tagline } })),
+    );
+    expect(texts.some(phoneShaped)).toBe(true);
+  });
+
+  it("no printed line looks like a phone number or a street address", async () => {
+    const texts = [
+      lineText(BANNER),
+      ...(await printedByAll()).flatMap((p) => p.texts),
+    ];
+    // Enough lines that a check over an empty list cannot pass by accident.
+    expect(texts.length).toBeGreaterThan(50);
+    // Line by line: joining two lines could make a false match.
+    for (const text of texts) {
+      expect(phoneShaped(text), text).toBe(false);
+      expect(streetShaped(text), text).toBe(false);
+    }
+  });
+
+  it("no link is a phone link", async () => {
+    const hrefs = (await printedByAll()).flatMap((p) => p.hrefs);
+    expect(hrefs.length).toBeGreaterThan(0);
+    for (const href of hrefs) expect(href).not.toMatch(/^tel:/i);
+    expect(hrefs.every((h) => /^(?:mailto:|https?:\/\/)/.test(h))).toBe(true);
+  });
+});
+
+describe("the content provider is only read", () => {
+  it("is left as it was after the commands that sort and count have run", async () => {
+    const ids = (list: readonly { id: string }[]) => list.map((e) => e.id);
+    const snapshot = () => ({
+      entries: ids(staticContent.entries()),
+      skills: ids(staticContent.skills()),
+      byKind: Object.fromEntries(
+        Object.entries(staticContent.entriesByKind()).map(([k, v]) => [
+          k,
+          ids(v),
+        ]),
+      ),
+    });
+    const before = snapshot();
+    const { project, competition } = staticContent.entriesByKind();
+    for (const input of [
+      "ls projects",
+      "ls skills",
+      "ls experience",
+      "neofetch",
+    ]) {
+      await execute(input, real);
+    }
+    expect(snapshot()).toEqual(before);
+    // The same arrays, not copies that happen to match.
+    expect(staticContent.entriesByKind().project).toBe(project);
+    expect(staticContent.entriesByKind().competition).toBe(competition);
+    expect(before.byKind.project).toContain("bash-shell");
+  });
+});
