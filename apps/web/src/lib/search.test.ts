@@ -440,14 +440,13 @@ describe("every record", () => {
 });
 
 describe("the Terminal app", () => {
-  it.skipIf(!apps.some((a) => a.id === "terminal"))(
-    "is found by name in the real registry",
-    () => {
-      expect(keysOf("terminal")[0]).toBe("app:terminal");
-    },
-  );
+  it("is found by name in the real registry", () => {
+    // The precondition: the real registry has the Terminal (#182).
+    expect(getApp("terminal")).toBeDefined();
+    expect(keysOf("terminal")[0]).toBe("app:terminal");
+  });
 
-  // Fixture apps only: the real registry gets its own Terminal in #172, and
+  // Fixture apps only: the real registry has its own Terminal (#182), and
   // two apps with one id would give two records with one key.
   const fixtureApps: SearchApp[] = [
     { id: "grid", name: "Gridonly", dock: null, showInAppGrid: true },
