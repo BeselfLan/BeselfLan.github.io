@@ -1,8 +1,17 @@
 // The Terminal's command engine (#172): pure TypeScript with only type imports,
-// no React, no DOM and no store. Every fact comes from env.content, which the
-// app is meant to fill from api.content (D9). Nothing imports this module yet.
+// no React, no DOM and no store. Every fact comes from env: env.content, which
+// the app is meant to fill from api.content (D9), and env.search, which
+// searchLoader.ts builds over that content. Only tests import it at runtime so
+// far.
 import type { ContentProvider } from "@/content/provider";
-import type { Entry, Skill, SkillCategory } from "@beself/content";
+import type { SearchResult } from "@/lib/search";
+import type {
+  Entry,
+  EntryKind,
+  EntryPeriod,
+  Skill,
+  SkillCategory,
+} from "@beself/content";
 
 export type Tone = "prompt" | "bold";
 /** A piece of a printed line. */
@@ -36,13 +45,19 @@ export type TerminalContent = Pick<
   | "certifications"
   | "hobbies"
 >;
+/** `searchContent` behind a lazy load: at most `limit` results, best first. */
+export type SearchFn = (
+  query: string,
+  limit: number,
+) => Promise<readonly SearchResult[]>;
 export interface TerminalEnv {
   content: TerminalContent;
+  search: SearchFn;
 }
 
 export const PROMPT = "beself@beselfos:~$ ";
 
-/** Help order, then sudo. Tab completion completes command names from this list. */
+/** Help order, then sudo. `complete` offers these as the first word. */
 export const COMMANDS = [
   "help",
   "ls",
@@ -280,6 +295,291 @@ function ls({ args, env }: Call): CommandResult {
   ]);
 }
 
+/** `<cmd>: missing operand. Type help to see the usage.`, with `help` a button. */
+function missingOperand(cmd: string): CommandResult {
+  return lines([
+    [
+      text(`${cmd}: missing operand. Type `),
+      run("help", "help"),
+      text(" to see the usage."),
+    ],
+  ]);
+}
+
+/** What `open` and `search` print when the search could not load. */
+function notAvailable(cmd: string): CommandResult {
+  return lines([
+    [text(`${cmd}: search is not available right now. Try again.`)],
+  ]);
+}
+
+async function open({ args, env }: Call): Promise<CommandResult> {
+  if (args.length === 0) return missingOperand("open");
+  const words = args.join(" ");
+  let best: SearchResult | undefined;
+  try {
+    [best] = await env.search(words, 1);
+  } catch {
+    return notAvailable("open");
+  }
+  if (best === undefined) {
+    return lines([[text(`open: nothing matches "${words}"`)]]);
+  }
+  // A target with no arguments is opened with one argument, so no `args` key.
+  const { appId, args: targetArgs } = best.target;
+  const effect: Effect =
+    targetArgs === undefined
+      ? { type: "open", appId }
+      : { type: "open", appId, args: targetArgs };
+  return { ...lines([[text(`Opening ${best.title}...`)]]), effect };
+}
+
+/**
+ * The first segment of a `search` row: a button when the Terminal has a command
+ * that shows the record, and the id as plain text when it has none. Education,
+ * certification and hobby rows point at about.txt, where they are printed: a
+ * certification's id is its position, which `cat` cannot read.
+ */
+function resultLabel(result: SearchResult): Segment {
+  const { id } = result;
+  switch (result.source) {
+    case "entry":
+    case "skill":
+      return run(id, `cat ${id}`);
+    case "app":
+      return run(id, `open ${id}`);
+    case "education":
+    case "certification":
+    case "hobby":
+      return run("about.txt", "cat about.txt");
+    case "contact":
+      return run("contact", "contact");
+    default:
+      return text(id);
+  }
+}
+
+async function search({ args, env }: Call): Promise<CommandResult> {
+  if (args.length === 0) return missingOperand("search");
+  const words = args.join(" ");
+  let results: readonly SearchResult[];
+  try {
+    results = await env.search(words, 8);
+  } catch {
+    return notAvailable("search");
+  }
+  if (results.length === 0) {
+    return lines([[text(`search: nothing matches "${words}"`)]]);
+  }
+  // The titles start in one column, two after the longest label.
+  const labels = results.map(resultLabel);
+  const longest = Math.max(...labels.map((l) => lineText([l]).length));
+  return lines(
+    results.map((r, i): Line => [
+      labels[i],
+      text(gap(lineText([labels[i]]), longest) + `${r.title}  (${r.detail})`),
+    ]),
+  );
+}
+
+// The next four are copied from lib/search.ts, as it copies from the apps:
+// plan 3.4 lets a file repeat a small helper and forbids reaching into another
+// module for it, and this file has no value imports. A test ties each copy to
+// the text the search prints, so they cannot drift apart unnoticed.
+
+// U+00B7 with a space on each side.
+const SEPARATOR = " · ";
+
+const KIND_LABEL: Readonly<Record<EntryKind, string>> = {
+  project: "Project",
+  competition: "Competition",
+  hackathon: "Hackathon",
+  experience: "Experience",
+  volunteer: "Volunteer",
+};
+
+const CATEGORY_LABEL: Readonly<Record<SkillCategory, string>> = {
+  language: "Language",
+  framework: "Framework",
+  library: "Library",
+  tool: "Tool",
+  practice: "Practice",
+};
+
+/**
+ * "2026", "2021–2024" or "2026–present", with an en dash (U+2013). A range in
+ * one year collapses to the year. Null for an unknown start.
+ */
+function years(period: EntryPeriod): string | null {
+  if (period.start === "unknown") return null;
+  const from = period.start.slice(0, 4);
+  if (period.end === undefined) return from;
+  if (period.end === "present") return `${from}–present`;
+  const to = period.end.slice(0, 4);
+  return to === from ? from : `${from}–${to}`;
+}
+
+// The folder `ls` lists each kind under. A competition sits with the projects.
+// The type fails the build when a kind has no folder. `complete` has no
+// `entriesByKind`, so it reads this map, and a test ties it to `ls`.
+const KIND_FOLDER: Readonly<Record<EntryKind, (typeof FOLDERS)[number]>> = {
+  project: "projects",
+  competition: "projects",
+  hackathon: "hackathons",
+  experience: "experience",
+  volunteer: "volunteer",
+};
+
+/** The segments with two spaces between them. */
+const spaced = (segments: readonly Segment[]): Segment[] =>
+  segments.flatMap((s, i) => (i === 0 ? [s] : [text("  "), s]));
+
+/** The parts that are set, joined by a comma and a space. */
+const commaList = (...parts: readonly (string | null | undefined)[]): string =>
+  parts.filter((p): p is string => p !== null && p !== undefined).join(", ");
+
+/** A button that shows a record. */
+const catRun = (id: string): Segment => run(id, `cat ${id}`);
+
+/** An entry: title, kind and years, summary, bullets, then tech and links. */
+function entryRows(entry: Entry, content: TerminalContent): Line[] {
+  const range = years(entry.period);
+  const kind = KIND_LABEL[entry.kind];
+  const rows: Line[] = [
+    [bold(entry.title)],
+    [text(range === null ? kind : `${kind}${SEPARATOR}${range}`)],
+    [],
+    [text(entry.summary)],
+  ];
+  if (entry.bullets.length > 0) {
+    rows.push([], ...entry.bullets.map((b): Line => [text(`- ${b}`)]));
+  }
+  // A tech id that is not a skill has nothing to show, so it stays plain text.
+  const tech: Line[] =
+    entry.tech.length === 0
+      ? []
+      : [
+          [
+            text("Tech: "),
+            ...spaced(
+              entry.tech.map((id) =>
+                content.skill(id) ? catRun(id) : text(id),
+              ),
+            ),
+          ],
+        ];
+  const links: Line[] = [];
+  for (const [label, url] of [
+    ["GitHub: ", entry.links.github],
+    ["Demo: ", entry.links.demo],
+    ["Site: ", entry.links.site],
+  ] as const) {
+    if (url !== undefined) links.push([text(label), link(bareUrl(url), url)]);
+  }
+  if (tech.length + links.length > 0) rows.push([], ...tech, ...links);
+  return rows;
+}
+
+/** A skill: name, category, description, how it is used, and the entries that use it. */
+function skillRows(skill: Skill, content: TerminalContent): Line[] {
+  const rows: Line[] = [
+    [bold(skill.name)],
+    [text(CATEGORY_LABEL[skill.category])],
+    [],
+    [text(skill.description)],
+  ];
+  // ADR-0026: how I used it is optional.
+  if (skill.howIUsedIt !== undefined) {
+    rows.push([], [bold("How I've used it: "), text(skill.howIUsedIt)]);
+  }
+  const users =
+    content.skillsWithUsage().find((s) => s.id === skill.id)?.usedIn ?? [];
+  if (users.length > 0) {
+    rows.push(
+      [],
+      [text("Used in: "), ...spaced(users.map((e) => catRun(e.id)))],
+    );
+  }
+  return rows;
+}
+
+/**
+ * about.txt: the name and tagline, then education, certifications and hobbies.
+ * The location, GPA, courses and highlights are left out (D3). A section with
+ * nothing in it is left out with its heading.
+ */
+function aboutRows(content: TerminalContent): Line[] {
+  const { name, tagline } = content.profile();
+  const rows: Line[] = [[bold(name)], [text(tagline)]];
+  const schools = content.education();
+  if (schools.length > 0) {
+    rows.push([], [bold("Education")]);
+    for (const s of schools) {
+      rows.push(
+        [text(`  ${s.school}`)],
+        [text(`    ${commaList(s.program, years(s.period))}`)],
+      );
+    }
+  }
+  const certifications = content.certifications();
+  if (certifications.length > 0) {
+    rows.push([], [bold("Certifications")]);
+    for (const c of certifications) {
+      rows.push([text(`  ${commaList(c.name, c.issuer, c.year)}`)]);
+    }
+  }
+  const hobbies = content.hobbies();
+  if (hobbies.length > 0) {
+    rows.push([], [bold("Hobbies")]);
+    for (const h of hobbies) {
+      rows.push([text(`  ${commaList(h.name, years(h.period))}`)]);
+    }
+  }
+  return rows;
+}
+
+const isFolder = (key: string): boolean =>
+  (FOLDERS as readonly string[]).includes(key);
+
+/**
+ * The rows `cat` prints for a lower-case path, or null when there is no such
+ * file. `<folder>/<id>` is the record only if that folder lists it.
+ */
+function catRows(key: string, content: TerminalContent): Line[] | null {
+  if (key === "about.txt") return aboutRows(content);
+  const slash = key.indexOf("/");
+  if (slash === -1) {
+    // A bare id: an entry first, then a skill.
+    const entry = content.entry(key);
+    if (entry) return entryRows(entry, content);
+    const skill = content.skill(key);
+    return skill ? skillRows(skill, content) : null;
+  }
+  const folder = key.slice(0, slash);
+  const id = key.slice(slash + 1);
+  if (!isFolder(folder) || id === "" || id.includes("/")) return null;
+  if (folder === "skills") {
+    const skill = content.skill(id);
+    return skill ? skillRows(skill, content) : null;
+  }
+  const entry = content.entry(id);
+  return entry && KIND_FOLDER[entry.kind] === folder
+    ? entryRows(entry, content)
+    : null;
+}
+
+function cat({ args, env }: Call): CommandResult {
+  const arg = args[0];
+  if (arg === undefined) return missingOperand("cat");
+  // Case does not matter. Messages echo the argument as typed.
+  const key = arg.toLowerCase();
+  if (isFolder(key.replace(/\/+$/, ""))) {
+    return lines([[text(`cat: ${arg}: Is a directory`)]]);
+  }
+  const rows = catRows(key, env.content);
+  return lines(rows ?? [[text(`cat: ${arg}: No such file or directory`)]]);
+}
+
 // An original laptop whose screen shows a prompt, like the dock icon.
 const LOGO = [
   "  __________",
@@ -314,6 +614,9 @@ function neofetch({ env }: Call): CommandResult {
 const HANDLERS = new Map<string, Handler>([
   ["help", help],
   ["ls", ls],
+  ["cat", cat],
+  ["open", open],
+  ["search", search],
   ["whoami", whoami],
   ["contact", contact],
   ["neofetch", neofetch],
@@ -345,4 +648,96 @@ export async function execute(
   return handler
     ? handler({ args: parsed.args, word: parsed.word, env })
     : notFound(parsed.word);
+}
+
+/** The longest text every item starts with. */
+function commonPrefix(items: readonly string[]): string {
+  let prefix = items[0] ?? "";
+  for (const item of items) {
+    while (!item.startsWith(prefix)) prefix = prefix.slice(0, -1);
+  }
+  return prefix;
+}
+
+/** What `cat` can read from a folder, as `<folder>/<id>`. */
+function folderPaths(
+  folder: string,
+  content: Pick<TerminalContent, "entries" | "skills">,
+): string[] {
+  const ids =
+    folder === "skills"
+      ? content.skills().map((s) => s.id)
+      : content
+          .entries()
+          .filter((e) => KIND_FOLDER[e.kind] === folder)
+          .map((e) => e.id);
+  return ids.map((id) => `${folder}/${id}`);
+}
+
+/** What can follow `command`, from the content. Lower case, in a fixed order. */
+function argumentCandidates(
+  command: string,
+  word: string,
+  content: Pick<TerminalContent, "entries" | "skills">,
+): string[] {
+  const ids = [
+    ...content.entries().map((e) => e.id),
+    ...content.skills().map((s) => s.id),
+  ];
+  const names = [...FOLDERS.map((f) => `${f}/`), "about.txt"];
+  switch (command) {
+    case "ls":
+      return names;
+    case "cat":
+      return word.includes("/")
+        ? FOLDERS.flatMap((f) => folderPaths(f, content))
+        : [...names, ...ids];
+    case "open":
+      return ids;
+    default:
+      return [];
+  }
+}
+
+/**
+ * Tab completion (T1). Gives the line with its last word completed, or null
+ * when Tab should move focus as it always does. It never traps focus: it gives
+ * null for a blank line, a line that ends in a space, a third word or later, a
+ * word nothing starts with, and any Tab that would change nothing.
+ *
+ * The first word completes to a command, and the second to what `ls`, `cat` or
+ * `open` can take. The match is on lower case, and the line gets the canonical
+ * lower-case text. One match completes the word, with a space after it unless it
+ * is a folder. Several matches complete their common prefix and list nothing
+ * (T7), but only if it goes beyond what was typed.
+ */
+export function complete(
+  line: string,
+  content: Pick<TerminalContent, "entries" | "skills">,
+): string | null {
+  if (line.trim() === "" || /\s$/.test(line)) return null;
+  const words = line.trim().split(/\s+/);
+  if (words.length > 2) return null;
+  const word = words[words.length - 1];
+  const head = line.slice(0, line.length - word.length);
+  const typed = word.toLowerCase();
+  const candidates =
+    words.length === 1
+      ? [...COMMANDS]
+      : argumentCandidates(words[0].toLowerCase(), typed, content);
+  // A set, so an id that an entry and a skill share counts once.
+  const matches = [...new Set(candidates)].filter((c) => c.startsWith(typed));
+  let completed: string;
+  if (matches.length === 1) {
+    completed = matches[0].endsWith("/") ? matches[0] : `${matches[0]} `;
+  } else if (matches.length > 1) {
+    completed = commonPrefix(matches);
+    // Not longer than the word: no progress, even if only the case differs.
+    if (completed.length <= word.length) return null;
+  } else {
+    return null;
+  }
+  const result = head + completed;
+  // No progress: Tab moves focus.
+  return result === line ? null : result;
 }

@@ -1,11 +1,16 @@
 // @vitest-environment node
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { buildSearchIndex, type SearchResult } from "@/lib/search";
 import {
+  content as packageContent,
   EntryKindSchema,
   SkillCategorySchema,
+  skillsWithUsage,
   type Certification,
+  type Education,
   type Entry,
   type EntryKind,
+  type Hobby,
   type Profile,
   type Skill,
   type SkillCategory,
@@ -15,6 +20,7 @@ import {
   BANNER,
   blockText,
   COMMANDS,
+  complete,
   execute,
   FOLDERS,
   lineText,
@@ -23,12 +29,18 @@ import {
   type CommandResult,
   type Line,
   type Segment,
+  type SearchFn,
   type TerminalEnv,
 } from "./commands";
+import { createTerminalSearch } from "./searchLoader";
 
 // No DOM in this file: the engine is pure, and a call to `window` fails here.
 
-const real: TerminalEnv = { content: staticContent };
+// The real content and the real search, through the real loader.
+const real: TerminalEnv = {
+  content: staticContent,
+  search: createTerminalSearch(staticContent),
+};
 
 // Fixtures, for the rules the real data cannot pin.
 function entry(id: string, kind: EntryKind, order: number, title = id): Entry {
@@ -62,10 +74,36 @@ function envWith(
     entries?: Entry[];
     skills?: Skill[];
     certifications?: Certification[];
+    education?: Education[];
+    hobbies?: Hobby[];
     profile?: Partial<Profile>;
+    search?: SearchFn;
   } = {},
 ): TerminalEnv {
   const content = { ...staticContent };
+  if (over.entries || over.skills) {
+    // Setup, not an expected value: `entry`, `skill` and `skillsWithUsage`
+    // follow the fixture lists, so `cat` reads the fixtures and not the real
+    // content. `skillsWithUsage` is the content package's own function.
+    const entries = over.entries ?? staticContent.entries();
+    const skills = over.skills ?? staticContent.skills();
+    content.entry = (id) => entries.find((e) => e.id === id);
+    content.skill = (id) => skills.find((s) => s.id === id);
+    const usage = skillsWithUsage({
+      ...packageContent,
+      entries: [...entries],
+      skills: [...skills],
+    });
+    content.skillsWithUsage = () => usage;
+  }
+  if (over.education) {
+    const education = over.education;
+    content.education = () => education;
+  }
+  if (over.hobbies) {
+    const hobbies = over.hobbies;
+    content.hobbies = () => hobbies;
+  }
   if (over.entries) {
     const entries = over.entries;
     // Setup, not an expected value: every kind is present, each sorted by
@@ -96,7 +134,7 @@ function envWith(
     const profile = { ...staticContent.profile(), ...over.profile };
     content.profile = () => profile;
   }
-  return { content };
+  return { content, search: over.search ?? createTerminalSearch(content) };
 }
 
 /** The lines of a result that has exactly one `lines` block. */
@@ -652,6 +690,1061 @@ describe("the argument of ls", () => {
   );
 });
 
+// The lines `cat` prints, as segments.
+const tx = (value: string): Segment => ({ type: "text", text: value });
+const bd = (value: string): Segment => ({
+  type: "text",
+  text: value,
+  tone: "bold",
+});
+const btn = (label: string, command = `cat ${label}`): Segment => ({
+  type: "run",
+  label,
+  command,
+});
+const anchor = (label: string, href: string): Segment => ({
+  type: "link",
+  label,
+  href,
+});
+
+/** The record of a key in the real search index, which has no apps here. */
+function recordOf(key: string) {
+  const record = buildSearchIndex(staticContent, []).records.find(
+    (r) => r.key === key,
+  );
+  if (!record) throw new Error(`no record ${key}`);
+  return record;
+}
+
+describe("cat an entry, with fixtures", () => {
+  const alpha = skill("alpha", "language", "Alpha");
+  const beta = skill("beta", "tool", "Beta");
+  // The links sit in an order that is not the printed one.
+  const full: Entry = {
+    ...entry("full-entry", "project", 1, "Full Entry"),
+    period: { start: "2025-03", end: "present" },
+    summary: "A fine summary.",
+    bullets: ["First bullet.", "Second bullet."],
+    tech: ["alpha", "beta"],
+    links: {
+      site: "https://full.example.org",
+      github: "https://github.com/x/full",
+      demo: "https://demo.example.com/full/",
+    },
+  };
+  const unknownStart: Entry = {
+    ...entry("old-one", "hackathon", 2, "Old One"),
+    period: { start: "unknown" },
+  };
+  const sameYear: Entry = {
+    ...entry("quick", "project", 3, "Quick"),
+    period: { start: "2025-02", end: "2025-11" },
+  };
+  const env = envWith({
+    entries: [full, unknownStart, sameYear],
+    skills: [alpha, beta],
+  });
+  const lines = async (input: string) => linesOf(await execute(input, env));
+
+  it("prints every part in order, with tech buttons and bare links", async () => {
+    expect(await lines("cat full-entry")).toEqual([
+      [bd("Full Entry")],
+      [tx("Project · 2025–present")],
+      [],
+      [tx("A fine summary.")],
+      [],
+      [tx("- First bullet.")],
+      [tx("- Second bullet.")],
+      [],
+      [tx("Tech: "), btn("alpha"), tx("  "), btn("beta")],
+      [
+        tx("GitHub: "),
+        anchor("github.com/x/full", "https://github.com/x/full"),
+      ],
+      [
+        tx("Demo: "),
+        anchor("demo.example.com/full", "https://demo.example.com/full/"),
+      ],
+      [tx("Site: "), anchor("full.example.org", "https://full.example.org")],
+    ]);
+  });
+
+  it("prints only the kind when the start is unknown, and nothing after the summary", async () => {
+    expect(await lines("cat old-one")).toEqual([
+      [bd("Old One")],
+      [tx("Hackathon")],
+      [],
+      [tx("A summary.")],
+    ]);
+  });
+
+  it("collapses a range inside one year to the year", async () => {
+    const rows = await lines("cat quick");
+    expect(lineText(rows[1])).toBe("Project · 2025");
+    expect(lineText(rows[1])).not.toContain("–");
+  });
+
+  it.each([
+    [{ start: "2026" }, "2026"],
+    [{ start: "2021-06", end: "2024-08" }, "2021–2024"],
+    [{ start: "2024", end: "present" }, "2024–present"],
+    [{ start: "2024-01", end: "2024" }, "2024"],
+  ] as const)("prints the period %j as %s", async (period, years) => {
+    const e = { ...entry("p", "experience", 1), period };
+    const rows = linesOf(await execute("cat p", envWith({ entries: [e] })));
+    expect(lineText(rows[1])).toBe(`Experience · ${years}`);
+  });
+
+  it.each([
+    ["project", "Project"],
+    ["competition", "Competition"],
+    ["hackathon", "Hackathon"],
+    ["experience", "Experience"],
+    ["volunteer", "Volunteer"],
+  ] as const)("names the kind %s as %s", async (kind, label) => {
+    const e = entry("k", kind, 1);
+    const rows = linesOf(await execute("cat k", envWith({ entries: [e] })));
+    expect(lineText(rows[1])).toBe(`${label} · 2024`);
+  });
+
+  it("leaves out the Tech row when there is no tech, and keeps the links", async () => {
+    const e: Entry = {
+      ...entry("only-demo", "project", 1),
+      links: { demo: "https://d.example.org/" },
+    };
+    const rows = linesOf(
+      await execute("cat only-demo", envWith({ entries: [e] })),
+    );
+    expect(rows.slice(4)).toEqual([
+      [],
+      [tx("Demo: "), anchor("d.example.org", "https://d.example.org/")],
+    ]);
+  });
+
+  it("leaves out the links when there are none, and keeps the Tech row", async () => {
+    const e: Entry = { ...entry("only-tech", "project", 1), tech: ["alpha"] };
+    const rows = linesOf(
+      await execute(
+        "cat only-tech",
+        envWith({ entries: [e], skills: [alpha] }),
+      ),
+    );
+    expect(rows.slice(4)).toEqual([[], [tx("Tech: "), btn("alpha")]]);
+  });
+
+  it("prints a tech id that is not a skill as plain text, not a button", async () => {
+    const e: Entry = {
+      ...entry("odd-tech", "project", 1),
+      tech: ["alpha", "ghost"],
+    };
+    const rows = linesOf(
+      await execute("cat odd-tech", envWith({ entries: [e], skills: [alpha] })),
+    );
+    expect(rows.at(-1)).toEqual([
+      tx("Tech: "),
+      btn("alpha"),
+      tx("  "),
+      tx("ghost"),
+    ]);
+  });
+
+  it("prints no link that is a phone link", async () => {
+    const { hrefs } = printedLines(await execute("cat full-entry", env));
+    expect(hrefs).toHaveLength(3);
+    for (const href of hrefs) expect(href).toMatch(/^https:\/\//);
+  });
+});
+
+describe("cat an entry, with the real content", () => {
+  it("prints trivia-knockouts as its title, kind and years, and summary", async () => {
+    const e = staticContent.entry("trivia-knockouts");
+    if (!e) throw new Error("trivia-knockouts is missing");
+    const rows = linesOf(await execute("cat trivia-knockouts", real));
+    expect(rows[0]).toEqual([bd(e.title)]);
+    expect(lineText(rows[1])).toBe("Project · 2026–present");
+    expect(rows[2]).toEqual([]);
+    expect(rows[3]).toEqual([tx(e.summary)]);
+    expect(e.tech.length).toBeGreaterThan(0);
+    const techRow = rows.find(
+      (r) => r[0]?.type === "text" && r[0].text === "Tech: ",
+    );
+    expect(techRow && runsOf([techRow])).toEqual(
+      e.tech.map((id) => [id, `cat ${id}`]),
+    );
+    expect(rows.filter((r) => lineText(r).startsWith("- "))).toHaveLength(
+      e.bullets.length,
+    );
+  });
+
+  it("prints a title, a detail and a summary for every entry", async () => {
+    for (const e of staticContent.entries()) {
+      const rows = linesOf(await execute(`cat ${e.id}`, real));
+      expect(rows[0], e.id).toEqual([bd(e.title)]);
+      expect(rows[3], e.id).toEqual([tx(e.summary)]);
+    }
+  });
+
+  it("prints the same detail line as the search does, for every entry and skill", async () => {
+    // lib/search has its own copy of the labels and of `years`. This ties them.
+    for (const e of staticContent.entries()) {
+      const rows = linesOf(await execute(`cat ${e.id}`, real));
+      expect(lineText(rows[1]), e.id).toBe(recordOf(`entry:${e.id}`).detail);
+    }
+    for (const s of staticContent.skills()) {
+      const rows = linesOf(await execute(`cat ${s.id}`, real));
+      expect(lineText(rows[1]), s.id).toBe(recordOf(`skill:${s.id}`).detail);
+    }
+  });
+
+  it("shows an entry that shares its id with a hobby", async () => {
+    const e = staticContent.entry("competitive-programming");
+    expect(e).toBeDefined();
+    expect(printed(await execute("cat competitive-programming", real))[0]).toBe(
+      e?.title,
+    );
+  });
+});
+
+describe("cat a skill", () => {
+  const shared: Skill = {
+    ...skill("shared", "tool", "Shared"),
+    description: "Shared description.",
+    howIUsedIt: "Used it daily.",
+  };
+  const lonely = skill("lonely", "language", "Lonely");
+  // `late` comes first in the list and has the higher order.
+  const late: Entry = { ...entry("late", "project", 2), tech: ["shared"] };
+  const early: Entry = { ...entry("early", "project", 1), tech: ["shared"] };
+  const env = envWith({ entries: [late, early], skills: [shared, lonely] });
+
+  it("prints the name, the category, the description, how I used it, and who uses it", async () => {
+    expect(linesOf(await execute("cat shared", env))).toEqual([
+      [bd("Shared")],
+      [tx("Tool")],
+      [],
+      [tx("Shared description.")],
+      [],
+      [bd("How I've used it: "), tx("Used it daily.")],
+      [],
+      [tx("Used in: "), btn("early"), tx("  "), btn("late")],
+    ]);
+  });
+
+  it("prints no How-I-used-it line and no Used-in line for a skill with neither", async () => {
+    expect(linesOf(await execute("cat lonely", env))).toEqual([
+      [bd("Lonely")],
+      [tx("Language")],
+      [],
+      [tx("d")],
+    ]);
+  });
+
+  it("prints python from the real content, with its users in order", async () => {
+    const python = staticContent.skill("python");
+    if (!python?.howIUsedIt) throw new Error("python needs howIUsedIt");
+    const users = staticContent
+      .skillsWithUsage()
+      .find((s) => s.id === "python")?.usedIn;
+    expect(users?.length).toBeGreaterThan(1);
+    const rows = linesOf(await execute("cat python", real));
+    expect(rows[0]).toEqual([bd("Python")]);
+    expect(rows[1]).toEqual([tx("Language")]);
+    expect(rows[3]).toEqual([tx(python.description)]);
+    expect(rows).toContainEqual([
+      bd("How I've used it: "),
+      tx(python.howIUsedIt),
+    ]);
+    const usedIn = rows.at(-1);
+    expect(usedIn?.[0]).toEqual(tx("Used in: "));
+    expect(runsOf(rows)).toEqual(
+      (users ?? []).map((e) => [e.id, `cat ${e.id}`]),
+    );
+  });
+
+  it("prints no How-I-used-it line for a real skill without one", async () => {
+    const bare = staticContent.skills().find((s) => s.howIUsedIt === undefined);
+    expect(bare).toBeDefined();
+    const rows = printed(await execute(`cat ${bare?.id}`, real));
+    expect(rows.some((l) => l.startsWith("How I've used it"))).toBe(false);
+    expect(rows[0]).toBe(bare?.name);
+  });
+
+  it("makes every id of Used in a button that runs cat <id>", async () => {
+    for (const s of staticContent.skillsWithUsage()) {
+      const rows = linesOf(await execute(`cat ${s.id}`, real));
+      expect(runsOf(rows), s.id).toEqual(
+        s.usedIn.map((e) => [e.id, `cat ${e.id}`]),
+      );
+    }
+  });
+});
+
+describe("cat about.txt", () => {
+  const profile = staticContent.profile();
+  const yearsOf = (key: string): string => recordOf(key).detail.split(" · ")[1];
+
+  /** The expected lines, built from the content. Years come from the search records. */
+  function expected(): Line[] {
+    const rows: Line[] = [[bd(profile.name)], [tx(profile.tagline)]];
+    rows.push([], [bd("Education")]);
+    for (const s of staticContent.education()) {
+      rows.push(
+        [tx(`  ${s.school}`)],
+        [tx(`    ${s.program}, ${yearsOf(`education:${s.id}`)}`)],
+      );
+    }
+    rows.push([], [bd("Certifications")]);
+    for (const c of staticContent.certifications()) {
+      rows.push([tx(`  ${c.name}, ${c.issuer}${c.year ? `, ${c.year}` : ""}`)]);
+    }
+    rows.push([], [bd("Hobbies")]);
+    for (const h of staticContent.hobbies()) {
+      rows.push([tx(`  ${h.name}, ${yearsOf(`hobby:${h.id}`)}`)]);
+    }
+    return rows;
+  }
+
+  it("prints the name, the tagline, education, certifications and hobbies", async () => {
+    expect(staticContent.education().length).toBeGreaterThan(0);
+    expect(staticContent.certifications().length).toBeGreaterThan(0);
+    expect(staticContent.hobbies().length).toBeGreaterThan(0);
+    expect(linesOf(await execute("cat about.txt", real))).toEqual(expected());
+  });
+
+  it("has a bold heading for each section, in order", async () => {
+    const rows = linesOf(await execute("cat about.txt", real));
+    const headings = rows
+      .filter(
+        (r) => r.length === 1 && r[0].type === "text" && r[0].tone === "bold",
+      )
+      .map(lineText);
+    expect(headings).toEqual([
+      profile.name,
+      "Education",
+      "Certifications",
+      "Hobbies",
+    ]);
+  });
+
+  it("is the same for any case, and reads only the first argument", async () => {
+    const want = await execute("cat about.txt", real);
+    expect(await execute("CAT About.TXT", real)).toEqual(want);
+    expect(await execute("cat about.txt extra", real)).toEqual(want);
+  });
+
+  it("leaves out the location, the GPA and the highlights", async () => {
+    const env = envWith({ profile: { location: "Zzzville" } });
+    const text = printed(await execute("cat about.txt", env)).join("\n");
+    expect(text).not.toContain("Zzzville");
+    for (const s of staticContent.education()) {
+      if (s.gpa) expect(text).not.toContain(s.gpa);
+    }
+  });
+
+  it("adds the year of a certification that has one, and no trailing comma otherwise", async () => {
+    const env = envWith({
+      certifications: [
+        { name: "One", issuer: "A" },
+        { name: "Two", issuer: "B", year: "2024" },
+      ],
+    });
+    const rows = printed(await execute("cat about.txt", env));
+    expect(rows).toContain("  One, A");
+    expect(rows).toContain("  Two, B, 2024");
+  });
+
+  it.each<[string, Parameters<typeof envWith>[0]]>([
+    ["Certifications", { certifications: [] }],
+    ["Education", { education: [] }],
+    ["Hobbies", { hobbies: [] }],
+  ])(
+    "leaves out %s, with its heading and its blank row, when it is empty",
+    async (heading, over) => {
+      const all = printed(await execute("cat about.txt", real));
+      const rows = printed(await execute("cat about.txt", envWith(over)));
+      expect(rows).not.toContain(heading);
+      // A section is its blank row, its heading and its rows, up to the next
+      // blank row or the end.
+      const start = all.indexOf(heading) - 1;
+      const next = all.indexOf("", start + 2);
+      const end = next === -1 ? all.length : next;
+      expect(rows).toEqual([...all.slice(0, start), ...all.slice(end)]);
+    },
+  );
+
+  it("prints only the name and the tagline when every section is empty", async () => {
+    const env = envWith({ certifications: [], education: [], hobbies: [] });
+    expect(printed(await execute("cat about.txt", env))).toEqual([
+      profile.name,
+      profile.tagline,
+    ]);
+  });
+});
+
+describe("the path of cat", () => {
+  const entryBlock = async () =>
+    (await execute("cat trivia-knockouts", real)).blocks;
+
+  it("reads the same entry as a bare id, a folder path and any case", async () => {
+    const want = await entryBlock();
+    expect(printed({ blocks: want })[0]).toBe("Trivia Game (knockouts)");
+    expect(
+      (await execute("cat projects/trivia-knockouts", real)).blocks,
+    ).toEqual(want);
+    expect((await execute("CAT Trivia-Knockouts", real)).blocks).toEqual(want);
+    expect(
+      (await execute("cat PROJECTS/Trivia-Knockouts", real)).blocks,
+    ).toEqual(want);
+  });
+
+  it("reads a skill as a bare id and as skills/<id>", async () => {
+    const want = (await execute("cat python", real)).blocks;
+    expect(printed({ blocks: want })[0]).toBe("Python");
+    expect((await execute("cat skills/python", real)).blocks).toEqual(want);
+    expect((await execute("cat Skills/PYTHON", real)).blocks).toEqual(want);
+  });
+
+  it("reads only the first argument", async () => {
+    expect((await execute("cat python trivia-knockouts", real)).blocks).toEqual(
+      (await execute("cat python", real)).blocks,
+    );
+  });
+
+  it("says there is no such file for an id in the wrong folder", async () => {
+    expect(printed(await execute("cat projects/python", real))).toEqual([
+      "cat: projects/python: No such file or directory",
+    ]);
+    expect(printed(await execute("cat skills/trivia-knockouts", real))).toEqual(
+      ["cat: skills/trivia-knockouts: No such file or directory"],
+    );
+    expect(
+      printed(await execute("cat hackathons/trivia-knockouts", real)),
+    ).toEqual(["cat: hackathons/trivia-knockouts: No such file or directory"]);
+  });
+
+  it.each([
+    "projects",
+    "projects/",
+    "Projects",
+    "projects//",
+    "SKILLS/",
+    "volunteer",
+  ])("cat %s is a directory, echoed as typed", async (arg) => {
+    const result = await execute(`cat ${arg}`, real);
+    expect(printed(result)).toEqual([`cat: ${arg}: Is a directory`]);
+    expect(result.effect).toBeUndefined();
+  });
+
+  it.each(FOLDERS)("cat %s is a directory", async (folder) => {
+    expect(printed(await execute(`cat ${folder}`, real))).toEqual([
+      `cat: ${folder}: Is a directory`,
+    ]);
+  });
+
+  it.each([
+    "zzz",
+    "trivia-knockouts/",
+    "projects/trivia-knockouts/x",
+    "projects/zzz",
+    "/",
+    "//",
+    "/trivia-knockouts",
+    "about.txt/",
+    "constructor",
+    "__proto__",
+    "toString",
+    "hasOwnProperty",
+  ])("cat %s is no such file", async (arg) => {
+    expect(printed(await execute(`cat ${arg}`, real))).toEqual([
+      `cat: ${arg}: No such file or directory`,
+    ]);
+  });
+
+  it("asks for an operand, with help as a button", async () => {
+    const result = await execute("cat", real);
+    expect(linesOf(result)).toEqual([MISSING("cat")]);
+    expect(runsOf(linesOf(result))).toEqual([["help", "help"]]);
+    expect(result.effect).toBeUndefined();
+  });
+
+  it("names the command in lower case when the word is typed in capitals", async () => {
+    expect(printed(await execute("CAT", real))).toEqual([
+      "cat: missing operand. Type help to see the usage.",
+    ]);
+  });
+});
+
+describe("the folders that ls lists and cat reads agree", () => {
+  const FOLDER_KINDS = {
+    projects: ["project", "competition"],
+    hackathons: ["hackathon"],
+    experience: ["experience"],
+    volunteer: ["volunteer"],
+  } as const;
+
+  it.each(Object.keys(FOLDER_KINDS) as (keyof typeof FOLDER_KINDS)[])(
+    "cat %s/<id> reads an entry if and only if ls lists it",
+    async (folder) => {
+      const listed = (await listing(`ls ${folder}`)).ids;
+      expect(listed.length).toBeGreaterThan(0);
+      for (const e of staticContent.entries()) {
+        const out = printed(await execute(`cat ${folder}/${e.id}`, real));
+        if (listed.includes(e.id)) {
+          expect(out, `${folder}/${e.id}`).toEqual(
+            printed(await execute(`cat ${e.id}`, real)),
+          );
+        } else {
+          expect(out, `${folder}/${e.id}`).toEqual([
+            `cat: ${folder}/${e.id}: No such file or directory`,
+          ]);
+        }
+      }
+    },
+  );
+
+  it("gives every kind a folder that lists its entries", async () => {
+    // A competition is under projects; no kind is missing from the table.
+    for (const kind of EntryKindSchema.options) {
+      const folder = Object.entries(FOLDER_KINDS).find(([, kinds]) =>
+        (kinds as readonly string[]).includes(kind),
+      )?.[0];
+      expect(folder, kind).toBeDefined();
+      for (const e of staticContent.entriesByKind()[kind]) {
+        expect((await listing(`ls ${folder}`)).ids).toContain(e.id);
+      }
+    }
+  });
+});
+
+describe("complete (T1: Tab never traps focus)", () => {
+  // `null` is a Tab that moves focus as usual.
+  const TABLE: readonly (readonly [line: string, want: string | null])[] = [
+    ["", null],
+    ["   ", null],
+    ["zz", null],
+    ["c", null],
+    ["cl", "clear "],
+    ["LS", "ls "],
+    ["cat tri", "cat trivia-knockouts "],
+    ["CAT Tri", "CAT trivia-knockouts "],
+    ["ls pro", "ls projects/"],
+    ["cat projects/tri", "cat projects/trivia-knockouts "],
+    ["cat ab", "cat about.txt "],
+    // bash and bash-shell: the common prefix, and then no progress.
+    ["cat bas", "cat bash"],
+    ["cat bash", null],
+    ["cat p", null],
+    ["cat pyt", null],
+    ["cat pytho", "cat python "],
+    ["open tri", "open trivia-knockouts "],
+    ["cat bash-shell", "cat bash-shell "],
+    ["cat bash-shell ", null],
+    ["cat a b", null],
+    ["search pyt", null],
+    ["whoami x", null],
+    // More cases.
+    ["  cl", "  clear "],
+    ["LS PRO", "LS projects/"],
+    ["cat proj", "cat projects/"],
+    ["cat Projects/Tri", "cat projects/trivia-knockouts "],
+    ["cat skills/pytho", "cat skills/python "],
+    ["ls projects/", null],
+    ["cat projects/", null],
+    ["cat hackathons/tri", null],
+    ["cat\ttri", "cat\ttrivia-knockouts "],
+    ["cat Bash", null],
+    ["cat python ", null],
+    ["cat python x y", null],
+    ["open about", null],
+    ["open ab", null],
+    ["ls ab", "ls about.txt "],
+    ["help h", null],
+  ];
+
+  it.each(TABLE)("complete(%j) is %j", (line, want) => {
+    expect(complete(line, staticContent)).toBe(want);
+  });
+
+  it("never returns the line it was given, and reaches null in a few Tabs", () => {
+    const targets = [
+      "cat trivia-knockouts",
+      "open python",
+      "ls projects/",
+      "cat projects/pong",
+      "cat skills/python",
+      "neofetch",
+      "cat about.txt",
+    ];
+    for (const target of targets) {
+      for (const text of [target, target.toUpperCase()]) {
+        for (let n = 0; n <= text.length; n++) {
+          let line = text.slice(0, n);
+          for (let tab = 0; tab < 6; tab++) {
+            const next = complete(line, staticContent);
+            if (next === null) break;
+            expect(next, `Tab on ${JSON.stringify(line)}`).not.toBe(line);
+            line = next;
+          }
+          // After a few Tabs there is no progress left: focus moves on.
+          expect(complete(line, staticContent), line).toBeNull();
+        }
+      }
+    }
+  });
+
+  it("completes a word from the content it is given, not the real content", () => {
+    const content = {
+      entries: () => [entry("zebra-crossing", "project", 1)],
+      skills: () => [skill("zymurgy", "practice")],
+    };
+    expect(complete("cat zeb", content)).toBe("cat zebra-crossing ");
+    expect(complete("open zy", content)).toBe("open zymurgy ");
+    expect(complete("cat projects/z", content)).toBe(
+      "cat projects/zebra-crossing ",
+    );
+    expect(complete("cat skills/z", content)).toBe("cat skills/zymurgy ");
+    expect(complete("cat tri", content)).toBeNull();
+    expect(complete("cat hackathons/z", content)).toBeNull();
+  });
+
+  it("counts an id that an entry and a skill share as one match", () => {
+    const content = {
+      entries: () => [entry("same", "project", 1)],
+      skills: () => [skill("same", "tool")],
+    };
+    expect(complete("cat sam", content)).toBe("cat same ");
+    expect(complete("open sam", content)).toBe("open same ");
+  });
+
+  it("gives a competition the projects folder, and no other", () => {
+    const content = {
+      entries: () => [entry("contest", "competition", 1)],
+      skills: () => [],
+    };
+    expect(complete("cat projects/con", content)).toBe("cat projects/contest ");
+    expect(complete("cat hackathons/con", content)).toBeNull();
+  });
+
+  it("does not change the lists it reads", () => {
+    const entries = Object.freeze([
+      entry("b", "project", 2),
+      entry("a", "project", 1),
+    ]);
+    const skills = Object.freeze([skill("s", "tool")]);
+    const content = { entries: () => entries, skills: () => skills };
+    expect(complete("cat b", content)).toBe("cat b ");
+    expect(entries.map((e) => e.id)).toEqual(["b", "a"]);
+  });
+
+  it("completes exactly the ids that ls lists in each folder", async () => {
+    const folders = ["projects", "hackathons", "experience", "volunteer"];
+    for (const folder of [...folders, "skills"]) {
+      const { ids } = await listing(`ls ${folder}`);
+      expect(ids.length).toBeGreaterThan(0);
+      // The id of the whole folder, and then of every real entry or skill.
+      const everyId = [
+        ...staticContent.entries().map((e) => e.id),
+        ...staticContent.skills().map((s) => s.id),
+      ];
+      for (const id of everyId) {
+        const got = complete(`cat ${folder}/${id}`, staticContent);
+        if (ids.includes(id)) {
+          // An id that another id of the folder starts with only reaches their
+          // common prefix, and a Tab on the whole id then changes nothing.
+          const prefixed = ids.some((o) => o !== id && o.startsWith(id));
+          expect(got, `${folder}/${id}`).toBe(
+            prefixed ? null : `cat ${folder}/${id} `,
+          );
+        } else {
+          // Not listed there: it is never completed to the whole id.
+          expect(got, `${folder}/${id}`).not.toBe(`cat ${folder}/${id} `);
+        }
+      }
+    }
+  });
+});
+
+/** A search result, a Python skill unless a field says otherwise. */
+function hit(over: Partial<SearchResult> = {}): SearchResult {
+  return {
+    key: "skill:python",
+    kind: "skill",
+    source: "skill",
+    id: "python",
+    title: "Python",
+    detail: "Language",
+    target: { appId: "skills", args: { item: "python" } },
+    ...over,
+  };
+}
+/** A stub `search` that records its calls and answers with `results`. */
+const stub = (results: readonly SearchResult[]) =>
+  vi.fn<SearchFn>(() => Promise.resolve(results));
+/** A stub `search` that rejects, as a failed load does. */
+const failing = () =>
+  vi.fn<SearchFn>(() => Promise.reject(new Error("offline")));
+
+/** The line a command prints when it has no operand. */
+const MISSING = (cmd: string): Line => [
+  { type: "text", text: `${cmd}: missing operand. Type ` },
+  { type: "run", label: "help", command: "help" },
+  { type: "text", text: " to see the usage." },
+];
+
+describe("open, with a stub search", () => {
+  it("asks for the best match only, with the words joined by single spaces", async () => {
+    const search = stub([hit()]);
+    await execute("open  Foo   Bar", envWith({ search }));
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(search).toHaveBeenCalledWith("Foo Bar", 1);
+  });
+
+  it("opens a skill with its args and prints Opening <title>...", async () => {
+    const result = await execute(
+      "open python",
+      envWith({ search: stub([hit()]) }),
+    );
+    expect(result).toStrictEqual({
+      blocks: [
+        {
+          type: "lines",
+          lines: [[{ type: "text", text: "Opening Python..." }]],
+        },
+      ],
+      effect: { type: "open", appId: "skills", args: { item: "python" } },
+    });
+  });
+
+  it("opens an entry with its args", async () => {
+    const entryHit = hit({
+      key: "entry:pong",
+      kind: "project",
+      source: "entry",
+      id: "pong",
+      title: "Pong",
+      target: { appId: "projects", args: { item: "pong", filter: "project" } },
+    });
+    const result = await execute(
+      "open pong",
+      envWith({ search: stub([entryHit]) }),
+    );
+    expect(result.effect).toStrictEqual({
+      type: "open",
+      appId: "projects",
+      args: { item: "pong", filter: "project" },
+    });
+    expect(printed(result)).toEqual(["Opening Pong..."]);
+  });
+
+  it("opens About with no args key at all", async () => {
+    const aboutHit = hit({
+      key: "contact:contact",
+      kind: "about",
+      source: "contact",
+      id: "contact",
+      title: "Contact",
+      detail: "Email and GitHub",
+      target: { appId: "about" },
+    });
+    const result = await execute(
+      "open contact",
+      envWith({ search: stub([aboutHit]) }),
+    );
+    // toStrictEqual: an `args: undefined` key would fail.
+    expect(result.effect).toStrictEqual({ type: "open", appId: "about" });
+    expect(Object.keys(result.effect ?? {})).toEqual(["type", "appId"]);
+    expect(printed(result)).toEqual(["Opening Contact..."]);
+  });
+
+  it("takes the first result when the search gives more", async () => {
+    const second = hit({ title: "Second", target: { appId: "about" } });
+    const result = await execute(
+      "open x",
+      envWith({ search: stub([hit(), second]) }),
+    );
+    expect(printed(result)).toEqual(["Opening Python..."]);
+  });
+
+  it("says nothing matches when there is no result, with no effect", async () => {
+    const result = await execute("open zzzz", envWith({ search: stub([]) }));
+    expect(result).toStrictEqual({
+      blocks: [
+        {
+          type: "lines",
+          lines: [[{ type: "text", text: 'open: nothing matches "zzzz"' }]],
+        },
+      ],
+    });
+  });
+
+  it("names the command in lower case and echoes the words as typed", async () => {
+    const env = envWith({ search: stub([]) });
+    expect(printed(await execute("OPEN zzzz", env))).toEqual([
+      'open: nothing matches "zzzz"',
+    ]);
+    expect(printed(await execute("open Zz   Yy", env))).toEqual([
+      'open: nothing matches "Zz Yy"',
+    ]);
+  });
+
+  it("says the search is not available when it rejects, with no effect", async () => {
+    const result = await execute("open python", envWith({ search: failing() }));
+    expect(result).toStrictEqual({
+      blocks: [
+        {
+          type: "lines",
+          lines: [
+            [
+              {
+                type: "text",
+                text: "open: search is not available right now. Try again.",
+              },
+            ],
+          ],
+        },
+      ],
+    });
+  });
+
+  it("says the same when the search throws before it returns a promise", async () => {
+    const search = vi.fn<SearchFn>(() => {
+      throw new Error("sync");
+    });
+    expect(printed(await execute("open python", envWith({ search })))).toEqual([
+      "open: search is not available right now. Try again.",
+    ]);
+  });
+
+  it("asks for an operand, with help as a button, and does not search", async () => {
+    const search = stub([hit()]);
+    const result = await execute("open", envWith({ search }));
+    expect(linesOf(result)).toEqual([MISSING("open")]);
+    expect(result.effect).toBeUndefined();
+    expect(search).not.toHaveBeenCalled();
+  });
+});
+
+describe("open, with the real search", () => {
+  it("opens Skills at the skill for a skill name", async () => {
+    const result = await execute("open python", real);
+    expect(result.effect).toStrictEqual({
+      type: "open",
+      appId: "skills",
+      args: { item: "python" },
+    });
+    expect(printed(result)).toEqual(["Opening Python..."]);
+  });
+
+  it("opens About with no args for the university", async () => {
+    const result = await execute("open utm", real);
+    expect(result.effect).toStrictEqual({ type: "open", appId: "about" });
+  });
+
+  it("opens Projects at the entry, on its chip", async () => {
+    const result = await execute("open trivia-knockouts", real);
+    expect(result.effect).toStrictEqual({
+      type: "open",
+      appId: "projects",
+      args: { item: "trivia-knockouts", filter: "project" },
+    });
+  });
+
+  it("finds an app by its id", async () => {
+    const result = await execute("open projects", real);
+    expect(result.effect).toMatchObject({ type: "open", appId: "projects" });
+  });
+
+  it("says nothing matches for nonsense", async () => {
+    const result = await execute("open zzzz", real);
+    expect(printed(result)).toEqual(['open: nothing matches "zzzz"']);
+    expect(result.effect).toBeUndefined();
+  });
+});
+
+describe("search, with a stub that has one result of each source", () => {
+  // The longest label is a plain-text id in the middle of the list, so a column
+  // taken from the first row fails.
+  const MYSTERY = "mystery-record-id";
+  // A source the Terminal has never heard of, as a later index might add one.
+  const UNKNOWN_SOURCE = "unknown" as string as SearchResult["source"];
+  const results = [
+    hit({
+      key: "entry:pong",
+      source: "entry",
+      kind: "project",
+      id: "pong",
+      title: "Pong",
+      detail: "Project · 2025",
+    }),
+    hit(),
+    hit({
+      key: "unknown:x",
+      source: UNKNOWN_SOURCE,
+      id: MYSTERY,
+      title: "Odd",
+      detail: "Thing",
+    }),
+    hit({
+      key: "app:projects",
+      source: "app",
+      kind: "app",
+      id: "projects",
+      title: "Projects",
+      detail: "App",
+    }),
+    hit({
+      key: "education:utm",
+      source: "education",
+      kind: "about",
+      id: "utm",
+      title: "University of Toronto Mississauga",
+      detail: "Education · 2024–present",
+    }),
+    hit({
+      key: "certification:0",
+      source: "certification",
+      kind: "about",
+      id: "0",
+      title: "Some Certificate",
+      detail: "Certification · Someone",
+    }),
+    hit({
+      key: "hobby:chess",
+      source: "hobby",
+      kind: "about",
+      id: "chess",
+      title: "Chess",
+      detail: "Hobby · 2020–present",
+    }),
+    hit({
+      key: "contact:contact",
+      source: "contact",
+      kind: "about",
+      id: "contact",
+      title: "Contact",
+      detail: "Email and GitHub",
+    }),
+  ];
+
+  async function rows(input = "search anything") {
+    const search = stub(results);
+    const out = linesOf(await execute(input, envWith({ search })));
+    return { out, search };
+  }
+
+  it("asks for up to 8 results, with the words joined by single spaces", async () => {
+    const { search } = await rows("search Foo  Bar");
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(search).toHaveBeenCalledWith("Foo Bar", 8);
+  });
+
+  it("makes the label of each row the button that suits its source", async () => {
+    const { out } = await rows();
+    expect(out).toHaveLength(results.length);
+    expect(runsOf(out)).toEqual([
+      ["pong", "cat pong"],
+      ["python", "cat python"],
+      // The unknown source has no button: its id is plain text.
+      ["projects", "open projects"],
+      ["about.txt", "cat about.txt"],
+      ["about.txt", "cat about.txt"],
+      ["about.txt", "cat about.txt"],
+      ["contact", "contact"],
+    ]);
+    expect(out[2][0]).toEqual({ type: "text", text: MYSTERY });
+  });
+
+  it("has exactly two segments in every row", async () => {
+    for (const row of (await rows()).out) expect(row).toHaveLength(2);
+  });
+
+  it("starts every title in one column, two after the longest label", async () => {
+    const { out } = await rows();
+    const col = MYSTERY.length + 2;
+    out.forEach((row, i) => {
+      const label = lineText([row[0]]);
+      const text = lineText(row);
+      expect(text.slice(col)).toBe(
+        `${results[i].title}  (${results[i].detail})`,
+      );
+      expect(text.slice(label.length, col)).toMatch(/^ +$/);
+    });
+  });
+
+  it("aligns on the longest label of its own result", async () => {
+    const short = [hit({ id: "c", title: "C", detail: "Language" }), hit()];
+    const out = printed(
+      await execute("search c", envWith({ search: stub(short) })),
+    );
+    expect(out).toEqual([
+      "c       C  (Language)",
+      "python  Python  (Language)",
+    ]);
+  });
+
+  it("says nothing matches when there is no result", async () => {
+    const result = await execute("search zzzz", envWith({ search: stub([]) }));
+    expect(printed(result)).toEqual(['search: nothing matches "zzzz"']);
+    expect(result.effect).toBeUndefined();
+  });
+
+  it("says the search is not available when it rejects", async () => {
+    const result = await execute(
+      "search python",
+      envWith({ search: failing() }),
+    );
+    expect(printed(result)).toEqual([
+      "search: search is not available right now. Try again.",
+    ]);
+    expect(result.effect).toBeUndefined();
+  });
+
+  it("asks for an operand, with help as a button, and does not search", async () => {
+    const search = stub(results);
+    const result = await execute("search", envWith({ search }));
+    expect(linesOf(result)).toEqual([MISSING("search")]);
+    expect(search).not.toHaveBeenCalled();
+  });
+
+  it("has no effect", async () => {
+    expect(
+      (await execute("search x", envWith({ search: stub(results) }))).effect,
+    ).toBeUndefined();
+  });
+});
+
+describe("search, with the real search", () => {
+  it("lists Python first, as a button that runs cat python", async () => {
+    const rows = linesOf(await execute("search python", real));
+    expect(rows.length).toBeGreaterThan(1);
+    expect(rows.length).toBeLessThanOrEqual(8);
+    const [first] = rows;
+    expect(first[0]).toEqual({
+      type: "run",
+      label: "python",
+      command: "cat python",
+    });
+    expect(lineText(first).endsWith("Python  (Language)")).toBe(true);
+  });
+
+  it("finds the Contact record, as a button that runs contact", async () => {
+    const rows = linesOf(await execute("search contact", real));
+    expect(runsOf(rows)).toContainEqual(["contact", "contact"]);
+  });
+
+  it("makes an app a button that runs open <id>", async () => {
+    const rows = linesOf(await execute("search projects", real));
+    expect(runsOf(rows)).toContainEqual(["projects", "open projects"]);
+  });
+
+  it("says nothing matches for nonsense", async () => {
+    expect(printed(await execute("search zzzz", real))).toEqual([
+      'search: nothing matches "zzzz"',
+    ]);
+  });
+});
+
 describe("neofetch", () => {
   const LOGO = [
     "  __________",
@@ -845,6 +1938,85 @@ describe("a blank line, clear and exit", () => {
   );
 });
 
+describe("every button works", () => {
+  // What a dead button would print: a missing command, file or operand, or a
+  // search that found nothing or could not run.
+  const DEAD =
+    /command not found|No such file|missing operand|nothing matches|Is a directory|not available/;
+  const ids = [
+    ...staticContent.entries().map((e) => e.id),
+    ...staticContent.skills().map((s) => s.id),
+  ];
+  // The lines that print buttons: the banner and these commands.
+  const SOURCES = [
+    "help",
+    "ls",
+    ...FOLDERS.map((f) => `ls ${f}`),
+    ...ids.map((id) => `cat ${id}`),
+    "cat about.txt",
+    "search python",
+    "search github",
+    "search projects",
+  ];
+  const rowsOf = (result: CommandResult): Line[] =>
+    result.blocks.flatMap((b) => (b.type === "lines" ? [...b.lines] : b.info));
+
+  /** The command of every button the banner and the sources print, repeats too. */
+  async function runs(): Promise<string[]> {
+    const found = runsOf([BANNER]).map(([, command]) => command);
+    for (const input of SOURCES) {
+      const rows = rowsOf(await execute(input, real));
+      found.push(...runsOf(rows).map(([, command]) => command));
+    }
+    return found;
+  }
+  /** The same commands, each once. */
+  const commands = async (): Promise<string[]> => [...new Set(await runs())];
+
+  it("collects a good number of buttons, of every kind", async () => {
+    const all = await runs();
+    expect(all.length).toBeGreaterThan(100);
+    for (const kind of ["cat ", "ls ", "open ", "contact"]) {
+      expect(
+        all.some((c) => c.startsWith(kind)),
+        kind,
+      ).toBe(true);
+    }
+  });
+
+  it("runs every one without a dead-command, no-file, no-operand or no-match line", async () => {
+    for (const command of await commands()) {
+      const result = await execute(command, real);
+      const text = result.blocks.map(blockText).join("\n");
+      expect(text, command).not.toMatch(DEAD);
+    }
+  });
+
+  it("every button that runs open <app> finds its app", async () => {
+    const opens = (await commands()).filter((c) => c.startsWith("open "));
+    expect(opens).toContain("open projects");
+    for (const command of opens) {
+      expect((await execute(command, real)).effect, command).toMatchObject({
+        type: "open",
+      });
+    }
+  });
+
+  it("the check sees a dead button", async () => {
+    // A button named for a command that does not exist, and one for a file.
+    for (const command of [
+      "frobnicate",
+      "cat zzz",
+      "cat",
+      "open zzzz",
+      "cat projects",
+    ]) {
+      const result = await execute(command, real);
+      expect(result.blocks.map(blockText).join("\n"), command).toMatch(DEAD);
+    }
+  });
+});
+
 // D6 and D18: a phone number or a street address never reaches the screen. The
 // detectors are copied from packages/content/src/content.test.ts.
 const phoneShaped = (s: string): boolean =>
@@ -880,6 +2052,11 @@ describe("privacy (D6)", () => {
     ...FOLDERS.map((f) => `ls ${f}`),
     "ls about.txt",
     "ls zzz",
+    ...staticContent.entries().map((e) => `cat ${e.id}`),
+    ...staticContent.skills().map((s) => `cat ${s.id}`),
+    "cat about.txt",
+    "search python",
+    "search contact",
     "whoami",
     "contact",
     "neofetch",
@@ -908,6 +2085,20 @@ describe("privacy (D6)", () => {
       await execute("whoami", envWith({ profile: { tagline } })),
     );
     expect(texts.some(phoneShaped)).toBe(true);
+  });
+
+  it("the check sees a phone number that cat prints", async () => {
+    const d = "9".repeat(3);
+    const phone = [d, d, "9".repeat(4)].join("-");
+    const e: Entry = {
+      ...entry("leaky", "project", 1),
+      summary: `Call ${phone}.`,
+      bullets: [`Text ${phone}`],
+    };
+    const { texts } = printedLines(
+      await execute("cat leaky", envWith({ entries: [e] })),
+    );
+    expect(texts.filter(phoneShaped)).toHaveLength(2);
   });
 
   it("no printed line looks like a phone number or a street address", async () => {
@@ -952,6 +2143,9 @@ describe("the content provider is only read", () => {
       "ls skills",
       "ls experience",
       "neofetch",
+      "cat python",
+      "cat about.txt",
+      "cat projects/trivia-knockouts",
     ]) {
       await execute(input, real);
     }

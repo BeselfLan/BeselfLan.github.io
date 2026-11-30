@@ -7,6 +7,8 @@ import { describe, expect, it } from "vitest";
 // `env.content`. The folder reads no private file, imports no content module
 // for a value, and has no phone link (D6). The command engine is also pure: it
 // has only type imports and reaches for no browser or process state.
+// `searchLoader.ts` is the one file that loads code, and it loads only
+// `lib/search` and the app registry, through `import()`.
 
 const dir = fileURLToPath(new URL(".", import.meta.url));
 const files = readdirSync(dir)
@@ -28,9 +30,10 @@ const TYPE_IMPORT = /^\s*import\s+type\b/;
 const DYNAMIC_IMPORT = /\bimport\s*\(/;
 const VALUE_REEXPORT = /\bexport\s+(?!type\b)[^;]*?\bfrom\s*["']/;
 // Browser and process state the engine must never read. `neofetch` has no word
-// boundary before its `fetch`, so the command name does not match.
+// boundary before its `fetch`, so the command name does not match. `self` and
+// `history` are left out on purpose: they match ordinary strings.
 const OUTSIDE_REACH =
-  /\b(?:window|document|navigator|globalThis|localStorage|sessionStorage|indexedDB|fetch|XMLHttpRequest|process|require)\b|\bDate\b|Math\.random/;
+  /\b(?:window|document|navigator|globalThis|localStorage|sessionStorage|indexedDB|fetch|XMLHttpRequest|process|require|location|global|matchMedia|requestAnimationFrame|setTimeout|setInterval|setImmediate|queueMicrotask|console|crypto|performance|Buffer|__dirname|__filename)\b|\bDate\b|Math\.random|\bimport\.meta\b/;
 
 /** Every import statement that is not `import type`. */
 const valueImports = (code: string): string[] =>
@@ -39,7 +42,9 @@ const valueImports = (code: string): string[] =>
 describe("the Terminal folder reads no private file and no content module directly", () => {
   it("has the files this test is meant to guard", () => {
     const names = files.map(([name]) => name);
-    expect(names).toEqual(expect.arrayContaining(["commands.ts"]));
+    expect(names).toEqual(
+      expect.arrayContaining(["commands.ts", "searchLoader.ts"]),
+    );
   });
 
   it.each(files)("%s names no private file", (_, text) => {
@@ -106,6 +111,19 @@ describe("the command engine is pure", () => {
     expect(OUTSIDE_REACH.test('["neofetch", "ls"]')).toBe(false);
   });
 
+  it.each([
+    'typeof location !== "undefined" && location.hostname',
+    "await new Promise((r) => setTimeout(r, 0))",
+    "performance.now()",
+    "import.meta.url",
+  ])("the reach check also flags %s", (code) => {
+    expect(OUTSIDE_REACH.test(code)).toBe(true);
+  });
+
+  it("the reach check keeps its word boundaries", () => {
+    expect(OUTSIDE_REACH.test("const relocation = 1;")).toBe(false);
+  });
+
   it("the comment stripper hides a comment but not code", () => {
     const stripped =
       'import "y"; // import type\nconst a = 1; /* window */'.replace(
@@ -114,5 +132,53 @@ describe("the command engine is pure", () => {
       );
     expect(valueImports(stripped)).toHaveLength(1);
     expect(stripped).not.toMatch(OUTSIDE_REACH);
+  });
+});
+
+describe("the search loader", () => {
+  const code = readFileSync(`${dir}searchLoader.ts`, "utf8").replace(
+    COMMENTS,
+    "",
+  );
+  // The module of each `import("...")`, a `typeof import("...")` included.
+  const IMPORT_CALL = /\bimport\s*\(\s*["']([^"']+)["']\s*\)/g;
+  const specifiers = (source: string): string[] =>
+    [...source.matchAll(IMPORT_CALL)].map((m) => m[1]);
+
+  it("has only type imports", () => {
+    // A check that matched no import would pass for any file.
+    expect(code.match(IMPORT_STATEMENT)?.length).toBeGreaterThan(0);
+    expect(valueImports(code)).toEqual([]);
+    expect(code).not.toMatch(VALUE_REEXPORT);
+  });
+
+  it("loads lib/search and the registry through import(), and nothing else", () => {
+    expect(new Set(specifiers(code))).toEqual(
+      new Set(["@/lib/search", "@/os/apps/registry"]),
+    );
+    // Every import( has a string literal, so none hides a computed module.
+    expect(code.match(/\bimport\s*\(/g)).toHaveLength(specifiers(code).length);
+  });
+
+  it("is the only file in the folder that loads code", () => {
+    for (const [name, text] of files) {
+      if (name === "searchLoader.ts") continue;
+      expect(text.replace(COMMENTS, ""), name).not.toMatch(DYNAMIC_IMPORT);
+    }
+  });
+
+  it("reaches for no browser or process state", () => {
+    expect(code).not.toMatch(OUTSIDE_REACH);
+  });
+
+  it("the specifier check sees every import() form", () => {
+    expect(specifiers('const m = await import("@/lib/search");')).toEqual([
+      "@/lib/search",
+    ]);
+    expect(specifiers('lib: typeof import("@/lib/search");')).toEqual([
+      "@/lib/search",
+    ]);
+    expect(specifiers("import(path)")).toEqual([]);
+    expect("import(path)".match(/\bimport\s*\(/g)).toHaveLength(1);
   });
 });
