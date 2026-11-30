@@ -1,6 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { dockApps } from "@/os/apps/registry";
 import { os, useOS } from "@/os/store";
 import type { BootMode } from "@/os/boot/stages";
 import {
@@ -63,7 +64,12 @@ describe("welcomeBody", () => {
 });
 
 describe("useWelcome", () => {
-  it("names the pinned dock apps", () => {
+  it("names Projects, Skills and About, and not every pinned app", () => {
+    // The precondition: the real registry pins the Terminal, so the filter is
+    // what keeps it out of the sentence (T5).
+    expect(dockApps.filter((a) => a.dock?.pinned).map((a) => a.id)).toContain(
+      "terminal",
+    );
     renderHook(() => useWelcome());
     expect(notices()).toHaveLength(0);
     goTo("desktop");
