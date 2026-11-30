@@ -1938,6 +1938,85 @@ describe("a blank line, clear and exit", () => {
   );
 });
 
+describe("every button works", () => {
+  // What a dead button would print: a missing command, file or operand, or a
+  // search that found nothing or could not run.
+  const DEAD =
+    /command not found|No such file|missing operand|nothing matches|Is a directory|not available/;
+  const ids = [
+    ...staticContent.entries().map((e) => e.id),
+    ...staticContent.skills().map((s) => s.id),
+  ];
+  // The lines that print buttons: the banner and these commands.
+  const SOURCES = [
+    "help",
+    "ls",
+    ...FOLDERS.map((f) => `ls ${f}`),
+    ...ids.map((id) => `cat ${id}`),
+    "cat about.txt",
+    "search python",
+    "search github",
+    "search projects",
+  ];
+  const rowsOf = (result: CommandResult): Line[] =>
+    result.blocks.flatMap((b) => (b.type === "lines" ? [...b.lines] : b.info));
+
+  /** The command of every button the banner and the sources print, repeats too. */
+  async function runs(): Promise<string[]> {
+    const found = runsOf([BANNER]).map(([, command]) => command);
+    for (const input of SOURCES) {
+      const rows = rowsOf(await execute(input, real));
+      found.push(...runsOf(rows).map(([, command]) => command));
+    }
+    return found;
+  }
+  /** The same commands, each once. */
+  const commands = async (): Promise<string[]> => [...new Set(await runs())];
+
+  it("collects a good number of buttons, of every kind", async () => {
+    const all = await runs();
+    expect(all.length).toBeGreaterThan(100);
+    for (const kind of ["cat ", "ls ", "open ", "contact"]) {
+      expect(
+        all.some((c) => c.startsWith(kind)),
+        kind,
+      ).toBe(true);
+    }
+  });
+
+  it("runs every one without a dead-command, no-file, no-operand or no-match line", async () => {
+    for (const command of await commands()) {
+      const result = await execute(command, real);
+      const text = result.blocks.map(blockText).join("\n");
+      expect(text, command).not.toMatch(DEAD);
+    }
+  });
+
+  it("every button that runs open <app> finds its app", async () => {
+    const opens = (await commands()).filter((c) => c.startsWith("open "));
+    expect(opens).toContain("open projects");
+    for (const command of opens) {
+      expect((await execute(command, real)).effect, command).toMatchObject({
+        type: "open",
+      });
+    }
+  });
+
+  it("the check sees a dead button", async () => {
+    // A button named for a command that does not exist, and one for a file.
+    for (const command of [
+      "frobnicate",
+      "cat zzz",
+      "cat",
+      "open zzzz",
+      "cat projects",
+    ]) {
+      const result = await execute(command, real);
+      expect(result.blocks.map(blockText).join("\n"), command).toMatch(DEAD);
+    }
+  });
+});
+
 // D6 and D18: a phone number or a street address never reaches the screen. The
 // detectors are copied from packages/content/src/content.test.ts.
 const phoneShaped = (s: string): boolean =>
@@ -1973,6 +2052,11 @@ describe("privacy (D6)", () => {
     ...FOLDERS.map((f) => `ls ${f}`),
     "ls about.txt",
     "ls zzz",
+    ...staticContent.entries().map((e) => `cat ${e.id}`),
+    ...staticContent.skills().map((s) => `cat ${s.id}`),
+    "cat about.txt",
+    "search python",
+    "search contact",
     "whoami",
     "contact",
     "neofetch",
@@ -2001,6 +2085,20 @@ describe("privacy (D6)", () => {
       await execute("whoami", envWith({ profile: { tagline } })),
     );
     expect(texts.some(phoneShaped)).toBe(true);
+  });
+
+  it("the check sees a phone number that cat prints", async () => {
+    const d = "9".repeat(3);
+    const phone = [d, d, "9".repeat(4)].join("-");
+    const e: Entry = {
+      ...entry("leaky", "project", 1),
+      summary: `Call ${phone}.`,
+      bullets: [`Text ${phone}`],
+    };
+    const { texts } = printedLines(
+      await execute("cat leaky", envWith({ entries: [e] })),
+    );
+    expect(texts.filter(phoneShaped)).toHaveLength(2);
   });
 
   it("no printed line looks like a phone number or a street address", async () => {
@@ -2045,6 +2143,9 @@ describe("the content provider is only read", () => {
       "ls skills",
       "ls experience",
       "neofetch",
+      "cat python",
+      "cat about.txt",
+      "cat projects/trivia-knockouts",
     ]) {
       await execute(input, real);
     }
