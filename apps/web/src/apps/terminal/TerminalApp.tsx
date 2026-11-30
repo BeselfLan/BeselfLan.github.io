@@ -69,6 +69,18 @@ export default function TerminalApp({ api }: AppProps<NoArgs>) {
   // `draft` is that typed text, kept while the visitor walks the history.
   const cursor = useRef<number | null>(null);
   const draft = useRef("");
+  // False once the panel has unmounted. A run that was still waiting (an `open`
+  // whose search was loading) then applies no effect and prints nothing, and
+  // the runs queued after it do not start: a closed window is gone (D13). The
+  // effect sets it true again on mount, so Strict Mode's second run turns it
+  // back on.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   // Nothing loads until the first `open` or `search`.
   const search = useMemo(
@@ -84,9 +96,11 @@ export default function TerminalApp({ api }: AppProps<NoArgs>) {
   // after it still go. The effect comes before the entry, so a failed `open`
   // never prints "Opening ...".
   const runOne = async (line: string): Promise<void> => {
+    if (!mounted.current) return;
     let blocks: readonly Block[];
     try {
       const result = await execute(line, env);
+      if (!mounted.current) return;
       const { effect } = result;
       if (effect?.type === "clear") {
         setEntries([]);
