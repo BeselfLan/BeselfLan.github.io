@@ -8,7 +8,8 @@ import { describe, expect, it } from "vitest";
 // for a value, and has no phone link (D6). The command engine is also pure: it
 // has only type imports and reaches for no browser or process state.
 // `searchLoader.ts` is the one file that loads code, and it loads only
-// `lib/search` and the app registry, through `import()`.
+// `lib/search` and the app registry, through `import()`. The one other
+// `import()` is the definition's lazy `import("./TerminalApp")` in `index.ts`.
 
 const dir = fileURLToPath(new URL(".", import.meta.url));
 const files = readdirSync(dir)
@@ -44,6 +45,7 @@ describe("the Terminal folder reads no private file and no content module direct
     const names = files.map(([name]) => name);
     expect(names).toEqual(
       expect.arrayContaining([
+        "index.ts",
         "commands.ts",
         "searchLoader.ts",
         "TerminalApp.tsx",
@@ -184,11 +186,18 @@ describe("the search loader", () => {
     expect(code.match(/\bimport\s*\(/g)).toHaveLength(specifiers(code).length);
   });
 
-  it("is the only file in the folder that loads code", () => {
+  it("is the only file in the folder that loads code, apart from the definition", () => {
     for (const [name, text] of files) {
-      if (name === "searchLoader.ts") continue;
+      if (name === "searchLoader.ts" || name === "index.ts") continue;
       expect(text.replace(COMMENTS, ""), name).not.toMatch(DYNAMIC_IMPORT);
     }
+  });
+
+  it("lets the definition load the panel, and nothing else", () => {
+    const index = files.find(([name]) => name === "index.ts")?.[1] ?? "";
+    const stripped = index.replace(COMMENTS, "");
+    expect(specifiers(stripped)).toEqual(["./TerminalApp"]);
+    expect(stripped.match(/\bimport\s*\(/g)).toHaveLength(1);
   });
 
   it("reaches for no browser or process state", () => {

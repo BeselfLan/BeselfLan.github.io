@@ -6,6 +6,7 @@ import videoPlayer from "@/apps/video-player";
 import type { WindowChrome } from "../window/WindowLayer";
 import { createRenderContent, type AppLookup } from "./AppHost";
 import type { AnyAppDefinition } from "./types";
+import terminal from "@/apps/terminal";
 // new-app: imports
 
 // Every app of the OS (plan 2.7). A feature agent replaces the files inside
@@ -20,6 +21,7 @@ export const apps: readonly AnyAppDefinition[] = [
   videoPlayer,
   about,
   hello,
+  terminal,
   // new-app: entries
 ];
 

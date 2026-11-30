@@ -117,7 +117,7 @@ describe("the icons are one original set", () => {
 
   it("gives each tile its own fill", () => {
     const fills = svgFiles.map((f) => tileFill(read(f)).toUpperCase());
-    expect(fills).toHaveLength(5);
+    expect(fills).toHaveLength(6);
     expect(new Set(fills).size).toBe(fills.length);
   });
 
