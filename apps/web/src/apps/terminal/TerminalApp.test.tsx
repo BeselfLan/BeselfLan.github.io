@@ -393,6 +393,252 @@ describe("scrolling", () => {
   });
 });
 
+/** A keydown on the input. False when the page's default was prevented. */
+function key(k: string, init: KeyboardEventInit = {}) {
+  return fireEvent.keyDown(input(), { key: k, ...init });
+}
+
+describe("Tab (T1)", () => {
+  it("completes the last word and prevents the browser's Tab", () => {
+    mount();
+    type("cat tri");
+    expect(key("Tab")).toBe(false);
+    expect(input().value).toBe("cat trivia-knockouts ");
+  });
+
+  it("completes a first word", () => {
+    mount();
+    type("neo");
+    expect(key("Tab")).toBe(false);
+    expect(input().value).toBe("neofetch ");
+  });
+
+  it.each([
+    ["an empty input", ""],
+    ["a word with no single completion", "c"],
+    ["a word nothing starts with", "zzz"],
+    ["a line that ends in a space", "cat trivia-knockouts "],
+  ])("does not trap focus on %s", (_, line) => {
+    mount();
+    type(line);
+    expect(key("Tab")).toBe(true);
+    expect(input().value).toBe(line);
+  });
+
+  it("is never captured with Shift, Ctrl, Alt or Meta", () => {
+    mount();
+    type("cat tri");
+    for (const init of [
+      { shiftKey: true },
+      { ctrlKey: true },
+      { altKey: true },
+      { metaKey: true },
+    ]) {
+      expect(key("Tab", init)).toBe(true);
+      expect(input().value).toBe("cat tri");
+    }
+  });
+
+  it("leaves Tab to the browser when the caret is not at the end", () => {
+    mount();
+    type("cat tri");
+    input().setSelectionRange(0, 0);
+    expect(key("Tab")).toBe(true);
+    expect(input().value).toBe("cat tri");
+  });
+
+  it("leaves Tab to the browser when text is selected", () => {
+    mount();
+    type("cat tri");
+    input().setSelectionRange(4, 7);
+    expect(key("Tab")).toBe(true);
+    expect(input().value).toBe("cat tri");
+  });
+
+  it("lets the next Tab through once the word is complete", () => {
+    mount();
+    type("cat tri");
+    expect(key("Tab")).toBe(false);
+    expect(key("Tab")).toBe(true);
+    expect(input().value).toBe("cat trivia-knockouts ");
+  });
+
+  it("does not stop the key reaching the desktop's listeners", () => {
+    mount();
+    // The desktop's focusOrder listens on `document`, and it skips a Tab that
+    // was prevented, so it must hear the key and see that.
+    const seen: { key: string; prevented: boolean }[] = [];
+    const heard = (e: KeyboardEvent) =>
+      seen.push({ key: e.key, prevented: e.defaultPrevented });
+    document.addEventListener("keydown", heard);
+    try {
+      type("cat tri");
+      key("Tab");
+      key("ArrowUp");
+      expect(seen).toEqual([
+        { key: "Tab", prevented: true },
+        { key: "ArrowUp", prevented: true },
+      ]);
+    } finally {
+      document.removeEventListener("keydown", heard);
+    }
+  });
+});
+
+describe("the history", () => {
+  it("walks back with Up, forward with Down, and returns to the draft", async () => {
+    mount();
+    submit("whoami");
+    await entriesCount(2);
+    submit("ls");
+    await entriesCount(3);
+    type("dr");
+
+    expect(key("ArrowUp")).toBe(false);
+    expect(input().value).toBe("ls");
+    key("ArrowUp");
+    expect(input().value).toBe("whoami");
+    // At the oldest line it stays.
+    key("ArrowUp");
+    expect(input().value).toBe("whoami");
+
+    expect(key("ArrowDown")).toBe(false);
+    expect(input().value).toBe("ls");
+    key("ArrowDown");
+    expect(input().value).toBe("dr");
+    // Past the newest line it stays on the draft.
+    key("ArrowDown");
+    expect(input().value).toBe("dr");
+  });
+
+  it("does nothing with Up and Down while it is empty", () => {
+    mount();
+    type("dr");
+    key("ArrowUp");
+    expect(input().value).toBe("dr");
+    key("ArrowDown");
+    expect(input().value).toBe("dr");
+  });
+
+  it("is kept when the window is closed and opened again", async () => {
+    const first = mount();
+    submit("ls");
+    await entriesCount(2);
+    first.unmount();
+
+    mount();
+    expect(entries()).toHaveLength(1);
+    key("ArrowUp");
+    expect(input().value).toBe("ls");
+  });
+
+  it("gets a line that a button ran, and leaves the input's text alone", async () => {
+    mount();
+    type("dr");
+    fireEvent.click(screen.getByRole("button", { name: "help" }));
+    await entriesCount(2);
+    expect(input().value).toBe("dr");
+    key("ArrowUp");
+    expect(input().value).toBe("help");
+  });
+
+  it("starts again from the newest line after a button run", async () => {
+    mount();
+    submit("whoami");
+    await entriesCount(2);
+    submit("ls");
+    await entriesCount(3);
+    key("ArrowUp");
+    expect(input().value).toBe("ls");
+
+    fireEvent.click(screen.getByRole("button", { name: "help" }));
+    await entriesCount(4);
+    key("ArrowUp");
+    expect(input().value).toBe("help");
+  });
+
+  it("starts again from the newest line after Enter", async () => {
+    mount();
+    submit("whoami");
+    await entriesCount(2);
+    key("ArrowUp");
+    expect(input().value).toBe("whoami");
+    enter();
+    await entriesCount(3);
+    expect(input().value).toBe("");
+    // A line is stored as typed, so the same line is there twice.
+    key("ArrowUp");
+    key("ArrowUp");
+    expect(input().value).toBe("whoami");
+  });
+
+  it("has no entry for a blank line", async () => {
+    mount();
+    enter();
+    await entriesCount(2);
+    key("ArrowUp");
+    expect(input().value).toBe("");
+  });
+
+  it("does not move with a modifier held", async () => {
+    mount();
+    submit("ls");
+    await entriesCount(2);
+    for (const k of ["ArrowUp", "ArrowDown"]) {
+      for (const init of [
+        { shiftKey: true },
+        { ctrlKey: true },
+        { altKey: true },
+        { metaKey: true },
+      ]) {
+        expect(key(k, init)).toBe(true);
+        expect(input().value).toBe("");
+      }
+    }
+  });
+});
+
+describe("the other keys", () => {
+  it("handles no Ctrl+C, no Ctrl+L and no Escape (T2)", () => {
+    mount();
+    type("ls");
+    for (const k of ["c", "l", "Escape"]) {
+      expect(key(k, k === "Escape" ? {} : { ctrlKey: true })).toBe(true);
+    }
+    expect(input().value).toBe("ls");
+  });
+
+  it("ignores a key while an IME composes", async () => {
+    mount();
+    type("whoami");
+    key("Enter", { isComposing: true });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(entries()).toHaveLength(1);
+    expect(input().value).toBe("whoami");
+
+    type("c");
+    expect(key("Tab", { isComposing: true })).toBe(true);
+    type("cat tri");
+    expect(key("Tab", { isComposing: true })).toBe(true);
+    expect(input().value).toBe("cat tri");
+  });
+
+  it("does not run on Enter with Ctrl, Alt or Meta", async () => {
+    mount();
+    type("whoami");
+    for (const init of [
+      { ctrlKey: true },
+      { altKey: true },
+      { metaKey: true },
+    ]) {
+      key("Enter", init);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(entries()).toHaveLength(1);
+    expect(input().value).toBe("whoami");
+  });
+});
+
 describe("neofetch", () => {
   it("stacks the logo above the info in a narrow panel and hides the logo", async () => {
     mount();

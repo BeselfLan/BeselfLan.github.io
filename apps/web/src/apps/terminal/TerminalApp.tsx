@@ -14,13 +14,14 @@ import {
 import type { AppProps, NoArgs } from "@/os/apps/types";
 import {
   BANNER,
+  complete,
   execute,
   parse,
   PROMPT,
   type Block,
   type TerminalEnv,
 } from "./commands";
-import { addToHistory } from "./history";
+import { addToHistory, readHistory } from "./history";
 import { createTerminalSearch } from "./searchLoader";
 import { EntryView, type LogEntry } from "./TerminalOutput";
 
@@ -61,6 +62,10 @@ export default function TerminalApp({ api }: AppProps<NoArgs>) {
   const queue = useRef<Promise<void>>(Promise.resolve());
   // Whether the visitor was at the bottom of the log at the last scroll.
   const stick = useRef(true);
+  // The history line the input shows, or null while it shows what was typed.
+  // `draft` is that typed text, kept while the visitor walks the history.
+  const cursor = useRef<number | null>(null);
+  const draft = useRef("");
 
   // Nothing loads until the first `open` or `search`.
   const search = useMemo(
@@ -100,13 +105,69 @@ export default function TerminalApp({ api }: AppProps<NoArgs>) {
 
   const run = (line: string) => {
     addToHistory(line);
+    cursor.current = null;
     queue.current = queue.current.then(() => runOne(line));
   };
 
+  // Up, Down and Tab act only with no modifier, and nothing else is handled:
+  // no Ctrl+C and no Ctrl+L (T2), and Shift+Tab always moves focus. It never
+  // calls stopPropagation, so the OS's own keys still hear every press.
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter" && !e.ctrlKey && !e.altKey && !e.metaKey) {
-      run(value);
-      setValue("");
+    // The Enter that picks a phone keyboard's candidate must not run the line.
+    if (e.nativeEvent.isComposing) return;
+    const plain = !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey;
+    switch (e.key) {
+      case "Enter":
+        if (e.ctrlKey || e.altKey || e.metaKey) return;
+        run(value);
+        setValue("");
+        draft.current = "";
+        return;
+      case "ArrowUp": {
+        if (!plain) return;
+        e.preventDefault();
+        const history = readHistory();
+        if (history.length === 0) return;
+        let next: number;
+        if (cursor.current === null) {
+          draft.current = value;
+          next = history.length - 1;
+        } else {
+          next = Math.max(0, Math.min(cursor.current, history.length - 1) - 1);
+        }
+        cursor.current = next;
+        setValue(history[next]);
+        return;
+      }
+      case "ArrowDown": {
+        if (!plain) return;
+        e.preventDefault();
+        if (cursor.current === null) return;
+        const history = readHistory();
+        if (cursor.current < history.length - 1) {
+          cursor.current += 1;
+          setValue(history[cursor.current]);
+        } else {
+          cursor.current = null;
+          setValue(draft.current);
+        }
+        return;
+      }
+      case "Tab": {
+        if (!plain) return;
+        // Only with the caret at the end and nothing selected. Otherwise, and
+        // when there is nothing to complete, Tab moves focus as it always does
+        // (T1): the desktop's focusOrder skips a Tab that was prevented.
+        const { selectionStart, selectionEnd } = e.currentTarget;
+        if (selectionStart !== value.length || selectionEnd !== value.length) {
+          return;
+        }
+        const next = complete(value, api.content);
+        if (next === null) return;
+        e.preventDefault();
+        setValue(next);
+        return;
+      }
     }
   };
 
