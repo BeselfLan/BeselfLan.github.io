@@ -1,17 +1,11 @@
 "use client";
 
 import { motion, useReducedMotion } from "motion/react";
-import {
-  useEffect,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type MouseEvent,
-} from "react";
+import { useEffect, useRef, type KeyboardEvent, type MouseEvent } from "react";
 import { gridApps } from "../apps/registry";
 import { os, useOS } from "../store";
 import { Icon } from "../ui/Icon";
-import { APP_GRID_ID, filterApps } from "./appGrid";
+import { APP_GRID_ID } from "./appGrid";
 
 export type AppGridMode = "apps" | "windows";
 
@@ -21,43 +15,83 @@ function launch(id: string): void {
   os.shell.setActivitiesOpen(false);
 }
 
-// A press that lands on a tile or on the search field is not a press on the
-// backdrop. The gaps between the tiles are backdrop.
-const isBackdrop = (target: EventTarget): boolean =>
-  target instanceof Element &&
-  target.closest("[data-app-grid-tile], input") === null;
+// Whole literal selector: the grid's tiles, in registry (and DOM) order.
+const TILE = "[data-app-grid-tile]";
 
-// Mounted only while the grid is open, so every open starts with an empty search.
+// A press that lands on a tile is not a press on the backdrop. The gaps between
+// the tiles are backdrop.
+const isBackdrop = (target: EventTarget): boolean =>
+  target instanceof Element && target.closest(TILE) === null;
+
+const tilesIn = (dialog: HTMLElement): HTMLElement[] => [
+  ...dialog.querySelectorAll<HTMLElement>(TILE),
+];
+
+const isBody = (el: Element | null): boolean =>
+  el === null || el === document.body || el === document.documentElement;
+
+// Mounted only while the grid is open, so every open starts on the first tile.
 function GridBody() {
   const reducedSetting = useOS((s) => s.settings.reducedMotion);
   const systemReduced = useReducedMotion();
   const reduced =
     reducedSetting === "on" || (reducedSetting === "system" && !!systemReduced);
 
-  const [query, setQuery] = useState("");
-  const inputRef = useRef<HTMLInputElement>(null);
-  const matches = filterApps(gridApps, query);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
-  // Focus the search field on open, and give focus back on close. It reads the
-  // active element here and not during render, and the cleanup makes Strict
+  // Focus the first tile on open (S4), and give focus back on close, but only
+  // when focus was lost with the grid: it sat on the body, or inside the dialog
+  // that is going away. Something outside that took focus first, such as the
+  // top bar's search field (a click on it closes the grid), keeps it. It reads
+  // the active element here and not during render, and the cleanup makes Strict
   // Mode's second mount end the same way.
   useEffect(() => {
     const previous = document.activeElement;
-    inputRef.current?.focus();
+    const dialog = dialogRef.current;
+    if (dialog) tilesIn(dialog)[0]?.focus();
     return () => {
-      if (previous instanceof HTMLElement && previous.isConnected) {
+      const active = document.activeElement;
+      const lost =
+        isBody(active) ||
+        !active?.isConnected ||
+        (dialog !== null && active !== null && dialog.contains(active));
+      if (lost && previous instanceof HTMLElement && previous.isConnected) {
         previous.focus();
       }
     };
   }, []);
 
-  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    // Enter that picks an IME candidate is not a launch. Esc and Super are not
-    // handled here: the global shortcuts already close the grid from a field.
-    if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+  // The tiles are one line in the DOM, so the keys move along it: Right and
+  // Down go to the next tile, Left and Up to the previous one, and both wrap.
+  // Enter and Space stay the button's own click. Esc and Super are not handled
+  // here: the global shortcuts already close the grid from a tile.
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.ctrlKey || e.altKey || e.metaKey || e.nativeEvent.isComposing) return;
+    const target = e.target;
+    if (!(target instanceof Element) || target.closest(TILE) === null) return;
+    const tiles = tilesIn(e.currentTarget);
+    const at = tiles.findIndex((t) => t === target.closest(TILE));
+    let next: number;
+    switch (e.key) {
+      case "ArrowRight":
+      case "ArrowDown":
+        next = (at + 1) % tiles.length;
+        break;
+      case "ArrowLeft":
+      case "ArrowUp":
+        next = (at - 1 + tiles.length) % tiles.length;
+        break;
+      case "Home":
+        next = 0;
+        break;
+      case "End":
+        next = tiles.length - 1;
+        break;
+      default:
+        return;
+    }
     e.preventDefault();
-    const first = matches[0];
-    if (first !== undefined) launch(first.id);
+    tiles[next]?.focus();
   };
 
   const onBackdropClick = (e: MouseEvent<HTMLDivElement>) => {
@@ -66,6 +100,7 @@ function GridBody() {
 
   return (
     <motion.div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label="Applications"
@@ -73,20 +108,11 @@ function GridBody() {
       animate={{ opacity: 1 }}
       transition={{ duration: 0.15, ease: "easeOut" }}
       onClick={onBackdropClick}
-      className="absolute inset-0 flex flex-col items-center gap-8 bg-black/55 px-8 pt-16 backdrop-blur-md"
+      onKeyDown={onKeyDown}
+      className="absolute inset-0 flex flex-col items-center bg-black/55 px-8 pt-16 backdrop-blur-md"
     >
-      <input
-        ref={inputRef}
-        type="search"
-        aria-label="Search apps"
-        placeholder="Type to search"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        onKeyDown={onKeyDown}
-        className="w-80 max-w-full rounded-os-md bg-white/10 px-3 py-2 text-white placeholder:text-white/60 focus-visible:outline-2 focus-visible:outline-os-accent"
-      />
       <div className="flex flex-wrap justify-center gap-6">
-        {matches.map((app) => (
+        {gridApps.map((app) => (
           <button
             key={app.id}
             type="button"
@@ -105,8 +131,11 @@ function GridBody() {
 
 /**
  * The App Grid (plan 4.4): a blurred overlay over everything below the top
- * bar, with a search field and one tile per app. It opens on
- * `shell.activitiesOpen`, which Activities, Show Applications and Super toggle.
+ * bar, with one tile per app. It opens on `shell.activitiesOpen`, which
+ * Activities, Show Applications and Super toggle, with focus on its first
+ * tile. The arrow keys, Home and End move between the tiles and Enter launches
+ * one. It has no search field of its own: the top bar's search finds apps too
+ * (#175, which replaced plan 4.4's field).
  *
  * The root is always in the DOM, because Activities and Show Applications name
  * it in `aria-controls`; only its content mounts while it is open. `mode`

@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { topBar } from "@/os/apps/extensions";
 import { appLookup, getApp } from "@/os/apps/registry";
+import { installShortcuts } from "@/os/input/shortcuts";
 import { Screen } from "@/os/screen/Screen";
 import { os, useOS } from "@/os/store";
 import {
@@ -10,6 +11,7 @@ import {
 } from "../../../tests/unit/window/mountLayer";
 import { MEDIA_POLL_MS } from "./mediaStatus";
 import { TopBar } from "./TopBar";
+import { loadSearch } from "./topBarSearch";
 
 // The network icon reads this variable through the mocked provider.
 const mediaState = vi.hoisted(() => ({
@@ -23,6 +25,8 @@ vi.mock("@/media/provider", () => ({
 }));
 
 const unregisters: (() => void)[] = [];
+// Shortcuts installed by a test come off in afterEach.
+let uninstall: (() => void) | null = null;
 
 beforeEach(() => {
   setupBrowser();
@@ -36,6 +40,8 @@ afterEach(() => {
     for (const off of unregisters.splice(0)) off();
   });
   vi.useRealTimers();
+  uninstall?.();
+  uninstall = null;
   teardownBrowser();
 });
 
@@ -117,6 +123,84 @@ describe("TopBar", () => {
       expect(q("[data-topbar]")!.textContent).not.toContain(
         getApp("hello")!.name,
       );
+    });
+  });
+
+  describe("the search field (#175)", () => {
+    const combobox = () => screen.getByRole("combobox", { name: "Search" });
+    // The first focus starts the real loader: land it inside act.
+    const landed = () =>
+      act(async () => {
+        await loadSearch();
+      });
+    const follows = (a: Element, b: Element) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+    it("sits after Activities and before the focused app's name and the clock", () => {
+      mount();
+      act(() => void os.windows.openApp("hello"));
+      const bar = q("[data-topbar]")!;
+      const order = [
+        button("Activities"),
+        combobox(),
+        q("[data-focused-app]")!,
+        q("[data-clock]")!,
+      ];
+      for (const el of order) expect(bar.contains(el)).toBe(true);
+      // A field after the name, or after the clock, fails here.
+      for (let i = 0; i < order.length - 1; i++) {
+        expect(follows(order[i], order[i + 1]), `step ${i}`).toBe(true);
+      }
+      // One group on the left, which the clock's guard caps.
+      const left = q("[data-topbar-left]")!;
+      for (const el of order.slice(0, 3)) expect(left.contains(el)).toBe(true);
+      expect(left.contains(q("[data-clock]"))).toBe(false);
+    });
+
+    it("draws its dropdown in the bar and not in the screen's portal", () => {
+      mount();
+      const panel = q("[data-search-panel]")!;
+      expect(q("[data-topbar]")!.contains(panel)).toBe(true);
+      expect(q("[data-screen-portal]")).not.toBeNull();
+      expect(panel.closest("[data-screen-portal]")).toBeNull();
+    });
+
+    it("is not drawn in fullscreen, and its keys are not taken there", () => {
+      teardownBrowser();
+      setupBrowser({ fullscreen: true });
+      os.windows.setAppLookup(appLookup);
+      uninstall = installShortcuts();
+      mount();
+      expect(useOS.getState().windows.mode).toBe("fullscreen");
+      expect(screen.queryByRole("combobox")).toBeNull();
+      expect(q("[data-search]")).toBeNull();
+      // Prevented would mean the field's keys reach phones before #177.
+      expect(
+        fireEvent.keyDown(document.body, { key: "k", ctrlKey: true }),
+      ).toBe(true);
+      expect(fireEvent.keyDown(document.body, { key: "/" })).toBe(true);
+    });
+
+    it("takes focus from an open popover on Ctrl+K", async () => {
+      uninstall = installShortcuts();
+      mount();
+      const clock = q("[data-clock]")!;
+      clock.focus();
+      fireEvent.click(clock);
+      expect(shell().openPopover).toBe("calendar");
+      const calendar = screen.getByRole("dialog", {
+        name: "Calendar and notifications",
+      });
+      expect(calendar.contains(document.activeElement)).toBe(true);
+
+      expect(
+        fireEvent.keyDown(document.activeElement!, { key: "k", ctrlKey: true }),
+      ).toBe(false);
+      expect(shell().openPopover).toBeNull();
+      // Without the flush, the popover's cleanup gives focus back to the clock
+      // after the field took it.
+      expect(document.activeElement).toBe(combobox());
+      await landed();
     });
   });
 
