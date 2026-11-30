@@ -136,6 +136,10 @@ export default function TerminalApp({ api }: AppProps<NoArgs>) {
     switch (e.key) {
       case "Enter":
         if (e.ctrlKey || e.altKey || e.metaKey) return;
+        // `exit` closes the window while this key is still down, and the focus
+        // moves to the dock's icon. The browser's keypress would then land on
+        // that button and open the Terminal again, so the key is taken here.
+        e.preventDefault();
         run(value);
         setValue("");
         draft.current = "";

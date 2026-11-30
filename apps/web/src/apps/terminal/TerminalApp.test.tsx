@@ -695,6 +695,19 @@ describe("the other keys", () => {
     expect(input().value).toBe("cat tri");
   });
 
+  it("takes the Enter that runs a line, so a keypress cannot reach the next focus", () => {
+    // `exit` closes the window and moves focus to the dock icon before the
+    // browser sends the keypress. Prevented, the keypress never fires, so it
+    // cannot press that icon and open the Terminal again (#182).
+    mount();
+    type("whoami");
+    expect(key("Enter")).toBe(false);
+    // An Enter that runs nothing is left to the browser.
+    type("whoami");
+    expect(key("Enter", { ctrlKey: true })).toBe(true);
+    expect(key("Enter", { isComposing: true })).toBe(true);
+  });
+
   it("does not run on Enter with Ctrl, Alt or Meta", async () => {
     mount();
     type("whoami");
