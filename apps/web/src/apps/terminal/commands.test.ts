@@ -20,6 +20,7 @@ import {
   BANNER,
   blockText,
   COMMANDS,
+  complete,
   execute,
   FOLDERS,
   lineText,
@@ -1211,6 +1212,154 @@ describe("the folders that ls lists and cat reads agree", () => {
       expect(folder, kind).toBeDefined();
       for (const e of staticContent.entriesByKind()[kind]) {
         expect((await listing(`ls ${folder}`)).ids).toContain(e.id);
+      }
+    }
+  });
+});
+
+describe("complete (T1: Tab never traps focus)", () => {
+  // `null` is a Tab that moves focus as usual.
+  const TABLE: readonly (readonly [line: string, want: string | null])[] = [
+    ["", null],
+    ["   ", null],
+    ["zz", null],
+    ["c", null],
+    ["cl", "clear "],
+    ["LS", "ls "],
+    ["cat tri", "cat trivia-knockouts "],
+    ["CAT Tri", "CAT trivia-knockouts "],
+    ["ls pro", "ls projects/"],
+    ["cat projects/tri", "cat projects/trivia-knockouts "],
+    ["cat ab", "cat about.txt "],
+    // bash and bash-shell: the common prefix, and then no progress.
+    ["cat bas", "cat bash"],
+    ["cat bash", null],
+    ["cat p", null],
+    ["cat pyt", null],
+    ["cat pytho", "cat python "],
+    ["open tri", "open trivia-knockouts "],
+    ["cat bash-shell", "cat bash-shell "],
+    ["cat bash-shell ", null],
+    ["cat a b", null],
+    ["search pyt", null],
+    ["whoami x", null],
+    // More cases.
+    ["  cl", "  clear "],
+    ["LS PRO", "LS projects/"],
+    ["cat proj", "cat projects/"],
+    ["cat Projects/Tri", "cat projects/trivia-knockouts "],
+    ["cat skills/pytho", "cat skills/python "],
+    ["ls projects/", null],
+    ["cat projects/", null],
+    ["cat hackathons/tri", null],
+    ["cat\ttri", "cat\ttrivia-knockouts "],
+    ["cat Bash", null],
+    ["cat python ", null],
+    ["cat python x y", null],
+    ["open about", null],
+    ["open ab", null],
+    ["ls ab", "ls about.txt "],
+    ["help h", null],
+  ];
+
+  it.each(TABLE)("complete(%j) is %j", (line, want) => {
+    expect(complete(line, staticContent)).toBe(want);
+  });
+
+  it("never returns the line it was given, and reaches null in a few Tabs", () => {
+    const targets = [
+      "cat trivia-knockouts",
+      "open python",
+      "ls projects/",
+      "cat projects/pong",
+      "cat skills/python",
+      "neofetch",
+      "cat about.txt",
+    ];
+    for (const target of targets) {
+      for (const text of [target, target.toUpperCase()]) {
+        for (let n = 0; n <= text.length; n++) {
+          let line = text.slice(0, n);
+          for (let tab = 0; tab < 6; tab++) {
+            const next = complete(line, staticContent);
+            if (next === null) break;
+            expect(next, `Tab on ${JSON.stringify(line)}`).not.toBe(line);
+            line = next;
+          }
+          // After a few Tabs there is no progress left: focus moves on.
+          expect(complete(line, staticContent), line).toBeNull();
+        }
+      }
+    }
+  });
+
+  it("completes a word from the content it is given, not the real content", () => {
+    const content = {
+      entries: () => [entry("zebra-crossing", "project", 1)],
+      skills: () => [skill("zymurgy", "practice")],
+    };
+    expect(complete("cat zeb", content)).toBe("cat zebra-crossing ");
+    expect(complete("open zy", content)).toBe("open zymurgy ");
+    expect(complete("cat projects/z", content)).toBe(
+      "cat projects/zebra-crossing ",
+    );
+    expect(complete("cat skills/z", content)).toBe("cat skills/zymurgy ");
+    expect(complete("cat tri", content)).toBeNull();
+    expect(complete("cat hackathons/z", content)).toBeNull();
+  });
+
+  it("counts an id that an entry and a skill share as one match", () => {
+    const content = {
+      entries: () => [entry("same", "project", 1)],
+      skills: () => [skill("same", "tool")],
+    };
+    expect(complete("cat sam", content)).toBe("cat same ");
+    expect(complete("open sam", content)).toBe("open same ");
+  });
+
+  it("gives a competition the projects folder, and no other", () => {
+    const content = {
+      entries: () => [entry("contest", "competition", 1)],
+      skills: () => [],
+    };
+    expect(complete("cat projects/con", content)).toBe("cat projects/contest ");
+    expect(complete("cat hackathons/con", content)).toBeNull();
+  });
+
+  it("does not change the lists it reads", () => {
+    const entries = Object.freeze([
+      entry("b", "project", 2),
+      entry("a", "project", 1),
+    ]);
+    const skills = Object.freeze([skill("s", "tool")]);
+    const content = { entries: () => entries, skills: () => skills };
+    expect(complete("cat b", content)).toBe("cat b ");
+    expect(entries.map((e) => e.id)).toEqual(["b", "a"]);
+  });
+
+  it("completes exactly the ids that ls lists in each folder", async () => {
+    const folders = ["projects", "hackathons", "experience", "volunteer"];
+    for (const folder of [...folders, "skills"]) {
+      const { ids } = await listing(`ls ${folder}`);
+      expect(ids.length).toBeGreaterThan(0);
+      // The id of the whole folder, and then of every real entry or skill.
+      const everyId = [
+        ...staticContent.entries().map((e) => e.id),
+        ...staticContent.skills().map((s) => s.id),
+      ];
+      for (const id of everyId) {
+        const got = complete(`cat ${folder}/${id}`, staticContent);
+        if (ids.includes(id)) {
+          // An id that another id of the folder starts with only reaches their
+          // common prefix, and a Tab on the whole id then changes nothing.
+          const prefixed = ids.some((o) => o !== id && o.startsWith(id));
+          expect(got, `${folder}/${id}`).toBe(
+            prefixed ? null : `cat ${folder}/${id} `,
+          );
+        } else {
+          // Not listed there: it is never completed to the whole id.
+          expect(got, `${folder}/${id}`).not.toBe(`cat ${folder}/${id} `);
+        }
       }
     }
   });

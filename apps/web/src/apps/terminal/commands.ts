@@ -57,7 +57,7 @@ export interface TerminalEnv {
 
 export const PROMPT = "beself@beselfos:~$ ";
 
-/** Help order, then sudo. Tab completion completes command names from this list. */
+/** Help order, then sudo. `complete` offers these as the first word. */
 export const COMMANDS = [
   "help",
   "ls",
@@ -648,4 +648,96 @@ export async function execute(
   return handler
     ? handler({ args: parsed.args, word: parsed.word, env })
     : notFound(parsed.word);
+}
+
+/** The longest text every item starts with. */
+function commonPrefix(items: readonly string[]): string {
+  let prefix = items[0] ?? "";
+  for (const item of items) {
+    while (!item.startsWith(prefix)) prefix = prefix.slice(0, -1);
+  }
+  return prefix;
+}
+
+/** What `cat` can read from a folder, as `<folder>/<id>`. */
+function folderPaths(
+  folder: string,
+  content: Pick<TerminalContent, "entries" | "skills">,
+): string[] {
+  const ids =
+    folder === "skills"
+      ? content.skills().map((s) => s.id)
+      : content
+          .entries()
+          .filter((e) => KIND_FOLDER[e.kind] === folder)
+          .map((e) => e.id);
+  return ids.map((id) => `${folder}/${id}`);
+}
+
+/** What can follow `command`, from the content. Lower case, in a fixed order. */
+function argumentCandidates(
+  command: string,
+  word: string,
+  content: Pick<TerminalContent, "entries" | "skills">,
+): string[] {
+  const ids = [
+    ...content.entries().map((e) => e.id),
+    ...content.skills().map((s) => s.id),
+  ];
+  const names = [...FOLDERS.map((f) => `${f}/`), "about.txt"];
+  switch (command) {
+    case "ls":
+      return names;
+    case "cat":
+      return word.includes("/")
+        ? FOLDERS.flatMap((f) => folderPaths(f, content))
+        : [...names, ...ids];
+    case "open":
+      return ids;
+    default:
+      return [];
+  }
+}
+
+/**
+ * Tab completion (T1). Gives the line with its last word completed, or null
+ * when Tab should move focus as it always does. It never traps focus: it gives
+ * null for a blank line, a line that ends in a space, a third word or later, a
+ * word nothing starts with, and any Tab that would change nothing.
+ *
+ * The first word completes to a command, and the second to what `ls`, `cat` or
+ * `open` can take. The match is on lower case, and the line gets the canonical
+ * lower-case text. One match completes the word, with a space after it unless it
+ * is a folder. Several matches complete their common prefix and list nothing
+ * (T7), but only if it goes beyond what was typed.
+ */
+export function complete(
+  line: string,
+  content: Pick<TerminalContent, "entries" | "skills">,
+): string | null {
+  if (line.trim() === "" || /\s$/.test(line)) return null;
+  const words = line.trim().split(/\s+/);
+  if (words.length > 2) return null;
+  const word = words[words.length - 1];
+  const head = line.slice(0, line.length - word.length);
+  const typed = word.toLowerCase();
+  const candidates =
+    words.length === 1
+      ? [...COMMANDS]
+      : argumentCandidates(words[0].toLowerCase(), typed, content);
+  // A set, so an id that an entry and a skill share counts once.
+  const matches = [...new Set(candidates)].filter((c) => c.startsWith(typed));
+  let completed: string;
+  if (matches.length === 1) {
+    completed = matches[0].endsWith("/") ? matches[0] : `${matches[0]} `;
+  } else if (matches.length > 1) {
+    completed = commonPrefix(matches);
+    // Not longer than the word: no progress, even if only the case differs.
+    if (completed.length <= word.length) return null;
+  } else {
+    return null;
+  }
+  const result = head + completed;
+  // No progress: Tab moves focus.
+  return result === line ? null : result;
 }
