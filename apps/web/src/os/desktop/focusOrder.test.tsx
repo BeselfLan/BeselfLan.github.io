@@ -269,6 +269,43 @@ describe("useFocusOrder", () => {
       expect(seenOptions).toBe(4);
       await landed();
     });
+
+    it("the phone bar: Activities, Search, the sheet's field while it is open, then the clock", async () => {
+      // No window, so the bar is the whole walk's start and nothing moves focus.
+      teardownBrowser();
+      setupBrowser({ fullscreen: true });
+      mount();
+      const search = () =>
+        screen.getByRole("button", { name: "Search", hidden: true });
+      const sheet = () =>
+        document.querySelector<HTMLElement>("[data-search-sheet]")!;
+      expect(screen.queryByRole("combobox", { hidden: true })).toBeNull();
+
+      focusButton("Activities");
+      tab();
+      expect(document.activeElement).toBe(search());
+
+      // A tap opens the sheet with focus in its field, whose chips are options
+      // in the DOM and not stops.
+      fireEvent.click(search());
+      expect(document.activeElement).toBe(combobox());
+      expect(
+        screen
+          .getAllByRole("option", { hidden: true })
+          .filter((o) => sheet().contains(o)),
+      ).toHaveLength(4);
+      expect(sheet().hidden).toBe(false);
+
+      // Tab leaves for the clock, and the sheet closes behind it.
+      tab();
+      expect(document.activeElement).toBe(clock());
+      expect(sheet().hidden).toBe(true);
+
+      shiftTab();
+      expect(document.activeElement).toBe(search());
+      expect(sheet().hidden).toBe(true);
+      await landed();
+    });
   });
 
   it("walks backwards from the last control, window by window", () => {

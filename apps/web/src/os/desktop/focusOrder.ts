@@ -7,10 +7,12 @@ import { focusedWindow, orderedWindows, os, useOS } from "../store";
 // then the dock, then the Start here card (#165) if it is showing, then the
 // open windows from the highest z to the lowest, then the toasts, and wraps at
 // both ends. The top bar's stops are Activities, the search field (laptop
-// mode, #175), the clock, the tray items and the System menu. The field's
-// dropdown options have no tabindex and are not buttons, so they are never
-// stops: arrow keys move among them. While the App Grid is open, Tab stays
-// inside it, and it holds only its tiles (it has no search field of its own).
+// mode, #175), or the Search button and, while its sheet is open, the sheet's
+// field (fullscreen, #177), the clock, the tray items and the System menu. The
+// dropdown's and the sheet's options have no tabindex and are not buttons, so
+// they are never stops: arrow keys move among them. A closed sheet is `hidden`,
+// so isControl() leaves it out. While the App Grid is open, Tab stays inside
+// it, and it holds only its tiles (it has no search field of its own).
 //
 // The paint layers stay where they are (#77): the windows come before the bar
 // in the DOM, so the bar paints above them, and a positive tabindex on the bar
