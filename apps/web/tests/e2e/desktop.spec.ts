@@ -1736,3 +1736,226 @@ test.describe("the top-bar search", () => {
     });
   });
 });
+
+// The top-bar search on a phone (#177). Fullscreen mode has no field in the
+// bar: a Search button takes its place, and a tap opens a sheet under the bar.
+// The phone clock draws the time only (S5), so a 40 px button fits at 390, 360
+// and 320 px. The clock is pinned to its widest text, a Monday in May at
+// midnight, so a wider date than today's cannot break the fit later.
+test.describe("the top-bar search on a phone", () => {
+  test.use({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+    timezoneId: "UTC",
+    // The sheet fades in over 120 ms, and axe reads low contrast mid-fade.
+    reducedMotion: "reduce",
+  });
+  test.setTimeout(90_000);
+
+  test.beforeEach(async ({ page }) => {
+    // Fixes only Date, so the boot timers keep running ("the clock" does the same).
+    await page.clock.setFixedTime(new Date("2026-05-11T00:00:00Z"));
+  });
+
+  // Local helpers: the laptop describe's are scoped to it.
+  const bar = (page: Page) => page.locator("[data-topbar]");
+  const searchButton = (page: Page) =>
+    bar(page).getByRole("button", { name: "Search", exact: true });
+  const sheet = (page: Page) => page.locator("[data-search-sheet]");
+  const combobox = (page: Page) =>
+    bar(page).getByRole("combobox", { name: "Search" });
+  const frame = (page: Page, id: string) =>
+    page.locator(`[data-window-id="${id}"]`);
+  // Whether keyboard focus is inside a window's frame.
+  const focusIsIn = (page: Page, id: string) =>
+    page.evaluate(
+      (windowId) =>
+        document.activeElement?.closest(`[data-window-id="${windowId}"]`) !==
+        null,
+      id,
+    );
+  // An option whose name starts with `text`.
+  const optionStarting = (page: Page, text: string, selected?: boolean) =>
+    page.getByRole("option", { name: new RegExp(`^${text}`), selected });
+
+  test("fits at 390, 360 and 320 px: the time only, a 40 px Search button, no overlaps", async ({
+    page,
+  }) => {
+    await openDesktop(page);
+    // textContent holds the sr-only date, so this is also the proof of the pin.
+    await expect(page.locator("[data-clock]")).toHaveText("Mon May 11 00:00");
+    // The date is hidden and not gone: the name is still date and time.
+    await expect(
+      page.getByRole("button", { name: "Mon May 11 00:00", exact: true }),
+    ).toBeVisible();
+
+    for (const width of [390, 360, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(async () => {
+        const activities = await rect(
+          bar(page).getByRole("button", { name: "Activities" }),
+        );
+        const search = await rect(searchButton(page));
+        const clock = await rect(page.locator("[data-clock]"));
+        const menu = await rect(
+          bar(page).getByRole("button", { name: /^System menu/ }),
+        );
+        const message = JSON.stringify({
+          width,
+          activities,
+          search,
+          clock,
+          menu,
+        });
+        // A 24 px button fails the first two, a date drawn on the phone (147
+        // px) fails the clock's width, and px-3 left on Activities or on the
+        // clock fails the overlaps at 320 px.
+        expect(search.width, message).toBeGreaterThanOrEqual(39.5);
+        expect(search.height, message).toBeGreaterThanOrEqual(31.5);
+        expect(activities.x + activities.width, message).toBeLessThanOrEqual(
+          search.x + 0.5,
+        );
+        expect(search.x + search.width, message).toBeLessThanOrEqual(
+          clock.x + 0.5,
+        );
+        expect(clock.width, message).toBeLessThanOrEqual(52);
+        expect(
+          Math.abs(clock.x + clock.width / 2 - width / 2),
+          message,
+        ).toBeLessThanOrEqual(1);
+        expect(clock.x + clock.width, message).toBeLessThanOrEqual(
+          menu.x + 0.5,
+        );
+        expect(menu.x + menu.width, message).toBeLessThanOrEqual(width - 7.5);
+      }).toPass();
+    }
+  });
+
+  test("the date is one tap away in the calendar", async ({ page }) => {
+    await openDesktop(page);
+    await page.locator("[data-clock]").tap();
+    const calendar = page.getByRole("dialog", {
+      name: "Calendar and notifications",
+    });
+    await expect(calendar).toBeVisible();
+    await expect(calendar.locator("[data-calendar-month]")).toHaveText(
+      "May 2026",
+    );
+    await expect(calendar.locator('[aria-current="date"]')).toHaveText("11");
+  });
+
+  test("a tap opens a full-width sheet under the bar, with focus in its field", async ({
+    page,
+  }) => {
+    await openDesktop(page);
+    await expect(searchButton(page)).toHaveAttribute("aria-expanded", "false");
+    await expect(sheet(page)).toBeHidden();
+    await searchButton(page).tap();
+
+    await expect(searchButton(page)).toHaveAttribute("aria-expanded", "true");
+    await expect(combobox(page)).toBeFocused();
+    const chips = page.getByRole("listbox", { name: "Try:" });
+    await expect(chips).toBeVisible();
+    await expect(chips.getByRole("option")).toHaveCount(4);
+
+    await expect(async () => {
+      const box = await rect(sheet(page));
+      const message = JSON.stringify(box);
+      expect(Math.abs(box.x), message).toBeLessThanOrEqual(1);
+      expect(Math.abs(box.width - 390), message).toBeLessThanOrEqual(1);
+      expect(Math.abs(box.y - 32), message).toBeLessThanOrEqual(1);
+      // The dock's top is at 780: the sheet ends above it.
+      expect(box.y + box.height, message).toBeLessThanOrEqual(780.5);
+    }).toPass();
+
+    // The cap is the store's work area (748 px here), and the field is 16 px
+    // so that iOS does not zoom the page on focus.
+    expect(
+      await sheet(page).evaluate((el) => getComputedStyle(el).maxHeight),
+    ).toBe("748px");
+    expect(
+      await combobox(page).evaluate((el) => getComputedStyle(el).fontSize),
+    ).toBe("16px");
+  });
+
+  test("a second tap closes it, and so does a tap outside", async ({
+    page,
+  }) => {
+    await openDesktop(page);
+    await searchButton(page).tap();
+    await expect(sheet(page)).toBeVisible();
+    await searchButton(page).tap();
+    await expect(sheet(page)).toBeHidden();
+    await expect(searchButton(page)).toHaveAttribute("aria-expanded", "false");
+
+    await searchButton(page).tap();
+    await expect(sheet(page)).toBeVisible();
+    const box = await rect(sheet(page));
+    const y = box.y + box.height + 40;
+    // The premise: the wallpaper is there, and not the bar, a window, the dock
+    // or the Start here card, any of which would be a press on something else.
+    const covered = await page.evaluate(
+      (y) =>
+        document
+          .elementFromPoint(195, y)
+          ?.closest(
+            "[data-search-sheet], [data-topbar], [data-start-here], [data-window-id], [data-dock]",
+          ) != null,
+      y,
+    );
+    expect(covered, `something is at (195, ${y})`).toBe(false);
+
+    await page.touchscreen.tap(195, y);
+    await expect(sheet(page)).toBeHidden();
+    await expect(searchButton(page)).toHaveAttribute("aria-expanded", "false");
+    await expect(page.locator("[data-window-id]")).toHaveCount(0);
+  });
+
+  test('"python" and Enter open Skills full screen on Python, and the sheet closes', async ({
+    page,
+  }) => {
+    await openDesktop(page);
+    await searchButton(page).tap();
+    // Typed with the keyboard, so a field without focus fails.
+    await combobox(page).pressSequentially("python");
+    await expect(optionStarting(page, "Python").first()).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await page.keyboard.press("Enter");
+
+    await expect(async () => {
+      const box = await rect(frame(page, "skills"));
+      const message = JSON.stringify(box);
+      expect(Math.abs(box.x), message).toBeLessThanOrEqual(1);
+      expect(Math.abs(box.y - 32), message).toBeLessThanOrEqual(1);
+      expect(Math.abs(box.width - 390), message).toBeLessThanOrEqual(1);
+      expect(Math.abs(box.height - 748), message).toBeLessThanOrEqual(1);
+    }).toPass({ timeout: 15_000 });
+    await expect(
+      frame(page, "skills")
+        .locator("[data-skill-panel]")
+        .getByRole("heading", { level: 3, name: "Python" }),
+    ).toBeVisible();
+    await expect(sheet(page)).toBeHidden();
+    await expect(searchButton(page)).toHaveAttribute("aria-expanded", "false");
+    // S3: the focus moved into the window, and not back to the bar.
+    await expect.poll(() => focusIsIn(page, "skills")).toBe(true);
+  });
+
+  test("passes axe with the chips and with results", async ({ page }) => {
+    await openDesktop(page);
+    const scope = { include: ["[data-topbar]"] };
+    await searchButton(page).tap();
+
+    await expect(page.getByRole("listbox", { name: "Try:" })).toBeVisible();
+    await expectNoSeriousAxe(page, "the phone sheet's chips", scope);
+
+    await combobox(page).pressSequentially("trivia");
+    await expect(
+      page.getByRole("option", { selected: true }).first(),
+    ).toBeVisible();
+    await expectNoSeriousAxe(page, "the phone sheet's results", scope);
+  });
+});
