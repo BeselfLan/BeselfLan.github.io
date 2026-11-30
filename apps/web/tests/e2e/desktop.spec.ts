@@ -1383,3 +1383,356 @@ test.describe("the Start here card", () => {
     });
   }
 });
+
+// The top-bar search (#175): a combobox in the bar, right after Activities, that
+// finds projects, skills, experience, apps and About. Ctrl+K and / focus it
+// from anywhere. The engine loads on the first focus or hover, so each test
+// that types waits for the option it expects.
+
+test.describe("the top-bar search", () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+  test.setTimeout(90_000);
+
+  const bar = (page: Page) => page.locator("[data-topbar]");
+  const field = (page: Page) =>
+    bar(page).getByRole("combobox", { name: "Search" });
+  const frame = (page: Page, id: string) =>
+    page.locator(`[data-window-id="${id}"]`);
+  const focusedName = (page: Page) => page.locator("[data-focused-app]");
+  const panel = (page: Page) => page.locator("[data-search-panel]");
+  const isFocused = (locator: Locator) =>
+    locator.evaluate((el) => el === document.activeElement);
+  // Whether keyboard focus is inside a window's frame.
+  const focusIsIn = (page: Page, id: string) =>
+    page.evaluate(
+      (windowId) =>
+        document.activeElement?.closest(`[data-window-id="${windowId}"]`) !==
+        null,
+      id,
+    );
+  // The screen's scale: client px per screen unit.
+  const scaleOf = async (page: Page) =>
+    (await rect(page.locator("[data-screen-box]"))).width / 1440;
+  const titleOf = (id: string) => {
+    const entry = content.entries.find((e) => e.id === id);
+    if (!entry) throw new Error(`no entry ${id}`);
+    return entry.title;
+  };
+  // An option whose name starts with `text`, which may hold regex characters.
+  const optionStarting = (page: Page, text: string, selected?: boolean) =>
+    page.getByRole("option", {
+      name: new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`),
+      selected,
+    });
+
+  test("is in the bar from the start, right after Activities", async ({
+    page,
+  }) => {
+    await openDesktop(page);
+    await expect(field(page)).toBeVisible();
+    await expect(field(page)).toHaveAttribute(
+      "placeholder",
+      "Search projects, skills, experience",
+    );
+    await expect(bar(page).locator("[data-search-hint]")).toHaveText("Ctrl K");
+    await expect(field(page)).toHaveAttribute("aria-expanded", "false");
+
+    // The bar slides in over 300 ms, so read the boxes until they settle.
+    await expect(async () => {
+      const activities = await rect(
+        bar(page).getByRole("button", { name: "Activities" }),
+      );
+      const search = await rect(field(page));
+      expect(search.x).toBeGreaterThanOrEqual(
+        activities.x + activities.width - 0.5,
+      );
+    }).toPass();
+
+    await dockIcon(page, "projects").click();
+    await expect(frame(page, "projects")).toBeVisible({ timeout: 15_000 });
+    await expect(focusedName(page)).toHaveText("Projects");
+    await expect(async () => {
+      const search = await rect(field(page));
+      const name = await rect(focusedName(page));
+      expect(name.x).toBeGreaterThanOrEqual(search.x + search.width - 0.5);
+    }).toPass();
+  });
+
+  test.describe("on the narrowest laptop", () => {
+    test.use({ viewport: { width: 900, height: 600 } });
+
+    test("fits between Activities and the clock with the app's name", async ({
+      page,
+    }) => {
+      await openDesktop(page);
+      await dockIcon(page, "projects").click();
+      await expect(frame(page, "projects")).toBeVisible({ timeout: 15_000 });
+      await expect(focusedName(page)).toHaveText("Projects");
+
+      await expect(async () => {
+        const s = await scaleOf(page);
+        const search = await rect(field(page));
+        const name = await rect(focusedName(page));
+        const clock = await rect(bar(page).locator("[data-clock]"));
+        // 304 units wide (w-76): the placeholder and the hint need it.
+        expect(Math.abs(search.width / s - 304)).toBeLessThanOrEqual(1);
+        expect(search.x + search.width).toBeLessThanOrEqual(name.x + 0.5);
+        expect(name.x + name.width).toBeLessThanOrEqual(clock.x + 0.5);
+      }).toPass();
+    });
+
+    test("shrinks before anything reaches the clock", async ({ page }) => {
+      await openDesktop(page);
+      await dockIcon(page, "projects").click();
+      await expect(focusedName(page)).toHaveText("Projects");
+      // An absurdly long name: the left group's cap makes the field give way
+      // to its 160-unit minimum and the name truncate.
+      await focusedName(page).evaluate((el) => {
+        el.textContent = "A very long application name ".repeat(6);
+      });
+
+      await expect(async () => {
+        const s = await scaleOf(page);
+        const search = await rect(field(page));
+        const name = await rect(focusedName(page));
+        const clock = await rect(bar(page).locator("[data-clock]"));
+        expect(search.width / s).toBeGreaterThanOrEqual(159);
+        expect(search.width / s).toBeLessThan(304);
+        expect(search.x + search.width).toBeLessThanOrEqual(name.x + 0.5);
+        expect(name.x + name.width).toBeLessThanOrEqual(clock.x + 0.5);
+      }).toPass();
+    });
+  });
+
+  test('"python" and Enter opens Skills on Python, with focus in it', async ({
+    page,
+  }) => {
+    await openDesktop(page);
+    await field(page).click();
+    // Typed with the keyboard, so a field without focus fails.
+    await field(page).pressSequentially("python");
+    await expect(optionStarting(page, "Python").first()).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await page.keyboard.press("Enter");
+
+    await expect(frame(page, "skills")).toHaveAttribute("data-focused", "", {
+      timeout: 15_000,
+    });
+    await expect(
+      frame(page, "skills")
+        .locator("[data-skill-panel]")
+        .getByRole("heading", { level: 3, name: "Python" }),
+    ).toBeVisible();
+    await expect(field(page)).toHaveValue("");
+    await expect(field(page)).toHaveAttribute("aria-expanded", "false");
+    // S3: the focus moved into the window, and not back to the emptied field.
+    await expect.poll(() => focusIsIn(page, "skills")).toBe(true);
+  });
+
+  test('"trivia" and a click opens it over a window, and Ctrl+K searches again from inside', async ({
+    page,
+  }) => {
+    await openDesktop(page);
+    // Skills first, so its frame lies under the dropdown.
+    await dockIcon(page, "skills").click();
+    await expect(frame(page, "skills")).toBeVisible({ timeout: 15_000 });
+
+    await field(page).click();
+    await field(page).pressSequentially("trivia");
+    const trivia = optionStarting(page, titleOf("trivia-knockouts"));
+    await expect(trivia).toBeVisible();
+    // The premise: the window is under the dropdown, so the click below would
+    // fail if the dropdown painted under it.
+    const list = await rect(panel(page));
+    const skills = await rect(frame(page, "skills"));
+    expect(skills.x).toBeLessThan(list.x + list.width);
+    expect(skills.x + skills.width).toBeGreaterThan(list.x);
+    expect(skills.y + skills.height).toBeGreaterThan(list.y);
+
+    await trivia.click();
+    const detail = frame(page, "projects").locator("[data-detail-panel]");
+    await expect(
+      detail.getByRole("heading", {
+        level: 3,
+        name: titleOf("trivia-knockouts"),
+      }),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect.poll(() => focusIsIn(page, "projects")).toBe(true);
+
+    // The same-window case: Projects is already the focused window, so nothing
+    // moves focus for the open except the explicit call.
+    await page.keyboard.press("Control+k");
+    await expect(field(page)).toBeFocused();
+    await page.keyboard.type("kortright");
+    await expect(
+      optionStarting(page, titleOf("kortright-volunteer"), true),
+    ).toHaveCount(1);
+    await page.keyboard.press("Enter");
+    await expect(
+      detail.getByRole("heading", {
+        level: 3,
+        name: titleOf("kortright-volunteer"),
+      }),
+    ).toBeVisible();
+    await expect.poll(() => focusIsIn(page, "projects")).toBe(true);
+  });
+
+  test("shows the example chips on focus, and a chip runs its search", async ({
+    page,
+  }) => {
+    await openDesktop(page);
+    await field(page).click();
+    await expect(page.getByText("Try:", { exact: true })).toBeVisible();
+    const chips = page.getByRole("listbox", { name: "Try:" });
+    await expect(chips.getByRole("option")).toHaveText([
+      "Python",
+      "React",
+      "C",
+      "PostgreSQL",
+    ]);
+
+    await chips.getByRole("option", { name: "React" }).click();
+    await expect(field(page)).toHaveValue("React");
+    await expect(optionStarting(page, "React", true).first()).toBeVisible();
+    // A chip opens nothing.
+    await expect(page.locator("[data-window-id]")).toHaveCount(0);
+  });
+
+  test("Ctrl+K, Cmd+K and / focus it; Escape steps back", async ({ page }) => {
+    await openDesktop(page);
+    await expect(field(page)).not.toBeFocused();
+
+    await page.keyboard.press("Control+k");
+    await expect(field(page)).toBeFocused();
+    // Escape closes the list, and then gives focus back (to the body here).
+    for (let i = 0; i < 3 && (await isFocused(field(page))); i++) {
+      await page.keyboard.press("Escape");
+    }
+    await expect(field(page)).not.toBeFocused();
+
+    await page.keyboard.press("Meta+k");
+    await expect(field(page)).toBeFocused();
+    for (let i = 0; i < 3 && (await isFocused(field(page))); i++) {
+      await page.keyboard.press("Escape");
+    }
+    await expect(field(page)).not.toBeFocused();
+
+    await page.keyboard.press("/");
+    await expect(field(page)).toBeFocused();
+    await expect(field(page)).toHaveValue("");
+  });
+
+  test("/ closes the App Grid and focuses the field", async ({ page }) => {
+    await openDesktop(page);
+    await page.getByRole("button", { name: "Activities" }).click();
+    const grid = page.getByRole("dialog", { name: "Applications" });
+    await expect(grid).toBeVisible();
+    await expect(page.locator('[data-app-grid-tile="projects"]')).toBeFocused();
+
+    await page.keyboard.press("/");
+    await expect(grid).toBeHidden();
+    await expect(field(page)).toBeFocused();
+    await expect(field(page)).toHaveValue("");
+  });
+
+  test("a click on it closes the App Grid and keeps the focus", async ({
+    page,
+  }) => {
+    await openDesktop(page);
+    await page.getByRole("button", { name: "Activities" }).click();
+    const grid = page.getByRole("dialog", { name: "Applications" });
+    await expect(grid).toBeVisible();
+
+    await field(page).click();
+    await expect(grid).toBeHidden();
+    await expect(field(page)).toBeFocused();
+  });
+
+  test("Ctrl+K closes the calendar and focuses the field", async ({ page }) => {
+    await openDesktop(page);
+    await bar(page).locator("[data-clock]").click();
+    const calendar = page.getByRole("dialog", {
+      name: "Calendar and notifications",
+    });
+    await expect(calendar).toBeVisible();
+
+    await page.keyboard.press("Control+k");
+    await expect(calendar).toHaveCount(0);
+    await expect(field(page)).toBeFocused();
+  });
+
+  test.describe("at 1440x900 with reduced motion", () => {
+    test.use({
+      viewport: { width: 1440, height: 900 },
+      reducedMotion: "reduce",
+    });
+
+    test("the placeholder ends before the hint", async ({ page }) => {
+      await openDesktop(page);
+      await expect(field(page)).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      // In screen units. The screen is scaled to fit the page (a box is in
+      // client px, so it is divided by the scale), while a computed style and a
+      // canvas measure are in units already. The text is measured with the
+      // input's own font.
+      const scale = await scaleOf(page);
+      const fit = await page.evaluate((scale) => {
+        const input = document.querySelector<HTMLInputElement>(
+          '[data-topbar] [role="combobox"]',
+        )!;
+        const hint = document.querySelector("[data-search-hint]")!;
+        const style = getComputedStyle(input);
+        const context = document.createElement("canvas").getContext("2d")!;
+        context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+        const text = context.measureText(input.placeholder).width;
+        const textEnd = parseFloat(style.paddingLeft) + text;
+        const hintLeft =
+          (hint.getBoundingClientRect().left -
+            input.getBoundingClientRect().left) /
+          scale;
+        return {
+          gap: hintLeft - textEnd,
+          text,
+          font: context.font,
+          scale,
+          width: input.getBoundingClientRect().width / scale,
+          hintWidth: hint.getBoundingClientRect().width / scale,
+        };
+      }, scale);
+      // Fails at 240 units, where the placeholder runs under the hint. The
+      // measurements are in the message, for a font that changes.
+      expect(fit.gap, JSON.stringify(fit)).toBeGreaterThanOrEqual(4);
+    });
+
+    test("passes axe with the chips, the results and no match", async ({
+      page,
+    }) => {
+      await openDesktop(page);
+      const scope = { include: ["[data-topbar]"] };
+
+      await test.step("the chips", async () => {
+        await field(page).click();
+        await expect(page.getByRole("listbox", { name: "Try:" })).toBeVisible();
+        await expectNoSeriousAxe(page, "the chips", scope);
+      });
+
+      await test.step('the results of "trivia"', async () => {
+        await field(page).pressSequentially("trivia");
+        await expect(
+          page.getByRole("option", { selected: true }).first(),
+        ).toBeVisible();
+        await expectNoSeriousAxe(page, "the results", scope);
+      });
+
+      await test.step("no match", async () => {
+        await field(page).fill("zzzz");
+        await expect(bar(page).getByRole("status")).toHaveText(
+          'No matches for "zzzz". Try a project name or a language like Python.',
+        );
+        await expectNoSeriousAxe(page, "no match", scope);
+      });
+    });
+  });
+});
