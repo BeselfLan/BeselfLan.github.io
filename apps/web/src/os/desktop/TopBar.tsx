@@ -13,6 +13,7 @@ import { CalendarPopover } from "./CalendarPopover";
 import { formatClock, useClock } from "./clock";
 import { useMediaStatus } from "./mediaStatus";
 import { PowerMenu } from "./PowerMenu";
+import { SearchField } from "./SearchField";
 import {
   BATTERY_PERCENT,
   BatteryIcon,
@@ -26,6 +27,17 @@ const SLIDE_FROM = -32;
 // Before the first click. Every open goes through a click that sets the anchor.
 const NO_ANCHOR: AnchorRect = { left: 0, top: 0, width: 0, height: 0 };
 
+// The left group holds Activities, the search field (laptop mode only) and the
+// focused app's name. In laptop mode it is capped, so that nothing on the left
+// can reach the centred clock: the bar's content box is 1424 units, half of it
+// is 712, and less 90 that is 622, so the group ends at 630, 16 units before the
+// clock's leftmost edge (646, for the widest date). Inside the cap Activities
+// never shrinks, the field shrinks to its 160-unit minimum, and the name
+// truncates. Fullscreen has no field and no name, so it needs no cap. Whole
+// literal strings, so Tailwind finds every class.
+const LEFT_LAPTOP = "flex min-w-0 max-w-[calc(50%_-_90px)] items-center gap-2";
+const LEFT_FULLSCREEN = "flex items-center gap-2";
+
 // Client px, read from the button that was pressed.
 function anchorOf(el: HTMLElement): AnchorRect {
   const { left, top, width, height } = el.getBoundingClientRect();
@@ -33,9 +45,10 @@ function anchorOf(el: HTMLElement): AnchorRect {
 }
 
 /**
- * The 32-unit top bar (plan 4.2): Activities and the focused app's name on the
- * left, the clock in the middle, and on the right the registered tray items
- * and one "System menu" button holding the network, volume and battery.
+ * The 32-unit top bar (plan 4.2): Activities, the search field (laptop mode,
+ * #175) and the focused app's name on the left, the clock in the middle, and on
+ * the right the registered tray items and one "System menu" button holding the
+ * network, volume and battery.
  *
  * The clock and the system menu set `shell.openPopover`, and the popovers
  * render here, after the header: each gets its button as `triggerRef`, so the
@@ -80,21 +93,29 @@ export function TopBar() {
         transition={{ duration: 0.3, ease: "easeOut" }}
         className="absolute inset-x-0 top-0 flex h-top-bar items-center bg-black/90 px-2 text-sm text-white"
       >
-        <Button
-          variant="ghost"
-          aria-expanded={activitiesOpen}
-          aria-controls={APP_GRID_ID}
-          onClick={() => os.shell.toggleActivities()}
+        <div
+          data-topbar-left=""
+          className={mode === "laptop" ? LEFT_LAPTOP : LEFT_FULLSCREEN}
         >
-          Activities
-        </Button>
-        {/* Fullscreen maximises every window and its title bar names the app,
-            and the name would run under the clock on a narrow screen. */}
-        {mode === "laptop" && (
-          <span data-focused-app="" className="ml-2 font-medium">
-            {appName}
-          </span>
-        )}
+          <Button
+            variant="ghost"
+            className="shrink-0"
+            aria-expanded={activitiesOpen}
+            aria-controls={APP_GRID_ID}
+            onClick={() => os.shell.toggleActivities()}
+          >
+            Activities
+          </Button>
+          {/* Phones get their own search in #177. */}
+          {mode === "laptop" && <SearchField />}
+          {/* Fullscreen maximises every window and its title bar names the app,
+              and the name would run under the clock on a narrow screen. */}
+          {mode === "laptop" && (
+            <span data-focused-app="" className="min-w-0 truncate font-medium">
+              {appName}
+            </span>
+          )}
+        </div>
 
         <Button
           ref={clockRef}

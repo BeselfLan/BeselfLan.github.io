@@ -3,6 +3,7 @@
 import { motion, useReducedMotion } from "motion/react";
 import {
   useCallback,
+  useEffect,
   useId,
   useMemo,
   useRef,
@@ -12,6 +13,8 @@ import {
   type KeyboardEvent,
   type ReactElement,
 } from "react";
+import { flushSync } from "react-dom";
+import { shortcuts } from "../input/shortcuts";
 import { os, useOS } from "../store";
 import { Icon } from "../ui/Icon";
 import {
@@ -359,6 +362,26 @@ export function SearchPanel({
   );
 }
 
+/** Registered in the "global" scope while the caller is mounted. */
+export const SEARCH_SHORTCUTS = ["Ctrl+K", "Meta+K", "/", "Shift+/"] as const;
+
+/**
+ * Ctrl+K, Cmd+K and `/` run `activate` from anywhere. The kernel skips a plain
+ * key typed in a text field, which is the rule for `/`, and it prevents the
+ * default of a key it handled, which stops the browser's own Ctrl+K and
+ * Firefox's quick find. `Shift+/` is for layouts where `/` needs Shift.
+ */
+export function useSearchShortcuts(activate: () => void): void {
+  useEffect(() => {
+    const offs = SEARCH_SHORTCUTS.map((combo) =>
+      shortcuts.register("global", combo, () => activate()),
+    );
+    return () => {
+      for (const off of offs) off();
+    };
+  }, [activate]);
+}
+
 // The platform is a client-only fact: the server render and the first client
 // render say Ctrl K, and the snapshot swaps it in after hydration (plan 9).
 const noSubscribe = () => () => {};
@@ -371,6 +394,7 @@ export function SearchField({
   load?: () => Promise<SearchEngine>;
 }): ReactElement {
   const box = useSearchBox(load);
+  const { setOpen } = box;
   const listId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -387,6 +411,21 @@ export function SearchField({
   const systemReduced = useReducedMotion();
   const reduced =
     reducedSetting === "on" || (reducedSetting === "system" && !!systemReduced);
+
+  // Ctrl+K and `/`: close the App Grid, a popover and the context menu, and
+  // only then focus the field. The popovers give focus back to their button in
+  // an effect cleanup, every time they close, so the close is flushed first
+  // (as openResult and AltTab's commit do) or the clock would take focus back.
+  // A repeated Ctrl+K selects the text, and it reopens a closed list.
+  const activate = useCallback(() => {
+    flushSync(() => os.shell.closeAll());
+    const input = inputRef.current;
+    if (input === null) return;
+    input.focus({ preventScroll: true });
+    input.select();
+    setOpen(true);
+  }, [setOpen]);
+  useSearchShortcuts(activate);
 
   const onFocus = (e: FocusEvent<HTMLInputElement>) => {
     setFocused(true);

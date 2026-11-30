@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { staticContent } from "@/content/static";
 import * as search from "@/lib/search";
 import { appLookup } from "@/os/apps/registry";
+import { installShortcuts } from "@/os/input/shortcuts";
 import { os, useOS } from "@/os/store";
 import {
   setupBrowser,
@@ -638,5 +639,157 @@ describe("the App Grid", () => {
     // the grid's old give-back, which always ran, would do.
     expect(document.activeElement).toBe(field());
     expect(expanded()).toBe("true");
+  });
+});
+
+describe("the shortcuts", () => {
+  let uninstall: (() => void) | null = null;
+  beforeEach(() => {
+    uninstall = installShortcuts();
+  });
+  afterEach(() => {
+    uninstall?.();
+    uninstall = null;
+  });
+
+  // fireEvent returns false when the event was prevented.
+  const press = (target: Element, k: string, init: KeyboardEventInit = {}) =>
+    fireEvent.keyDown(target, { key: k, ...init });
+
+  it.each([
+    ["Ctrl+K", { ctrlKey: true }],
+    ["Meta+K", { metaKey: true }],
+  ])("%s from a button focuses the field and is prevented", async (_, init) => {
+    mount();
+    act(() => before().focus());
+    expect(press(before(), "k", init)).toBe(false);
+    await settle();
+    expect(document.activeElement).toBe(field());
+    // The focus opens the list, with the chips.
+    expect(expanded()).toBe("true");
+  });
+
+  it("focuses the field on / from the body, and types nothing", async () => {
+    mount();
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(press(document.body, "/")).toBe(false);
+    await settle();
+    expect(document.activeElement).toBe(field());
+    expect(field().value).toBe("");
+  });
+
+  it("takes / where it needs Shift, and not the ? above it", async () => {
+    mount();
+    expect(press(document.body, "/", { shiftKey: true })).toBe(false);
+    await settle();
+    expect(document.activeElement).toBe(field());
+
+    act(() => field().blur());
+    expect(press(document.body, "?", { shiftKey: true })).toBe(true);
+    expect(document.activeElement).not.toBe(field());
+  });
+
+  it("leaves / to another text field", () => {
+    mount();
+    const input = document.createElement("input");
+    const area = document.createElement("textarea");
+    const editable = document.createElement("div");
+    editable.setAttribute("contenteditable", "true");
+    document.body.append(input, area, editable);
+    try {
+      for (const el of [input, area, editable]) {
+        expect(press(el, "/"), el.tagName).toBe(true);
+        expect(document.activeElement).not.toBe(field());
+      }
+    } finally {
+      input.remove();
+      area.remove();
+      editable.remove();
+    }
+  });
+
+  it("takes Ctrl+K from inside another text field", async () => {
+    mount();
+    const input = document.createElement("input");
+    document.body.append(input);
+    try {
+      act(() => input.focus());
+      expect(press(input, "k", { ctrlKey: true })).toBe(false);
+      await settle();
+      expect(document.activeElement).toBe(field());
+    } finally {
+      input.remove();
+    }
+  });
+
+  it("closes the App Grid and a popover, and selects the text", async () => {
+    mount();
+    await focusField();
+    await typeText("abc");
+    act(() => field().blur());
+    act(() => {
+      os.shell.setActivitiesOpen(true);
+      os.shell.setPopover("calendar");
+    });
+
+    expect(press(document.body, "k", { ctrlKey: true })).toBe(false);
+    await settle();
+    expect(useOS.getState().shell.activitiesOpen).toBe(false);
+    expect(useOS.getState().shell.openPopover).toBeNull();
+    expect(document.activeElement).toBe(field());
+    expect(field().value).toBe("abc");
+    expect(field().selectionStart).toBe(0);
+    expect(field().selectionEnd).toBe(3);
+  });
+
+  it("selects the typed text again on a repeated Ctrl+K", async () => {
+    mount();
+    await focusField();
+    await typeText("abc");
+    field().setSelectionRange(3, 3);
+
+    expect(press(field(), "k", { ctrlKey: true })).toBe(false);
+    await settle();
+    expect(document.activeElement).toBe(field());
+    expect(field().selectionStart).toBe(0);
+    expect(field().selectionEnd).toBe(3);
+  });
+
+  it("reopens a list that Escape closed", async () => {
+    mount();
+    await focusField();
+    key("Escape");
+    expect(expanded()).toBe("false");
+
+    // The field already has focus, so no focus event reopens it.
+    press(field(), "k", { ctrlKey: true });
+    await settle();
+    expect(expanded()).toBe("true");
+  });
+
+  it("closes a real App Grid and moves focus to the field", async () => {
+    render(
+      <>
+        <button type="button">before</button>
+        <SearchField load={ready} />
+        <AppGrid />
+      </>,
+    );
+    act(() => before().focus());
+    act(() => os.shell.setActivitiesOpen(true));
+    const tile = document.querySelector('[data-app-grid-tile="projects"]');
+    expect(document.activeElement).toBe(tile);
+
+    expect(press(document.activeElement!, "k", { ctrlKey: true })).toBe(false);
+    await settle();
+    expect(useOS.getState().shell.activitiesOpen).toBe(false);
+    expect(document.activeElement).toBe(field());
+  });
+
+  it("stops handling the keys when the field unmounts", () => {
+    const { unmount } = mount();
+    unmount();
+    expect(press(document.body, "k", { ctrlKey: true })).toBe(true);
+    expect(press(document.body, "/")).toBe(true);
   });
 });
