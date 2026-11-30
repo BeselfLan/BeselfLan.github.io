@@ -5,6 +5,7 @@ import { appLookup, getApp } from "@/os/apps/registry";
 import { installShortcuts } from "@/os/input/shortcuts";
 import { Screen } from "@/os/screen/Screen";
 import { os, useOS } from "@/os/store";
+import { stubMedia } from "../../../tests/unit/helpers/browser";
 import {
   setupBrowser,
   teardownBrowser,
@@ -79,6 +80,8 @@ describe("TopBar", () => {
       /^[A-Z][a-z]{2} [A-Z][a-z]{2} \d{1,2}$/,
     );
     expect(spans[1].textContent).toMatch(/^\d{2}:\d{2}$/);
+    // The date is drawn on a laptop; only a phone hides it (#177).
+    expect(spans[0].classList.contains("sr-only")).toBe(false);
   });
 
   describe("the focused app's name", () => {
@@ -165,20 +168,56 @@ describe("TopBar", () => {
       expect(panel.closest("[data-screen-portal]")).toBeNull();
     });
 
-    it("is not drawn in fullscreen, and its keys are not taken there", () => {
+    it("is a Search button in fullscreen, and its keys open the sheet", async () => {
       teardownBrowser();
       setupBrowser({ fullscreen: true });
       os.windows.setAppLookup(appLookup);
       uninstall = installShortcuts();
       mount();
       expect(useOS.getState().windows.mode).toBe("fullscreen");
-      expect(screen.queryByRole("combobox")).toBeNull();
+      // No laptop field, and no field at all until the sheet is open.
       expect(q("[data-search]")).toBeNull();
-      // Prevented would mean the field's keys reach phones before #177.
+      expect(screen.queryByRole("combobox")).toBeNull();
+      expect(button("Search").getAttribute("aria-expanded")).toBe("false");
+
+      // Prevented: #175 left these keys alone on phones, and #177 takes them.
       expect(
         fireEvent.keyDown(document.body, { key: "k", ctrlKey: true }),
-      ).toBe(true);
-      expect(fireEvent.keyDown(document.body, { key: "/" })).toBe(true);
+      ).toBe(false);
+      expect(document.activeElement).toBe(combobox());
+      expect(button("Search").getAttribute("aria-expanded")).toBe("true");
+
+      // The field is empty, so the first Escape closes the sheet.
+      expect(
+        fireEvent.keyDown(document.activeElement!, { key: "Escape" }),
+      ).toBe(false);
+      expect(screen.queryByRole("combobox")).toBeNull();
+      expect(document.activeElement).toBe(button("Search"));
+
+      expect(fireEvent.keyDown(document.body, { key: "/" })).toBe(false);
+      expect(document.activeElement).toBe(combobox());
+      await landed();
+    });
+
+    it("takes focus from an open popover on Ctrl+K in fullscreen", async () => {
+      teardownBrowser();
+      setupBrowser({ fullscreen: true });
+      os.windows.setAppLookup(appLookup);
+      uninstall = installShortcuts();
+      mount();
+      const clock = q("[data-clock]")!;
+      clock.focus();
+      fireEvent.click(clock);
+      expect(shell().openPopover).toBe("calendar");
+
+      expect(
+        fireEvent.keyDown(document.activeElement!, { key: "k", ctrlKey: true }),
+      ).toBe(false);
+      expect(shell().openPopover).toBeNull();
+      // Without the flush, the popover's cleanup gives focus back to the clock
+      // after the field took it.
+      expect(document.activeElement).toBe(combobox());
+      await landed();
     });
 
     it("takes focus from an open popover on Ctrl+K", async () => {
@@ -200,6 +239,117 @@ describe("TopBar", () => {
       // Without the flush, the popover's cleanup gives focus back to the clock
       // after the field took it.
       expect(document.activeElement).toBe(combobox());
+      await landed();
+    });
+  });
+
+  describe("fullscreen (#177)", () => {
+    const combobox = () =>
+      screen.getByRole<HTMLInputElement>("combobox", { name: "Search" });
+    const landed = () =>
+      act(async () => {
+        await loadSearch();
+      });
+    const follows = (a: Element, b: Element) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const mountPhone = () => {
+      teardownBrowser();
+      setupBrowser({ fullscreen: true });
+      os.windows.setAppLookup(appLookup);
+    };
+
+    it("puts the Search button right after Activities, in the left group", () => {
+      mountPhone();
+      mount();
+      const bar = q("[data-topbar]")!;
+      const buttons = [...bar.querySelectorAll("button")];
+      const at = buttons.indexOf(button("Activities") as HTMLButtonElement);
+      expect(at).toBeGreaterThanOrEqual(0);
+      // A button after the clock, or in the tray, fails here.
+      expect(buttons[at + 1]).toBe(button("Search"));
+      const left = q("[data-topbar-left]")!;
+      expect(left.contains(button("Search"))).toBe(true);
+      expect(left.contains(q("[data-clock]"))).toBe(false);
+      expect(follows(button("Search"), q("[data-clock]")!)).toBe(true);
+    });
+
+    it("draws the sheet in the bar and not in the screen's portal", () => {
+      mountPhone();
+      mount();
+      const sheet = q("[data-search-sheet]")!;
+      expect(q("[data-topbar]")!.contains(sheet)).toBe(true);
+      expect(q("[data-screen-portal]")).not.toBeNull();
+      expect(sheet.closest("[data-screen-portal]")).toBeNull();
+    });
+
+    it("draws the time only, and keeps the date in the clock's name", () => {
+      mountPhone();
+      mount();
+      const clock = q("[data-clock]")!;
+      const spans = clock.querySelectorAll("span");
+      expect(spans).toHaveLength(2);
+      expect(spans[0].classList.contains("sr-only")).toBe(true);
+      expect(spans[0].textContent).toMatch(
+        /^[A-Z][a-z]{2} [A-Z][a-z]{2} \d{1,2}$/,
+      );
+      expect(spans[1].classList.contains("sr-only")).toBe(false);
+      expect(spans[1].textContent).toMatch(/^\d{2}:\d{2}$/);
+      // The visible text is in the name (WCAG 2.5.3), and so is the date.
+      expect(button(/^[A-Z][a-z]{2} [A-Z][a-z]{2} \d{1,2} \d{2}:\d{2}$/)).toBe(
+        clock,
+      );
+    });
+
+    it("has 8 px side padding on Activities, the clock and the System menu", () => {
+      mountPhone();
+      mount();
+      // `px-2!`: a plain px-2 loses to Button's own px-3 (Tailwind's order).
+      for (const el of [
+        button("Activities"),
+        q("[data-clock]")!,
+        button(SYSTEM_MENU),
+      ]) {
+        expect(el.classList.contains("px-2!")).toBe(true);
+      }
+      // The Search button keeps Button's px-3: 40 px around a 16 px icon.
+      expect(button("Search").classList.contains("px-2!")).toBe(false);
+      expect(button("Search").classList.contains("px-3")).toBe(true);
+      // And a 4 px gap between them, which 320 px needs.
+      expect(q("[data-topbar-left]")!.classList.contains("gap-1")).toBe(true);
+    });
+
+    it("leaves the laptop bar as it was", () => {
+      mount();
+      expect(q("[data-clock]")!.classList.contains("px-2!")).toBe(false);
+      expect(button("Activities").classList.contains("px-2!")).toBe(false);
+      expect(button(SYSTEM_MENU).classList.contains("px-2!")).toBe(false);
+      expect(q("[data-topbar-left]")!.className).toContain("gap-2");
+      expect(screen.queryByRole("button", { name: "Search" })).toBeNull();
+    });
+
+    it("starts over on a change of screen mode", async () => {
+      mountPhone();
+      // The same query the Screen reads, now with a handle on it.
+      const media = stubMedia(true);
+      mount();
+      fireEvent.click(button("Search"));
+      fireEvent.change(combobox(), { target: { value: "abc" } });
+      expect(combobox().value).toBe("abc");
+
+      act(() => media.set(false));
+      expect(useOS.getState().windows.mode).toBe("laptop");
+      expect(q("[data-search-sheet]")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Search" })).toBeNull();
+      const field = q("[data-search] input") as HTMLInputElement;
+      expect(field.value).toBe("");
+      expect(field.classList.contains("text-sm")).toBe(true);
+
+      // Back on a phone: a new sheet, closed, with no text.
+      act(() => media.set(true));
+      expect(button("Search").getAttribute("aria-expanded")).toBe("false");
+      fireEvent.click(button("Search"));
+      expect(combobox().value).toBe("");
+      expect(combobox().classList.contains("text-base")).toBe(true);
       await landed();
     });
   });
