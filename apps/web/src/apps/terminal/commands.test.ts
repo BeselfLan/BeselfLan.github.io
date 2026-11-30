@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import type { SearchResult } from "@/lib/search";
 import {
   EntryKindSchema,
   SkillCategorySchema,
@@ -23,12 +24,18 @@ import {
   type CommandResult,
   type Line,
   type Segment,
+  type SearchFn,
   type TerminalEnv,
 } from "./commands";
+import { createTerminalSearch } from "./searchLoader";
 
 // No DOM in this file: the engine is pure, and a call to `window` fails here.
 
-const real: TerminalEnv = { content: staticContent };
+// The real content and the real search, through the real loader.
+const real: TerminalEnv = {
+  content: staticContent,
+  search: createTerminalSearch(staticContent),
+};
 
 // Fixtures, for the rules the real data cannot pin.
 function entry(id: string, kind: EntryKind, order: number, title = id): Entry {
@@ -63,6 +70,7 @@ function envWith(
     skills?: Skill[];
     certifications?: Certification[];
     profile?: Partial<Profile>;
+    search?: SearchFn;
   } = {},
 ): TerminalEnv {
   const content = { ...staticContent };
@@ -96,7 +104,7 @@ function envWith(
     const profile = { ...staticContent.profile(), ...over.profile };
     content.profile = () => profile;
   }
-  return { content };
+  return { content, search: over.search ?? createTerminalSearch(content) };
 }
 
 /** The lines of a result that has exactly one `lines` block. */
@@ -650,6 +658,386 @@ describe("the argument of ls", () => {
       ]);
     },
   );
+});
+
+/** A search result, a Python skill unless a field says otherwise. */
+function hit(over: Partial<SearchResult> = {}): SearchResult {
+  return {
+    key: "skill:python",
+    kind: "skill",
+    source: "skill",
+    id: "python",
+    title: "Python",
+    detail: "Language",
+    target: { appId: "skills", args: { item: "python" } },
+    ...over,
+  };
+}
+/** A stub `search` that records its calls and answers with `results`. */
+const stub = (results: readonly SearchResult[]) =>
+  vi.fn<SearchFn>(() => Promise.resolve(results));
+/** A stub `search` that rejects, as a failed load does. */
+const failing = () =>
+  vi.fn<SearchFn>(() => Promise.reject(new Error("offline")));
+
+/** The line a command prints when it has no operand. */
+const MISSING = (cmd: string): Line => [
+  { type: "text", text: `${cmd}: missing operand. Type ` },
+  { type: "run", label: "help", command: "help" },
+  { type: "text", text: " to see the usage." },
+];
+
+describe("open, with a stub search", () => {
+  it("asks for the best match only, with the words joined by single spaces", async () => {
+    const search = stub([hit()]);
+    await execute("open  Foo   Bar", envWith({ search }));
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(search).toHaveBeenCalledWith("Foo Bar", 1);
+  });
+
+  it("opens a skill with its args and prints Opening <title>...", async () => {
+    const result = await execute(
+      "open python",
+      envWith({ search: stub([hit()]) }),
+    );
+    expect(result).toStrictEqual({
+      blocks: [
+        {
+          type: "lines",
+          lines: [[{ type: "text", text: "Opening Python..." }]],
+        },
+      ],
+      effect: { type: "open", appId: "skills", args: { item: "python" } },
+    });
+  });
+
+  it("opens an entry with its args", async () => {
+    const entryHit = hit({
+      key: "entry:pong",
+      kind: "project",
+      source: "entry",
+      id: "pong",
+      title: "Pong",
+      target: { appId: "projects", args: { item: "pong", filter: "project" } },
+    });
+    const result = await execute(
+      "open pong",
+      envWith({ search: stub([entryHit]) }),
+    );
+    expect(result.effect).toStrictEqual({
+      type: "open",
+      appId: "projects",
+      args: { item: "pong", filter: "project" },
+    });
+    expect(printed(result)).toEqual(["Opening Pong..."]);
+  });
+
+  it("opens About with no args key at all", async () => {
+    const aboutHit = hit({
+      key: "contact:contact",
+      kind: "about",
+      source: "contact",
+      id: "contact",
+      title: "Contact",
+      detail: "Email and GitHub",
+      target: { appId: "about" },
+    });
+    const result = await execute(
+      "open contact",
+      envWith({ search: stub([aboutHit]) }),
+    );
+    // toStrictEqual: an `args: undefined` key would fail.
+    expect(result.effect).toStrictEqual({ type: "open", appId: "about" });
+    expect(Object.keys(result.effect ?? {})).toEqual(["type", "appId"]);
+    expect(printed(result)).toEqual(["Opening Contact..."]);
+  });
+
+  it("takes the first result when the search gives more", async () => {
+    const second = hit({ title: "Second", target: { appId: "about" } });
+    const result = await execute(
+      "open x",
+      envWith({ search: stub([hit(), second]) }),
+    );
+    expect(printed(result)).toEqual(["Opening Python..."]);
+  });
+
+  it("says nothing matches when there is no result, with no effect", async () => {
+    const result = await execute("open zzzz", envWith({ search: stub([]) }));
+    expect(result).toStrictEqual({
+      blocks: [
+        {
+          type: "lines",
+          lines: [[{ type: "text", text: 'open: nothing matches "zzzz"' }]],
+        },
+      ],
+    });
+  });
+
+  it("names the command in lower case and echoes the words as typed", async () => {
+    const env = envWith({ search: stub([]) });
+    expect(printed(await execute("OPEN zzzz", env))).toEqual([
+      'open: nothing matches "zzzz"',
+    ]);
+    expect(printed(await execute("open Zz   Yy", env))).toEqual([
+      'open: nothing matches "Zz Yy"',
+    ]);
+  });
+
+  it("says the search is not available when it rejects, with no effect", async () => {
+    const result = await execute("open python", envWith({ search: failing() }));
+    expect(result).toStrictEqual({
+      blocks: [
+        {
+          type: "lines",
+          lines: [
+            [
+              {
+                type: "text",
+                text: "open: search is not available right now. Try again.",
+              },
+            ],
+          ],
+        },
+      ],
+    });
+  });
+
+  it("says the same when the search throws before it returns a promise", async () => {
+    const search = vi.fn<SearchFn>(() => {
+      throw new Error("sync");
+    });
+    expect(printed(await execute("open python", envWith({ search })))).toEqual([
+      "open: search is not available right now. Try again.",
+    ]);
+  });
+
+  it("asks for an operand, with help as a button, and does not search", async () => {
+    const search = stub([hit()]);
+    const result = await execute("open", envWith({ search }));
+    expect(linesOf(result)).toEqual([MISSING("open")]);
+    expect(result.effect).toBeUndefined();
+    expect(search).not.toHaveBeenCalled();
+  });
+});
+
+describe("open, with the real search", () => {
+  it("opens Skills at the skill for a skill name", async () => {
+    const result = await execute("open python", real);
+    expect(result.effect).toStrictEqual({
+      type: "open",
+      appId: "skills",
+      args: { item: "python" },
+    });
+    expect(printed(result)).toEqual(["Opening Python..."]);
+  });
+
+  it("opens About with no args for the university", async () => {
+    const result = await execute("open utm", real);
+    expect(result.effect).toStrictEqual({ type: "open", appId: "about" });
+  });
+
+  it("opens Projects at the entry, on its chip", async () => {
+    const result = await execute("open trivia-knockouts", real);
+    expect(result.effect).toStrictEqual({
+      type: "open",
+      appId: "projects",
+      args: { item: "trivia-knockouts", filter: "project" },
+    });
+  });
+
+  it("finds an app by its id", async () => {
+    const result = await execute("open projects", real);
+    expect(result.effect).toMatchObject({ type: "open", appId: "projects" });
+  });
+
+  it("says nothing matches for nonsense", async () => {
+    const result = await execute("open zzzz", real);
+    expect(printed(result)).toEqual(['open: nothing matches "zzzz"']);
+    expect(result.effect).toBeUndefined();
+  });
+});
+
+describe("search, with a stub that has one result of each source", () => {
+  // The longest label is a plain-text id in the middle of the list, so a column
+  // taken from the first row fails.
+  const MYSTERY = "mystery-record-id";
+  // A source the Terminal has never heard of, as a later index might add one.
+  const UNKNOWN_SOURCE = "unknown" as string as SearchResult["source"];
+  const results = [
+    hit({
+      key: "entry:pong",
+      source: "entry",
+      kind: "project",
+      id: "pong",
+      title: "Pong",
+      detail: "Project · 2025",
+    }),
+    hit(),
+    hit({
+      key: "unknown:x",
+      source: UNKNOWN_SOURCE,
+      id: MYSTERY,
+      title: "Odd",
+      detail: "Thing",
+    }),
+    hit({
+      key: "app:projects",
+      source: "app",
+      kind: "app",
+      id: "projects",
+      title: "Projects",
+      detail: "App",
+    }),
+    hit({
+      key: "education:utm",
+      source: "education",
+      kind: "about",
+      id: "utm",
+      title: "University of Toronto Mississauga",
+      detail: "Education · 2024–present",
+    }),
+    hit({
+      key: "certification:0",
+      source: "certification",
+      kind: "about",
+      id: "0",
+      title: "Some Certificate",
+      detail: "Certification · Someone",
+    }),
+    hit({
+      key: "hobby:chess",
+      source: "hobby",
+      kind: "about",
+      id: "chess",
+      title: "Chess",
+      detail: "Hobby · 2020–present",
+    }),
+    hit({
+      key: "contact:contact",
+      source: "contact",
+      kind: "about",
+      id: "contact",
+      title: "Contact",
+      detail: "Email and GitHub",
+    }),
+  ];
+
+  async function rows(input = "search anything") {
+    const search = stub(results);
+    const out = linesOf(await execute(input, envWith({ search })));
+    return { out, search };
+  }
+
+  it("asks for up to 8 results, with the words joined by single spaces", async () => {
+    const { search } = await rows("search Foo  Bar");
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(search).toHaveBeenCalledWith("Foo Bar", 8);
+  });
+
+  it("makes the label of each row the button that suits its source", async () => {
+    const { out } = await rows();
+    expect(out).toHaveLength(results.length);
+    expect(runsOf(out)).toEqual([
+      ["pong", "cat pong"],
+      ["python", "cat python"],
+      // The unknown source has no button: its id is plain text.
+      ["projects", "open projects"],
+      ["about.txt", "cat about.txt"],
+      ["about.txt", "cat about.txt"],
+      ["about.txt", "cat about.txt"],
+      ["contact", "contact"],
+    ]);
+    expect(out[2][0]).toEqual({ type: "text", text: MYSTERY });
+  });
+
+  it("has exactly two segments in every row", async () => {
+    for (const row of (await rows()).out) expect(row).toHaveLength(2);
+  });
+
+  it("starts every title in one column, two after the longest label", async () => {
+    const { out } = await rows();
+    const col = MYSTERY.length + 2;
+    out.forEach((row, i) => {
+      const label = lineText([row[0]]);
+      const text = lineText(row);
+      expect(text.slice(col)).toBe(
+        `${results[i].title}  (${results[i].detail})`,
+      );
+      expect(text.slice(label.length, col)).toMatch(/^ +$/);
+    });
+  });
+
+  it("aligns on the longest label of its own result", async () => {
+    const short = [hit({ id: "c", title: "C", detail: "Language" }), hit()];
+    const out = printed(
+      await execute("search c", envWith({ search: stub(short) })),
+    );
+    expect(out).toEqual([
+      "c       C  (Language)",
+      "python  Python  (Language)",
+    ]);
+  });
+
+  it("says nothing matches when there is no result", async () => {
+    const result = await execute("search zzzz", envWith({ search: stub([]) }));
+    expect(printed(result)).toEqual(['search: nothing matches "zzzz"']);
+    expect(result.effect).toBeUndefined();
+  });
+
+  it("says the search is not available when it rejects", async () => {
+    const result = await execute(
+      "search python",
+      envWith({ search: failing() }),
+    );
+    expect(printed(result)).toEqual([
+      "search: search is not available right now. Try again.",
+    ]);
+    expect(result.effect).toBeUndefined();
+  });
+
+  it("asks for an operand, with help as a button, and does not search", async () => {
+    const search = stub(results);
+    const result = await execute("search", envWith({ search }));
+    expect(linesOf(result)).toEqual([MISSING("search")]);
+    expect(search).not.toHaveBeenCalled();
+  });
+
+  it("has no effect", async () => {
+    expect(
+      (await execute("search x", envWith({ search: stub(results) }))).effect,
+    ).toBeUndefined();
+  });
+});
+
+describe("search, with the real search", () => {
+  it("lists Python first, as a button that runs cat python", async () => {
+    const rows = linesOf(await execute("search python", real));
+    expect(rows.length).toBeGreaterThan(1);
+    expect(rows.length).toBeLessThanOrEqual(8);
+    const [first] = rows;
+    expect(first[0]).toEqual({
+      type: "run",
+      label: "python",
+      command: "cat python",
+    });
+    expect(lineText(first).endsWith("Python  (Language)")).toBe(true);
+  });
+
+  it("finds the Contact record, as a button that runs contact", async () => {
+    const rows = linesOf(await execute("search contact", real));
+    expect(runsOf(rows)).toContainEqual(["contact", "contact"]);
+  });
+
+  it("makes an app a button that runs open <id>", async () => {
+    const rows = linesOf(await execute("search projects", real));
+    expect(runsOf(rows)).toContainEqual(["projects", "open projects"]);
+  });
+
+  it("says nothing matches for nonsense", async () => {
+    expect(printed(await execute("search zzzz", real))).toEqual([
+      'search: nothing matches "zzzz"',
+    ]);
+  });
 });
 
 describe("neofetch", () => {

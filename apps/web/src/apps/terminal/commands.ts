@@ -1,6 +1,8 @@
 // The Terminal's command engine (#172): pure TypeScript with only type imports,
-// no React, no DOM and no store. Every fact comes from env.content, which the
-// app is meant to fill from api.content (D9). Nothing imports this module yet.
+// no React, no DOM and no store. Every fact comes from env: env.content, which
+// the app is meant to fill from api.content (D9), and env.search, which
+// searchLoader.ts builds over that content. Only tests import it at runtime so
+// far.
 import type { ContentProvider } from "@/content/provider";
 import type { SearchResult } from "@/lib/search";
 import type { Entry, Skill, SkillCategory } from "@beself/content";
@@ -44,6 +46,7 @@ export type SearchFn = (
 ) => Promise<readonly SearchResult[]>;
 export interface TerminalEnv {
   content: TerminalContent;
+  search: SearchFn;
 }
 
 export const PROMPT = "beself@beselfos:~$ ";
@@ -286,6 +289,93 @@ function ls({ args, env }: Call): CommandResult {
   ]);
 }
 
+/** `<cmd>: missing operand. Type help to see the usage.`, with `help` a button. */
+function missingOperand(cmd: string): CommandResult {
+  return lines([
+    [
+      text(`${cmd}: missing operand. Type `),
+      run("help", "help"),
+      text(" to see the usage."),
+    ],
+  ]);
+}
+
+/** What `open` and `search` print when the search could not load. */
+function notAvailable(cmd: string): CommandResult {
+  return lines([
+    [text(`${cmd}: search is not available right now. Try again.`)],
+  ]);
+}
+
+async function open({ args, env }: Call): Promise<CommandResult> {
+  if (args.length === 0) return missingOperand("open");
+  const words = args.join(" ");
+  let best: SearchResult | undefined;
+  try {
+    [best] = await env.search(words, 1);
+  } catch {
+    return notAvailable("open");
+  }
+  if (best === undefined) {
+    return lines([[text(`open: nothing matches "${words}"`)]]);
+  }
+  // A target with no arguments is opened with one argument, so no `args` key.
+  const { appId, args: targetArgs } = best.target;
+  const effect: Effect =
+    targetArgs === undefined
+      ? { type: "open", appId }
+      : { type: "open", appId, args: targetArgs };
+  return { ...lines([[text(`Opening ${best.title}...`)]]), effect };
+}
+
+/**
+ * The first segment of a `search` row: a button when the Terminal has a command
+ * that shows the record, and the id as plain text when it has none. Education,
+ * certification and hobby rows point at about.txt, where they are printed: a
+ * certification's id is its position, which `cat` cannot read.
+ */
+function resultLabel(result: SearchResult): Segment {
+  const { id } = result;
+  switch (result.source) {
+    case "entry":
+    case "skill":
+      return run(id, `cat ${id}`);
+    case "app":
+      return run(id, `open ${id}`);
+    case "education":
+    case "certification":
+    case "hobby":
+      return run("about.txt", "cat about.txt");
+    case "contact":
+      return run("contact", "contact");
+    default:
+      return text(id);
+  }
+}
+
+async function search({ args, env }: Call): Promise<CommandResult> {
+  if (args.length === 0) return missingOperand("search");
+  const words = args.join(" ");
+  let results: readonly SearchResult[];
+  try {
+    results = await env.search(words, 8);
+  } catch {
+    return notAvailable("search");
+  }
+  if (results.length === 0) {
+    return lines([[text(`search: nothing matches "${words}"`)]]);
+  }
+  // The titles start in one column, two after the longest label.
+  const labels = results.map(resultLabel);
+  const longest = Math.max(...labels.map((l) => lineText([l]).length));
+  return lines(
+    results.map((r, i): Line => [
+      labels[i],
+      text(gap(lineText([labels[i]]), longest) + `${r.title}  (${r.detail})`),
+    ]),
+  );
+}
+
 // An original laptop whose screen shows a prompt, like the dock icon.
 const LOGO = [
   "  __________",
@@ -320,6 +410,8 @@ function neofetch({ env }: Call): CommandResult {
 const HANDLERS = new Map<string, Handler>([
   ["help", help],
   ["ls", ls],
+  ["open", open],
+  ["search", search],
   ["whoami", whoami],
   ["contact", contact],
   ["neofetch", neofetch],
