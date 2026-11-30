@@ -32,9 +32,11 @@ import {
 // The top bar's search field (#171 D1 to D7, #175): a combobox over #174's
 // model. This file draws it and runs the keys; `topBarSearch.ts` holds the
 // copy, the rows and the call that opens one. The state lives in
-// `useSearchBox` and the dropdown's content in `SearchPanel`, both exported so
-// that the phone sheet (#177) reuses them with its own input and its own
-// Escape, blur and close rules.
+// `useSearchBox`, the dropdown's content in `SearchPanel`, the list keys in
+// `handleListKey`, the `aria-activedescendant` in `activeDescendant` and the
+// global keys in `useSearchShortcuts`. All five are exported so that the phone
+// sheet (#177, SearchSheet.tsx) reuses them with its own input and its own
+// Escape, blur and close rules, and the two never drift apart.
 //
 // Nothing here imports `lib/search` or the content as a value: the engine
 // arrives through the `load` prop, whose default is #174's `loadSearch`
@@ -235,6 +237,49 @@ function optionKey(view: SearchView, index: number): string | null {
   if (view.type === "examples") return `try-${index}`;
   if (view.type === "results") return view.rows[index]?.key ?? null;
   return null;
+}
+
+/**
+ * The active option's id for the input's `aria-activedescendant`, or undefined
+ * while the listbox is closed or has no active option.
+ */
+export function activeDescendant(
+  box: SearchBox,
+  listId: string,
+): string | undefined {
+  const key = box.active === null ? null : optionKey(box.view, box.active);
+  return box.expanded && key !== null ? optionId(listId, key) : undefined;
+}
+
+/**
+ * The keys that move through a search box's list, shared by the laptop field
+ * and the phone sheet. Returns whether it handled the key, and the caller then
+ * stops: a key of an IME composition or with Ctrl, Alt or Meta is "handled" by
+ * doing nothing, the arrows move or reopen the list (Shift keeps the caret
+ * keys), and Enter opens the active option. Escape is not here: what it closes
+ * differs between the field and the sheet.
+ */
+export function handleListKey(
+  box: SearchBox,
+  e: KeyboardEvent<HTMLInputElement>,
+): boolean {
+  if (e.nativeEvent.isComposing || e.ctrlKey || e.altKey || e.metaKey) {
+    return true;
+  }
+  switch (e.key) {
+    case "ArrowDown":
+    case "ArrowUp":
+      if (e.shiftKey) return true;
+      e.preventDefault();
+      if (!box.open) box.setOpen(true);
+      else box.move(e.key === "ArrowDown" ? 1 : -1);
+      return true;
+    case "Enter":
+      if (box.enter()) e.preventDefault();
+      return true;
+    default:
+      return false;
+  }
 }
 
 function RowIcon({ icon }: { icon: SearchIcon | null }): ReactElement {
@@ -448,38 +493,21 @@ export function SearchField({
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.nativeEvent.isComposing || e.ctrlKey || e.altKey || e.metaKey) return;
-    switch (e.key) {
-      case "ArrowDown":
-      case "ArrowUp":
-        if (e.shiftKey) return;
-        e.preventDefault();
-        if (!box.open) box.setOpen(true);
-        else box.move(e.key === "ArrowDown" ? 1 : -1);
-        return;
-      case "Enter":
-        if (box.enter()) e.preventDefault();
-        return;
-      case "Escape": {
-        // Every Escape this handles is prevented: the kernel's default
-        // closeAll() runs only for an event nobody prevented.
-        e.preventDefault();
-        if (box.query !== "") {
-          box.setQuery("");
-        } else if (box.open) {
-          box.setOpen(false);
-        } else {
-          const back = returnTo.current;
-          if (back?.isConnected) back.focus({ preventScroll: true });
-          else inputRef.current?.blur();
-        }
-        return;
-      }
+    if (handleListKey(box, e)) return;
+    if (e.key !== "Escape") return;
+    // Every Escape this handles is prevented: the kernel's default
+    // closeAll() runs only for an event nobody prevented.
+    e.preventDefault();
+    if (box.query !== "") {
+      box.setQuery("");
+    } else if (box.open) {
+      box.setOpen(false);
+    } else {
+      const back = returnTo.current;
+      if (back?.isConnected) back.focus({ preventScroll: true });
+      else inputRef.current?.blur();
     }
   };
-
-  const activeKey =
-    box.active === null ? null : optionKey(box.view, box.active);
 
   return (
     <div
@@ -503,11 +531,7 @@ export function SearchField({
         aria-autocomplete="list"
         aria-expanded={box.expanded}
         aria-controls={listId}
-        aria-activedescendant={
-          box.expanded && activeKey !== null
-            ? optionId(listId, activeKey)
-            : undefined
-        }
+        aria-activedescendant={activeDescendant(box, listId)}
         aria-keyshortcuts="Control+K Meta+K /"
         placeholder={SEARCH_PLACEHOLDER}
         autoComplete="off"
