@@ -3,7 +3,7 @@
 An app is a folder under `apps/web/src/apps/` that the OS opens in a window.
 This page covers the contract, the one command that starts an app, and the
 rules. The working example is the Hello app in `apps/web/src/apps/_template/`
-(id `hello`), and the examples below use the invented id `terminal`. Everything
+(id `hello`), and the examples below use the invented id `music-player`. Everything
 here is true of what is merged now; the few things that a later issue adds are
 marked "not yet" with its number.
 
@@ -13,28 +13,28 @@ marked "not yet" with its number.
   `index.ts` holds the definition: its default export is made with `defineApp`
   from `@/os/apps/types`.
 - `apps/web/src/os/apps/registry.ts` lists every app. Projects, Skills, Video
-  Player, About and Hello are registered already.
+  Player, About, Hello and Terminal are registered already.
 - Under `npm run dev`, `/?app=hello` opens the Hello app. It shows its args and
   has one button per `AppApi` call, so it is the quickest way to see each one.
 
 ## 2. Add an app: `npm run new-app <id>`
 
 ```sh
-npm run new-app terminal
+npm run new-app music-player
 ```
 
-The id is kebab-case (`terminal`, `music-player`) and stays the same for the
+The id is kebab-case (`notes`, `music-player`) and stays the same for the
 life of the app. The command:
 
-- copies `apps/web/src/apps/_template/` to `apps/web/src/apps/terminal/`.
+- copies `apps/web/src/apps/_template/` to `apps/web/src/apps/music-player/`.
   Identifiers that start with `Template` follow the id (`TemplateApp` becomes
-  `TerminalApp`, `TemplateArgs` becomes `TerminalArgs`, and the file
-  `TemplateApp.tsx` becomes `TerminalApp.tsx`).
+  `MusicPlayerApp`, `TemplateArgs` becomes `MusicPlayerArgs`, and the file
+  `TemplateApp.tsx` becomes `MusicPlayerApp.tsx`).
   In `index.ts` it rewrites the `const ID` line and the `name` line (the name
-  is the id in Title Case: `Terminal`, `Music Player`). Everything else,
+  is the id in Title Case: `Notes`, `Music Player`). Everything else,
   comments and the "Hello, world" greeting included, is copied as it is.
-- adds `import terminal from "@/apps/terminal";` just above the
-  `// new-app: imports` line in `registry.ts`, and `terminal,` just above the
+- adds `import musicPlayer from "@/apps/music-player";` just above the
+  `// new-app: imports` line in `registry.ts`, and `musicPlayer,` just above the
   `// new-app: entries` line. Leave both marker lines where they are.
 - prints what it wrote, and nothing else changes.
 
@@ -55,47 +55,50 @@ still Hello's values:
 - `name`: set it as the dock tooltip and the window title should read.
 - `window.width` and `window.height`, in screen units. The laptop work area is
   1376 x 868, starting at (64, 32).
-- `dock`: `null` (not in the dock), or `{ pinned, order }`. Orders 1, 2 and 3
-  belong to Projects, Skills and About.
+- `dock`: `null` (not in the dock), or `{ pinned, order }`. Orders 1 to 4
+  belong to Projects, Skills, About and Terminal.
 - `showInAppGrid`: `true` lists the app in the App Grid.
 - `singleton` (and `instanceKey` if it is not a singleton), `defaultArgs`,
   `deepLink` (the copy reads `name`), the component and the comments.
-- The icon path is `/icons/apps/<id>.svg`. The files for it
+- The icon path is `/icons/apps/<id>.svg`. Every registered app needs that
+  file: `apps/web/src/os/desktop/appIcons.test.ts` checks that each app has
+  one, that the files are one tile family (a 96 x 96 tile with `rx` 22, its own
+  fill, and a `#F7F7F7` glyph), and how many tiles there are. The files
   (`apps/web/public/icons/apps/**` in `docs/OWNERSHIP.json`) belong to
-  `shell-desktop`. None exist yet and nothing renders one yet (#16), so add
-  none.
+  `shell-desktop`, so the issue that adds an app lists its icon, and that test,
+  as a contract change.
 
-Then run `npm run check`, and open `/?app=terminal` under `npm run dev`.
+Then run `npm run check`, and open `/?app=music-player` under `npm run dev`.
 
 ## 3. The definition
 
 `AppDefinition<Args>` in `apps/web/src/os/apps/types.ts`. The values are
 Hello's, from `apps/web/src/apps/_template/index.ts`.
 
-| Field                           | Hello's value                         | Meaning                                                                                                                           |
-| ------------------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `id`                            | `"hello"`                             | Kebab-case and stable. It is also the window id of a singleton.                                                                   |
-| `name`                          | `"Hello"`                             | The dock tooltip and the default window title.                                                                                    |
-| `icon`                          | `` `/icons/apps/${ID}.svg` ``         | An absolute path under `public/`.                                                                                                 |
-| `window.width`, `window.height` | `480`, `360`                          | The window size in screen units. The title bar is inside it.                                                                      |
-| `window.resizable`              | `false`                               | Always the literal `false` in v1.                                                                                                 |
-| `window.initialPosition`        | not set                               | `"cascade"` (the default when unset), `"center"` or `{ x, y }`.                                                                   |
-| `window.chrome`                 | not set                               | `"none"` drops the title bar: the app draws its own.                                                                              |
-| `capabilities.minimize`         | `true`                                | Whether the title bar has a Minimise button.                                                                                      |
-| `capabilities.maximize`         | `false`                               | Whether it has a Maximise button. Off in v1.                                                                                      |
-| `capabilities.close`            | `true`                                | Whether it has a Close button.                                                                                                    |
-| `capabilities.alwaysOnTop`      | not set                               | Copied to the window when it opens. Such a window sorts above the others.                                                         |
-| `singleton`                     | `true`                                | One window for the app. `false` makes one window per `instanceKey`.                                                               |
-| `instanceKey`                   | not set                               | `(args) => string`. Required when `singleton` is `false`; Video Player uses `(a) => a.projectId`.                                 |
-| `dock`                          | `null`                                | `null`, or `{ pinned, order }`. Nothing renders the dock yet (#16).                                                               |
-| `showInAppGrid`                 | `true`                                | Lists the app in the App Grid. The Desktop stub lists these as "Open <name>" buttons until #16.                                   |
-| `component`                     | `lazy(() => import("./TemplateApp"))` | A `React.lazy` import, loaded on the first open behind a skeleton.                                                                |
-| `defaultArgs`                   | `{}`                                  | What a first open without args uses.                                                                                              |
-| `deepLink`                      | `parse` and `format` on `name`        | Lets `?app=<id>` open the app (section 8).                                                                                        |
-| `title`                         | not set                               | `(args) => string`, for a window title that depends on the args. Without it the title is `name`.                                  |
-| `menu`                          | not set                               | For a later top-bar app menu. Nothing reads it yet.                                                                               |
-| `shortcuts`                     | not set                               | Nothing reads it yet. Use `api.registerShortcut` (section 5).                                                                     |
-| `onBeforeClose`                 | not set                               | `(ctx) => boolean \| Promise<boolean>`. Closing awaits it. `false` keeps the window open, and a hook that throws counts as allow. |
+| Field                           | Hello's value                         | Meaning                                                                                                                              |
+| ------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `id`                            | `"hello"`                             | Kebab-case and stable. It is also the window id of a singleton.                                                                      |
+| `name`                          | `"Hello"`                             | The dock tooltip and the default window title.                                                                                       |
+| `icon`                          | `` `/icons/apps/${ID}.svg` ``         | An absolute path under `public/`.                                                                                                    |
+| `window.width`, `window.height` | `480`, `360`                          | The window size in screen units. The title bar is inside it.                                                                         |
+| `window.resizable`              | `false`                               | Always the literal `false` in v1.                                                                                                    |
+| `window.initialPosition`        | not set                               | `"cascade"` (the default when unset), `"center"` or `{ x, y }`.                                                                      |
+| `window.chrome`                 | not set                               | `"none"` drops the title bar: the app draws its own.                                                                                 |
+| `capabilities.minimize`         | `true`                                | Whether the title bar has a Minimise button.                                                                                         |
+| `capabilities.maximize`         | `false`                               | Whether it has a Maximise button. Off in v1.                                                                                         |
+| `capabilities.close`            | `true`                                | Whether it has a Close button.                                                                                                       |
+| `capabilities.alwaysOnTop`      | not set                               | Copied to the window when it opens. Such a window sorts above the others.                                                            |
+| `singleton`                     | `true`                                | One window for the app. `false` makes one window per `instanceKey`.                                                                  |
+| `instanceKey`                   | not set                               | `(args) => string`. Required when `singleton` is `false`; Video Player uses `(a) => a.projectId`.                                    |
+| `dock`                          | `null`                                | `null`, or `{ pinned, order }`. A pinned app always has a dock icon, in `order`; an unpinned one has one only while it has a window. |
+| `showInAppGrid`                 | `true`                                | Lists the app in the App Grid, which Activities and Show Applications open.                                                          |
+| `component`                     | `lazy(() => import("./TemplateApp"))` | A `React.lazy` import, loaded on the first open behind a skeleton.                                                                   |
+| `defaultArgs`                   | `{}`                                  | What a first open without args uses.                                                                                                 |
+| `deepLink`                      | `parse` and `format` on `name`        | Lets `?app=<id>` open the app (section 8).                                                                                           |
+| `title`                         | not set                               | `(args) => string`, for a window title that depends on the args. Without it the title is `name`.                                     |
+| `menu`                          | not set                               | For a later top-bar app menu. Nothing reads it yet.                                                                                  |
+| `shortcuts`                     | not set                               | Nothing reads it yet. Use `api.registerShortcut` (section 5).                                                                        |
+| `onBeforeClose`                 | not set                               | `(ctx) => boolean \| Promise<boolean>`. Closing awaits it. `false` keeps the window open, and a hook that throws counts as allow.    |
 
 Keep two things when you rewrite `index.ts`: the default export made with
 `defineApp`, and the `id`. `registry.ts` depends on both. Everything else in
@@ -107,9 +110,9 @@ the folder is yours.
 "use client";
 
 import type { AppProps } from "@/os/apps/types";
-import type { TerminalArgs } from "./index";
+import type { MusicPlayerArgs } from "./index";
 
-export default function TerminalApp({ windowId, args, api }: AppProps<TerminalArgs>) { ... }
+export default function MusicPlayerApp({ windowId, args, api }: AppProps<MusicPlayerArgs>) { ... }
 ```
 
 - `"use client"` comes first, and the file has a default export.

@@ -76,13 +76,19 @@ describe("AppGrid", () => {
     expect(document.activeElement).toBe(tile("projects"));
     expect(within(dialog()).queryByRole("searchbox")).toBeNull();
     expect(within(dialog()).queryByRole("textbox")).toBeNull();
-    expect(tileNames()).toEqual(["Projects", "Skills", "About", "Hello"]);
+    expect(tileNames()).toEqual([
+      "Projects",
+      "Skills",
+      "About",
+      "Hello",
+      "Terminal",
+    ]);
   });
 
   it("draws one tile per app with its icon and its name", () => {
     mount();
     setOpen(true);
-    for (const id of ["projects", "skills", "about", "hello"]) {
+    for (const id of ["projects", "skills", "about", "hello", "terminal"]) {
       const tile = dialog().querySelector<HTMLElement>(
         `[data-app-grid-tile="${id}"]`,
       )!;
@@ -213,7 +219,13 @@ describe("AppGrid", () => {
     setOpen(false);
     setOpen(true);
     expect(focusedTile()).toBe("projects");
-    expect(tileNames()).toEqual(["Projects", "Skills", "About", "Hello"]);
+    expect(tileNames()).toEqual([
+      "Projects",
+      "Skills",
+      "About",
+      "Hello",
+      "Terminal",
+    ]);
   });
 
   it.each([false, true])(
@@ -257,6 +269,12 @@ describe("AppGrid", () => {
     mount("windows");
     setOpen(true);
     expect(root().getAttribute("data-mode")).toBe("windows");
-    expect(tileNames()).toEqual(["Projects", "Skills", "About", "Hello"]);
+    expect(tileNames()).toEqual([
+      "Projects",
+      "Skills",
+      "About",
+      "Hello",
+      "Terminal",
+    ]);
   });
 });

@@ -18,6 +18,11 @@ import type { ScreenMode } from "../store/windows";
 export const WELCOMED_KEY = "beselfos:welcomed";
 export const WELCOME_TITLE = "Welcome to BeselfOS";
 
+// The welcome names these apps by id (#172's T5). A new pinned app such as the
+// Terminal joins the dock but not the sentence. The names and their order still
+// come from dockApps, so a renamed app is followed.
+const WELCOME_APPS: readonly string[] = ["projects", "skills", "about"];
+
 /**
  * "Open A, B or C from the dock on the left." On a phone the dock is at the
  * bottom (D4), and the sentence says so. One name gives "Open A", two give
@@ -65,7 +70,9 @@ function maybeWelcome(): void {
   if (state.windows.items.length > 0 || isWelcomed()) return;
   // The flag first, so that Strict Mode's second effect run sees it.
   markWelcomed();
-  const names = dockApps.filter((a) => a.dock?.pinned).map((a) => a.name);
+  const names = dockApps
+    .filter((a) => a.dock?.pinned && WELCOME_APPS.includes(a.id))
+    .map((a) => a.name);
   os.notifications.push({
     title: WELCOME_TITLE,
     body: welcomeBody(names, state.windows.mode),

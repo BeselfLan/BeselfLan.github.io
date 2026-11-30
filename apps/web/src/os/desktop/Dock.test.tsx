@@ -54,7 +54,7 @@ describe("Dock", () => {
     expect(document.querySelectorAll("[data-dock]")).toHaveLength(1);
 
     const names = dockButtons().map((b) => b.getAttribute("aria-label"));
-    expect(names).toEqual(["Projects", "Skills", "About"]);
+    expect(names).toEqual(["Projects", "Skills", "About", "Terminal"]);
     expect(dockButtons().map((b) => b.dataset.dockApp)).toEqual(
       dockApps.map((a) => a.id),
     );
@@ -65,7 +65,7 @@ describe("Dock", () => {
     }
     expect(
       screen.getAllByRole("button").map((b) => b.getAttribute("aria-label")),
-    ).toEqual(["Projects", "Skills", "About", "Show Applications"]);
+    ).toEqual(["Projects", "Skills", "About", "Terminal", "Show Applications"]);
     expect(screen.queryByRole("button", { name: "Hello" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Open / })).toBeNull();
   });
@@ -74,7 +74,7 @@ describe("Dock", () => {
     mount();
     open("hello");
     expect(win("hello")).toBeDefined();
-    expect(dockButtons()).toHaveLength(3);
+    expect(dockButtons()).toHaveLength(4);
     expect(screen.queryByRole("button", { name: "Hello" })).toBeNull();
   });
 

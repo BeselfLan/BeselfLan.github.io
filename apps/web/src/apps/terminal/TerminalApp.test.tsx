@@ -14,12 +14,40 @@ import {
   lineText,
   PROMPT,
   type Block,
+  type SearchFn,
   type TerminalEnv,
 } from "./commands";
 import { clearHistory } from "./history";
 import TerminalApp from "./TerminalApp";
 
 // The panel, drawn in jsdom with the real engine and the real search loader.
+// The loader is wrapped so a test can hold a search shut, as SkillsApp.test.tsx
+// wraps its stage loop: with `gate.shut` null every call goes straight through,
+// and `gate.calls` collects each call the panel made.
+const gate = vi.hoisted(() => ({
+  shut: null as Promise<void> | null,
+  calls: [] as Promise<unknown>[],
+}));
+vi.mock("./searchLoader", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./searchLoader")>();
+  return {
+    ...actual,
+    createTerminalSearch: (
+      ...args: Parameters<typeof actual.createTerminalSearch>
+    ): SearchFn => {
+      const search = actual.createTerminalSearch(...args);
+      return (query, limit) => {
+        const call = (async () => {
+          if (gate.shut) await gate.shut;
+          return search(query, limit);
+        })();
+        gate.calls.push(call);
+        return call;
+      };
+    },
+  };
+});
+
 // The api is made of vi.fn()s, as tests/unit/apps/hello.test.tsx does it.
 
 type Content = AppApi["content"];
@@ -88,6 +116,8 @@ async function engineRows(line: string): Promise<string[]> {
 
 beforeEach(() => {
   clearHistory();
+  gate.shut = null;
+  gate.calls.length = 0;
 });
 
 afterEach(() => {
@@ -243,8 +273,9 @@ describe("links", () => {
     const [, contact] = entries();
     const links = within(contact as HTMLElement).getAllByRole("link");
     expect(links).toHaveLength(2);
-    expect(links[0].getAttribute("href")?.startsWith("mailto:")).toBe(true);
-    expect(links[1].getAttribute("href")?.startsWith("https://")).toBe(true);
+    const profile = staticContent.profile();
+    expect(links[0].getAttribute("href")).toBe(`mailto:${profile.email}`);
+    expect(links[1].getAttribute("href")).toBe(profile.github);
     for (const link of links) {
       expect(link.getAttribute("target")).toBe("_blank");
       expect(link.getAttribute("rel")).toBe("noopener noreferrer");
@@ -307,6 +338,46 @@ describe("the queue", () => {
     const [, open, who] = entries();
     expect(entryText(open)).toContain("Opening Python...");
     expect(entryText(who)).toContain("whoami");
+  });
+});
+
+describe("a window closed while a run waits", () => {
+  /** Shuts the search, and gives back the function that lets it go. */
+  function shutGate(): () => void {
+    let release!: () => void;
+    gate.shut = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return release;
+  }
+
+  it("applies no effect and prints nothing", async () => {
+    const release = shutGate();
+    const { mocks, unmount } = mount();
+    submit("open python");
+    // The run is waiting for the search: that is the case under test.
+    await waitFor(() => expect(gate.calls).toHaveLength(1));
+    unmount();
+    release();
+    await Promise.allSettled(gate.calls);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(mocks.openApp).not.toHaveBeenCalled();
+    expect(mocks.close).not.toHaveBeenCalled();
+  });
+
+  it("starts no run that was queued behind it", async () => {
+    const release = shutGate();
+    const { mocks, unmount } = mount();
+    submit("open python");
+    submit("search java");
+    await waitFor(() => expect(gate.calls).toHaveLength(1));
+    unmount();
+    release();
+    await Promise.allSettled(gate.calls);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // The queued search never called the search, and the open never ran.
+    expect(gate.calls).toHaveLength(1);
+    expect(mocks.openApp).not.toHaveBeenCalled();
   });
 });
 
@@ -622,6 +693,19 @@ describe("the other keys", () => {
     type("cat tri");
     expect(key("Tab", { isComposing: true })).toBe(true);
     expect(input().value).toBe("cat tri");
+  });
+
+  it("takes the Enter that runs a line, so a keypress cannot reach the next focus", () => {
+    // `exit` closes the window and moves focus to the dock icon before the
+    // browser sends the keypress. Prevented, the keypress never fires, so it
+    // cannot press that icon and open the Terminal again (#182).
+    mount();
+    type("whoami");
+    expect(key("Enter")).toBe(false);
+    // An Enter that runs nothing is left to the browser.
+    type("whoami");
+    expect(key("Enter", { ctrlKey: true })).toBe(true);
+    expect(key("Enter", { isComposing: true })).toBe(true);
   });
 
   it("does not run on Enter with Ctrl, Alt or Meta", async () => {
