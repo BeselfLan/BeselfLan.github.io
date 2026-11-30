@@ -85,6 +85,7 @@ describe("dockEntries", () => {
       "projects",
       "skills",
       "about",
+      "terminal",
     ]);
 
     // Hello and Video Player have no dock entry: a window does not add one.
@@ -96,6 +97,7 @@ describe("dockEntries", () => {
       "projects",
       "skills",
       "about",
+      "terminal",
     ]);
   });
 
@@ -104,6 +106,7 @@ describe("dockEntries", () => {
     expect(entries[0]).toBe(dockApps[0]);
     expect(entries[2]).toBe(dockApps[2]);
     expect(ids(dockEntries(state(), [...dockApps].reverse()))).toEqual([
+      "terminal",
       "about",
       "skills",
       "projects",
@@ -113,18 +116,30 @@ describe("dockEntries", () => {
   it("shows an unpinned app only while it has a window", async () => {
     const list = [...dockApps, extra];
     const shown = () => ids(dockEntries(state(), list));
-    expect(shown()).toEqual(["projects", "skills", "about"]);
+    expect(shown()).toEqual(["projects", "skills", "about", "terminal"]);
 
     os.windows.openApp("extra");
-    expect(shown()).toEqual(["projects", "skills", "about", "extra"]);
+    expect(shown()).toEqual([
+      "projects",
+      "skills",
+      "about",
+      "terminal",
+      "extra",
+    ]);
 
     // Minimised still counts as running.
     os.windows.minimizeWindow("extra");
     expect(win("extra")?.status).toBe("minimized");
-    expect(shown()).toEqual(["projects", "skills", "about", "extra"]);
+    expect(shown()).toEqual([
+      "projects",
+      "skills",
+      "about",
+      "terminal",
+      "extra",
+    ]);
 
     await os.windows.closeWindow("extra");
-    expect(shown()).toEqual(["projects", "skills", "about"]);
+    expect(shown()).toEqual(["projects", "skills", "about", "terminal"]);
   });
 
   it("keeps a pinned app with no window, and drops an app with no dock", () => {

@@ -36,20 +36,25 @@ const withTerminal = (id: string) =>
 
 describe("desktopMenu", () => {
   describe("items", () => {
-    it("are the three of plan 4.5, with Terminal disabled for now", () => {
+    it("are the three of plan 4.5, with Terminal enabled now that it is registered", () => {
       const items = desktopMenu();
       expect(labels(items)).toEqual([
         "Change Background...",
         "Display Settings",
         "Open in Terminal",
       ]);
-      // The real registry has no terminal app yet.
-      expect(getApp("terminal")).toBeUndefined();
+      // The real registry has the Terminal (#182).
+      expect(getApp("terminal")).toBeDefined();
       expect(items.map((i) => !i.separator && i.disabled)).toEqual([
         undefined,
         undefined,
-        true,
+        false,
       ]);
+      // With no terminal app in the lookup, the same item is disabled.
+      expect(desktopMenu(() => undefined)[2]).toMatchObject({
+        label: "Open in Terminal",
+        disabled: true,
+      });
     });
 
     it("enables Open in Terminal when the lookup has a terminal app", () => {
