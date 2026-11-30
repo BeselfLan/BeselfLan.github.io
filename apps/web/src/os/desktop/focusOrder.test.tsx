@@ -12,6 +12,7 @@ import {
 } from "../../../tests/unit/window/mountLayer";
 import { Desktop } from "./Desktop";
 import { focusInto } from "./focusOrder";
+import { loadSearch } from "./topBarSearch";
 
 // The desktop with two test windows, A and B (B opened last, so in front),
 // whose content is buttons labelled "<id>-1", "<id>-2", and so on. jsdom never
@@ -203,6 +204,71 @@ describe("useFocusOrder", () => {
       "a",
       "topbar",
     ]);
+  });
+
+  describe("the search field (#175)", () => {
+    const combobox = () => screen.getByRole("combobox", { name: "Search" });
+    const clock = () => document.querySelector<HTMLElement>("[data-clock]")!;
+    const chips = () =>
+      screen
+        .queryAllByRole("option", { hidden: true })
+        .filter((o) => o.closest("[data-search-panel]"));
+    // The first focus starts the real loader: land it inside act.
+    const landed = () =>
+      act(async () => {
+        await loadSearch();
+      });
+
+    it("is the bar's second stop: Activities, the field, then the clock", async () => {
+      mount();
+      open("a");
+      focusButton("Activities");
+
+      tab();
+      expect(document.activeElement).toBe(combobox());
+      // The field is focused, so its chips are options in the DOM; none of them
+      // takes the next Tab.
+      expect(chips()).toHaveLength(4);
+      tab();
+      expect(document.activeElement).toBe(clock());
+      await landed();
+    });
+
+    it("is reached backwards from the clock, and Activities before it", async () => {
+      mount();
+      open("a");
+      act(() => clock().focus());
+
+      shiftTab();
+      expect(document.activeElement).toBe(combobox());
+      shiftTab();
+      expect(isActivities(document.activeElement)).toBe(true);
+      await landed();
+    });
+
+    it("never lets a lap land on an option", async () => {
+      mount();
+      open("a");
+      focusButton("Activities");
+      let seenField = false;
+      let seenOptions = 0;
+      // Out of the bar, through the dock and the windows, and back.
+      for (let i = 0; i < 60; i++) {
+        tab();
+        const el = document.activeElement;
+        expect(el?.getAttribute("role"), `Tab ${i + 1}`).not.toBe("option");
+        if (el === combobox()) {
+          seenField = true;
+          seenOptions = chips().length;
+        }
+        if (isActivities(el)) break;
+      }
+      expect(isActivities(document.activeElement)).toBe(true);
+      expect(seenField).toBe(true);
+      // The lap had options in the DOM while it passed the field.
+      expect(seenOptions).toBe(4);
+      await landed();
+    });
   });
 
   it("walks backwards from the last control, window by window", () => {
