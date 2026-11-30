@@ -28,9 +28,10 @@ const TYPE_IMPORT = /^\s*import\s+type\b/;
 const DYNAMIC_IMPORT = /\bimport\s*\(/;
 const VALUE_REEXPORT = /\bexport\s+(?!type\b)[^;]*?\bfrom\s*["']/;
 // Browser and process state the engine must never read. `neofetch` has no word
-// boundary before its `fetch`, so the command name does not match.
+// boundary before its `fetch`, so the command name does not match. `self` and
+// `history` are left out on purpose: they match ordinary strings.
 const OUTSIDE_REACH =
-  /\b(?:window|document|navigator|globalThis|localStorage|sessionStorage|indexedDB|fetch|XMLHttpRequest|process|require)\b|\bDate\b|Math\.random/;
+  /\b(?:window|document|navigator|globalThis|localStorage|sessionStorage|indexedDB|fetch|XMLHttpRequest|process|require|location|global|matchMedia|requestAnimationFrame|setTimeout|setInterval|setImmediate|queueMicrotask|console|crypto|performance|Buffer|__dirname|__filename)\b|\bDate\b|Math\.random|\bimport\.meta\b/;
 
 /** Every import statement that is not `import type`. */
 const valueImports = (code: string): string[] =>
@@ -104,6 +105,19 @@ describe("the command engine is pure", () => {
     expect(OUTSIDE_REACH.test("const t = Date.now();")).toBe(true);
     expect(OUTSIDE_REACH.test('await fetch("/x");')).toBe(true);
     expect(OUTSIDE_REACH.test('["neofetch", "ls"]')).toBe(false);
+  });
+
+  it.each([
+    'typeof location !== "undefined" && location.hostname',
+    "await new Promise((r) => setTimeout(r, 0))",
+    "performance.now()",
+    "import.meta.url",
+  ])("the reach check also flags %s", (code) => {
+    expect(OUTSIDE_REACH.test(code)).toBe(true);
+  });
+
+  it("the reach check keeps its word boundaries", () => {
+    expect(OUTSIDE_REACH.test("const relocation = 1;")).toBe(false);
   });
 
   it("the comment stripper hides a comment but not code", () => {
