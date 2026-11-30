@@ -5,7 +5,13 @@
 // far.
 import type { ContentProvider } from "@/content/provider";
 import type { SearchResult } from "@/lib/search";
-import type { Entry, Skill, SkillCategory } from "@beself/content";
+import type {
+  Entry,
+  EntryKind,
+  EntryPeriod,
+  Skill,
+  SkillCategory,
+} from "@beself/content";
 
 export type Tone = "prompt" | "bold";
 /** A piece of a printed line. */
@@ -376,6 +382,204 @@ async function search({ args, env }: Call): Promise<CommandResult> {
   );
 }
 
+// The next four are copied from lib/search.ts, as it copies from the apps:
+// plan 3.4 lets a file repeat a small helper and forbids reaching into another
+// module for it, and this file has no value imports. A test ties each copy to
+// the text the search prints, so they cannot drift apart unnoticed.
+
+// U+00B7 with a space on each side.
+const SEPARATOR = " · ";
+
+const KIND_LABEL: Readonly<Record<EntryKind, string>> = {
+  project: "Project",
+  competition: "Competition",
+  hackathon: "Hackathon",
+  experience: "Experience",
+  volunteer: "Volunteer",
+};
+
+const CATEGORY_LABEL: Readonly<Record<SkillCategory, string>> = {
+  language: "Language",
+  framework: "Framework",
+  library: "Library",
+  tool: "Tool",
+  practice: "Practice",
+};
+
+/**
+ * "2026", "2021–2024" or "2026–present", with an en dash (U+2013). A range in
+ * one year collapses to the year. Null for an unknown start.
+ */
+function years(period: EntryPeriod): string | null {
+  if (period.start === "unknown") return null;
+  const from = period.start.slice(0, 4);
+  if (period.end === undefined) return from;
+  if (period.end === "present") return `${from}–present`;
+  const to = period.end.slice(0, 4);
+  return to === from ? from : `${from}–${to}`;
+}
+
+// The folder `ls` lists each kind under. A competition sits with the projects.
+// The type fails the build when a kind has no folder. `complete` has no
+// `entriesByKind`, so it reads this map, and a test ties it to `ls`.
+const KIND_FOLDER: Readonly<Record<EntryKind, (typeof FOLDERS)[number]>> = {
+  project: "projects",
+  competition: "projects",
+  hackathon: "hackathons",
+  experience: "experience",
+  volunteer: "volunteer",
+};
+
+/** The segments with two spaces between them. */
+const spaced = (segments: readonly Segment[]): Segment[] =>
+  segments.flatMap((s, i) => (i === 0 ? [s] : [text("  "), s]));
+
+/** The parts that are set, joined by a comma and a space. */
+const commaList = (...parts: readonly (string | null | undefined)[]): string =>
+  parts.filter((p): p is string => p !== null && p !== undefined).join(", ");
+
+/** A button that shows a record. */
+const catRun = (id: string): Segment => run(id, `cat ${id}`);
+
+/** An entry: title, kind and years, summary, bullets, then tech and links. */
+function entryRows(entry: Entry, content: TerminalContent): Line[] {
+  const range = years(entry.period);
+  const kind = KIND_LABEL[entry.kind];
+  const rows: Line[] = [
+    [bold(entry.title)],
+    [text(range === null ? kind : `${kind}${SEPARATOR}${range}`)],
+    [],
+    [text(entry.summary)],
+  ];
+  if (entry.bullets.length > 0) {
+    rows.push([], ...entry.bullets.map((b): Line => [text(`- ${b}`)]));
+  }
+  // A tech id that is not a skill has nothing to show, so it stays plain text.
+  const tech: Line[] =
+    entry.tech.length === 0
+      ? []
+      : [
+          [
+            text("Tech: "),
+            ...spaced(
+              entry.tech.map((id) =>
+                content.skill(id) ? catRun(id) : text(id),
+              ),
+            ),
+          ],
+        ];
+  const links: Line[] = [];
+  for (const [label, url] of [
+    ["GitHub: ", entry.links.github],
+    ["Demo: ", entry.links.demo],
+    ["Site: ", entry.links.site],
+  ] as const) {
+    if (url !== undefined) links.push([text(label), link(bareUrl(url), url)]);
+  }
+  if (tech.length + links.length > 0) rows.push([], ...tech, ...links);
+  return rows;
+}
+
+/** A skill: name, category, description, how it is used, and the entries that use it. */
+function skillRows(skill: Skill, content: TerminalContent): Line[] {
+  const rows: Line[] = [
+    [bold(skill.name)],
+    [text(CATEGORY_LABEL[skill.category])],
+    [],
+    [text(skill.description)],
+  ];
+  // ADR-0026: how I used it is optional.
+  if (skill.howIUsedIt !== undefined) {
+    rows.push([], [bold("How I've used it: "), text(skill.howIUsedIt)]);
+  }
+  const users =
+    content.skillsWithUsage().find((s) => s.id === skill.id)?.usedIn ?? [];
+  if (users.length > 0) {
+    rows.push(
+      [],
+      [text("Used in: "), ...spaced(users.map((e) => catRun(e.id)))],
+    );
+  }
+  return rows;
+}
+
+/**
+ * about.txt: the name and tagline, then education, certifications and hobbies.
+ * The location, GPA, courses and highlights are left out (D3). A section with
+ * nothing in it is left out with its heading.
+ */
+function aboutRows(content: TerminalContent): Line[] {
+  const { name, tagline } = content.profile();
+  const rows: Line[] = [[bold(name)], [text(tagline)]];
+  const schools = content.education();
+  if (schools.length > 0) {
+    rows.push([], [bold("Education")]);
+    for (const s of schools) {
+      rows.push(
+        [text(`  ${s.school}`)],
+        [text(`    ${commaList(s.program, years(s.period))}`)],
+      );
+    }
+  }
+  const certifications = content.certifications();
+  if (certifications.length > 0) {
+    rows.push([], [bold("Certifications")]);
+    for (const c of certifications) {
+      rows.push([text(`  ${commaList(c.name, c.issuer, c.year)}`)]);
+    }
+  }
+  const hobbies = content.hobbies();
+  if (hobbies.length > 0) {
+    rows.push([], [bold("Hobbies")]);
+    for (const h of hobbies) {
+      rows.push([text(`  ${commaList(h.name, years(h.period))}`)]);
+    }
+  }
+  return rows;
+}
+
+const isFolder = (key: string): boolean =>
+  (FOLDERS as readonly string[]).includes(key);
+
+/**
+ * The rows `cat` prints for a lower-case path, or null when there is no such
+ * file. `<folder>/<id>` is the record only if that folder lists it.
+ */
+function catRows(key: string, content: TerminalContent): Line[] | null {
+  if (key === "about.txt") return aboutRows(content);
+  const slash = key.indexOf("/");
+  if (slash === -1) {
+    // A bare id: an entry first, then a skill.
+    const entry = content.entry(key);
+    if (entry) return entryRows(entry, content);
+    const skill = content.skill(key);
+    return skill ? skillRows(skill, content) : null;
+  }
+  const folder = key.slice(0, slash);
+  const id = key.slice(slash + 1);
+  if (!isFolder(folder) || id === "" || id.includes("/")) return null;
+  if (folder === "skills") {
+    const skill = content.skill(id);
+    return skill ? skillRows(skill, content) : null;
+  }
+  const entry = content.entry(id);
+  return entry && KIND_FOLDER[entry.kind] === folder
+    ? entryRows(entry, content)
+    : null;
+}
+
+function cat({ args, env }: Call): CommandResult {
+  const arg = args[0];
+  if (arg === undefined) return missingOperand("cat");
+  // Case does not matter. Messages echo the argument as typed.
+  const key = arg.toLowerCase();
+  if (isFolder(key.replace(/\/+$/, ""))) {
+    return lines([[text(`cat: ${arg}: Is a directory`)]]);
+  }
+  const rows = catRows(key, env.content);
+  return lines(rows ?? [[text(`cat: ${arg}: No such file or directory`)]]);
+}
+
 // An original laptop whose screen shows a prompt, like the dock icon.
 const LOGO = [
   "  __________",
@@ -410,6 +614,7 @@ function neofetch({ env }: Call): CommandResult {
 const HANDLERS = new Map<string, Handler>([
   ["help", help],
   ["ls", ls],
+  ["cat", cat],
   ["open", open],
   ["search", search],
   ["whoami", whoami],

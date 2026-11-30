@@ -1,12 +1,16 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
-import type { SearchResult } from "@/lib/search";
+import { buildSearchIndex, type SearchResult } from "@/lib/search";
 import {
+  content as packageContent,
   EntryKindSchema,
   SkillCategorySchema,
+  skillsWithUsage,
   type Certification,
+  type Education,
   type Entry,
   type EntryKind,
+  type Hobby,
   type Profile,
   type Skill,
   type SkillCategory,
@@ -69,11 +73,36 @@ function envWith(
     entries?: Entry[];
     skills?: Skill[];
     certifications?: Certification[];
+    education?: Education[];
+    hobbies?: Hobby[];
     profile?: Partial<Profile>;
     search?: SearchFn;
   } = {},
 ): TerminalEnv {
   const content = { ...staticContent };
+  if (over.entries || over.skills) {
+    // Setup, not an expected value: `entry`, `skill` and `skillsWithUsage`
+    // follow the fixture lists, so `cat` reads the fixtures and not the real
+    // content. `skillsWithUsage` is the content package's own function.
+    const entries = over.entries ?? staticContent.entries();
+    const skills = over.skills ?? staticContent.skills();
+    content.entry = (id) => entries.find((e) => e.id === id);
+    content.skill = (id) => skills.find((s) => s.id === id);
+    const usage = skillsWithUsage({
+      ...packageContent,
+      entries: [...entries],
+      skills: [...skills],
+    });
+    content.skillsWithUsage = () => usage;
+  }
+  if (over.education) {
+    const education = over.education;
+    content.education = () => education;
+  }
+  if (over.hobbies) {
+    const hobbies = over.hobbies;
+    content.hobbies = () => hobbies;
+  }
   if (over.entries) {
     const entries = over.entries;
     // Setup, not an expected value: every kind is present, each sorted by
@@ -658,6 +687,533 @@ describe("the argument of ls", () => {
       ]);
     },
   );
+});
+
+// The lines `cat` prints, as segments.
+const tx = (value: string): Segment => ({ type: "text", text: value });
+const bd = (value: string): Segment => ({
+  type: "text",
+  text: value,
+  tone: "bold",
+});
+const btn = (label: string, command = `cat ${label}`): Segment => ({
+  type: "run",
+  label,
+  command,
+});
+const anchor = (label: string, href: string): Segment => ({
+  type: "link",
+  label,
+  href,
+});
+
+/** The record of a key in the real search index, which has no apps here. */
+function recordOf(key: string) {
+  const record = buildSearchIndex(staticContent, []).records.find(
+    (r) => r.key === key,
+  );
+  if (!record) throw new Error(`no record ${key}`);
+  return record;
+}
+
+describe("cat an entry, with fixtures", () => {
+  const alpha = skill("alpha", "language", "Alpha");
+  const beta = skill("beta", "tool", "Beta");
+  // The links sit in an order that is not the printed one.
+  const full: Entry = {
+    ...entry("full-entry", "project", 1, "Full Entry"),
+    period: { start: "2025-03", end: "present" },
+    summary: "A fine summary.",
+    bullets: ["First bullet.", "Second bullet."],
+    tech: ["alpha", "beta"],
+    links: {
+      site: "https://full.example.org",
+      github: "https://github.com/x/full",
+      demo: "https://demo.example.com/full/",
+    },
+  };
+  const unknownStart: Entry = {
+    ...entry("old-one", "hackathon", 2, "Old One"),
+    period: { start: "unknown" },
+  };
+  const sameYear: Entry = {
+    ...entry("quick", "project", 3, "Quick"),
+    period: { start: "2025-02", end: "2025-11" },
+  };
+  const env = envWith({
+    entries: [full, unknownStart, sameYear],
+    skills: [alpha, beta],
+  });
+  const lines = async (input: string) => linesOf(await execute(input, env));
+
+  it("prints every part in order, with tech buttons and bare links", async () => {
+    expect(await lines("cat full-entry")).toEqual([
+      [bd("Full Entry")],
+      [tx("Project · 2025–present")],
+      [],
+      [tx("A fine summary.")],
+      [],
+      [tx("- First bullet.")],
+      [tx("- Second bullet.")],
+      [],
+      [tx("Tech: "), btn("alpha"), tx("  "), btn("beta")],
+      [
+        tx("GitHub: "),
+        anchor("github.com/x/full", "https://github.com/x/full"),
+      ],
+      [
+        tx("Demo: "),
+        anchor("demo.example.com/full", "https://demo.example.com/full/"),
+      ],
+      [tx("Site: "), anchor("full.example.org", "https://full.example.org")],
+    ]);
+  });
+
+  it("prints only the kind when the start is unknown, and nothing after the summary", async () => {
+    expect(await lines("cat old-one")).toEqual([
+      [bd("Old One")],
+      [tx("Hackathon")],
+      [],
+      [tx("A summary.")],
+    ]);
+  });
+
+  it("collapses a range inside one year to the year", async () => {
+    const rows = await lines("cat quick");
+    expect(lineText(rows[1])).toBe("Project · 2025");
+    expect(lineText(rows[1])).not.toContain("–");
+  });
+
+  it.each([
+    [{ start: "2026" }, "2026"],
+    [{ start: "2021-06", end: "2024-08" }, "2021–2024"],
+    [{ start: "2024", end: "present" }, "2024–present"],
+    [{ start: "2024-01", end: "2024" }, "2024"],
+  ] as const)("prints the period %j as %s", async (period, years) => {
+    const e = { ...entry("p", "experience", 1), period };
+    const rows = linesOf(await execute("cat p", envWith({ entries: [e] })));
+    expect(lineText(rows[1])).toBe(`Experience · ${years}`);
+  });
+
+  it.each([
+    ["project", "Project"],
+    ["competition", "Competition"],
+    ["hackathon", "Hackathon"],
+    ["experience", "Experience"],
+    ["volunteer", "Volunteer"],
+  ] as const)("names the kind %s as %s", async (kind, label) => {
+    const e = entry("k", kind, 1);
+    const rows = linesOf(await execute("cat k", envWith({ entries: [e] })));
+    expect(lineText(rows[1])).toBe(`${label} · 2024`);
+  });
+
+  it("leaves out the Tech row when there is no tech, and keeps the links", async () => {
+    const e: Entry = {
+      ...entry("only-demo", "project", 1),
+      links: { demo: "https://d.example.org/" },
+    };
+    const rows = linesOf(
+      await execute("cat only-demo", envWith({ entries: [e] })),
+    );
+    expect(rows.slice(4)).toEqual([
+      [],
+      [tx("Demo: "), anchor("d.example.org", "https://d.example.org/")],
+    ]);
+  });
+
+  it("leaves out the links when there are none, and keeps the Tech row", async () => {
+    const e: Entry = { ...entry("only-tech", "project", 1), tech: ["alpha"] };
+    const rows = linesOf(
+      await execute(
+        "cat only-tech",
+        envWith({ entries: [e], skills: [alpha] }),
+      ),
+    );
+    expect(rows.slice(4)).toEqual([[], [tx("Tech: "), btn("alpha")]]);
+  });
+
+  it("prints a tech id that is not a skill as plain text, not a button", async () => {
+    const e: Entry = {
+      ...entry("odd-tech", "project", 1),
+      tech: ["alpha", "ghost"],
+    };
+    const rows = linesOf(
+      await execute("cat odd-tech", envWith({ entries: [e], skills: [alpha] })),
+    );
+    expect(rows.at(-1)).toEqual([
+      tx("Tech: "),
+      btn("alpha"),
+      tx("  "),
+      tx("ghost"),
+    ]);
+  });
+
+  it("prints no link that is a phone link", async () => {
+    const { hrefs } = printedLines(await execute("cat full-entry", env));
+    expect(hrefs).toHaveLength(3);
+    for (const href of hrefs) expect(href).toMatch(/^https:\/\//);
+  });
+});
+
+describe("cat an entry, with the real content", () => {
+  it("prints trivia-knockouts as its title, kind and years, and summary", async () => {
+    const e = staticContent.entry("trivia-knockouts");
+    if (!e) throw new Error("trivia-knockouts is missing");
+    const rows = linesOf(await execute("cat trivia-knockouts", real));
+    expect(rows[0]).toEqual([bd(e.title)]);
+    expect(lineText(rows[1])).toBe("Project · 2026–present");
+    expect(rows[2]).toEqual([]);
+    expect(rows[3]).toEqual([tx(e.summary)]);
+    expect(e.tech.length).toBeGreaterThan(0);
+    const techRow = rows.find(
+      (r) => r[0]?.type === "text" && r[0].text === "Tech: ",
+    );
+    expect(techRow && runsOf([techRow])).toEqual(
+      e.tech.map((id) => [id, `cat ${id}`]),
+    );
+    expect(rows.filter((r) => lineText(r).startsWith("- "))).toHaveLength(
+      e.bullets.length,
+    );
+  });
+
+  it("prints a title, a detail and a summary for every entry", async () => {
+    for (const e of staticContent.entries()) {
+      const rows = linesOf(await execute(`cat ${e.id}`, real));
+      expect(rows[0], e.id).toEqual([bd(e.title)]);
+      expect(rows[3], e.id).toEqual([tx(e.summary)]);
+    }
+  });
+
+  it("prints the same detail line as the search does, for every entry and skill", async () => {
+    // lib/search has its own copy of the labels and of `years`. This ties them.
+    for (const e of staticContent.entries()) {
+      const rows = linesOf(await execute(`cat ${e.id}`, real));
+      expect(lineText(rows[1]), e.id).toBe(recordOf(`entry:${e.id}`).detail);
+    }
+    for (const s of staticContent.skills()) {
+      const rows = linesOf(await execute(`cat ${s.id}`, real));
+      expect(lineText(rows[1]), s.id).toBe(recordOf(`skill:${s.id}`).detail);
+    }
+  });
+
+  it("shows an entry that shares its id with a hobby", async () => {
+    const e = staticContent.entry("competitive-programming");
+    expect(e).toBeDefined();
+    expect(printed(await execute("cat competitive-programming", real))[0]).toBe(
+      e?.title,
+    );
+  });
+});
+
+describe("cat a skill", () => {
+  const shared: Skill = {
+    ...skill("shared", "tool", "Shared"),
+    description: "Shared description.",
+    howIUsedIt: "Used it daily.",
+  };
+  const lonely = skill("lonely", "language", "Lonely");
+  // `late` comes first in the list and has the higher order.
+  const late: Entry = { ...entry("late", "project", 2), tech: ["shared"] };
+  const early: Entry = { ...entry("early", "project", 1), tech: ["shared"] };
+  const env = envWith({ entries: [late, early], skills: [shared, lonely] });
+
+  it("prints the name, the category, the description, how I used it, and who uses it", async () => {
+    expect(linesOf(await execute("cat shared", env))).toEqual([
+      [bd("Shared")],
+      [tx("Tool")],
+      [],
+      [tx("Shared description.")],
+      [],
+      [bd("How I've used it: "), tx("Used it daily.")],
+      [],
+      [tx("Used in: "), btn("early"), tx("  "), btn("late")],
+    ]);
+  });
+
+  it("prints no How-I-used-it line and no Used-in line for a skill with neither", async () => {
+    expect(linesOf(await execute("cat lonely", env))).toEqual([
+      [bd("Lonely")],
+      [tx("Language")],
+      [],
+      [tx("d")],
+    ]);
+  });
+
+  it("prints python from the real content, with its users in order", async () => {
+    const python = staticContent.skill("python");
+    if (!python?.howIUsedIt) throw new Error("python needs howIUsedIt");
+    const users = staticContent
+      .skillsWithUsage()
+      .find((s) => s.id === "python")?.usedIn;
+    expect(users?.length).toBeGreaterThan(1);
+    const rows = linesOf(await execute("cat python", real));
+    expect(rows[0]).toEqual([bd("Python")]);
+    expect(rows[1]).toEqual([tx("Language")]);
+    expect(rows[3]).toEqual([tx(python.description)]);
+    expect(rows).toContainEqual([
+      bd("How I've used it: "),
+      tx(python.howIUsedIt),
+    ]);
+    const usedIn = rows.at(-1);
+    expect(usedIn?.[0]).toEqual(tx("Used in: "));
+    expect(runsOf(rows)).toEqual(
+      (users ?? []).map((e) => [e.id, `cat ${e.id}`]),
+    );
+  });
+
+  it("prints no How-I-used-it line for a real skill without one", async () => {
+    const bare = staticContent.skills().find((s) => s.howIUsedIt === undefined);
+    expect(bare).toBeDefined();
+    const rows = printed(await execute(`cat ${bare?.id}`, real));
+    expect(rows.some((l) => l.startsWith("How I've used it"))).toBe(false);
+    expect(rows[0]).toBe(bare?.name);
+  });
+
+  it("makes every id of Used in a button that runs cat <id>", async () => {
+    for (const s of staticContent.skillsWithUsage()) {
+      const rows = linesOf(await execute(`cat ${s.id}`, real));
+      expect(runsOf(rows), s.id).toEqual(
+        s.usedIn.map((e) => [e.id, `cat ${e.id}`]),
+      );
+    }
+  });
+});
+
+describe("cat about.txt", () => {
+  const profile = staticContent.profile();
+  const yearsOf = (key: string): string => recordOf(key).detail.split(" · ")[1];
+
+  /** The expected lines, built from the content. Years come from the search records. */
+  function expected(): Line[] {
+    const rows: Line[] = [[bd(profile.name)], [tx(profile.tagline)]];
+    rows.push([], [bd("Education")]);
+    for (const s of staticContent.education()) {
+      rows.push(
+        [tx(`  ${s.school}`)],
+        [tx(`    ${s.program}, ${yearsOf(`education:${s.id}`)}`)],
+      );
+    }
+    rows.push([], [bd("Certifications")]);
+    for (const c of staticContent.certifications()) {
+      rows.push([tx(`  ${c.name}, ${c.issuer}${c.year ? `, ${c.year}` : ""}`)]);
+    }
+    rows.push([], [bd("Hobbies")]);
+    for (const h of staticContent.hobbies()) {
+      rows.push([tx(`  ${h.name}, ${yearsOf(`hobby:${h.id}`)}`)]);
+    }
+    return rows;
+  }
+
+  it("prints the name, the tagline, education, certifications and hobbies", async () => {
+    expect(staticContent.education().length).toBeGreaterThan(0);
+    expect(staticContent.certifications().length).toBeGreaterThan(0);
+    expect(staticContent.hobbies().length).toBeGreaterThan(0);
+    expect(linesOf(await execute("cat about.txt", real))).toEqual(expected());
+  });
+
+  it("has a bold heading for each section, in order", async () => {
+    const rows = linesOf(await execute("cat about.txt", real));
+    const headings = rows
+      .filter(
+        (r) => r.length === 1 && r[0].type === "text" && r[0].tone === "bold",
+      )
+      .map(lineText);
+    expect(headings).toEqual([
+      profile.name,
+      "Education",
+      "Certifications",
+      "Hobbies",
+    ]);
+  });
+
+  it("is the same for any case, and reads only the first argument", async () => {
+    const want = await execute("cat about.txt", real);
+    expect(await execute("CAT About.TXT", real)).toEqual(want);
+    expect(await execute("cat about.txt extra", real)).toEqual(want);
+  });
+
+  it("leaves out the location, the GPA and the highlights", async () => {
+    const env = envWith({ profile: { location: "Zzzville" } });
+    const text = printed(await execute("cat about.txt", env)).join("\n");
+    expect(text).not.toContain("Zzzville");
+    for (const s of staticContent.education()) {
+      if (s.gpa) expect(text).not.toContain(s.gpa);
+    }
+  });
+
+  it("adds the year of a certification that has one, and no trailing comma otherwise", async () => {
+    const env = envWith({
+      certifications: [
+        { name: "One", issuer: "A" },
+        { name: "Two", issuer: "B", year: "2024" },
+      ],
+    });
+    const rows = printed(await execute("cat about.txt", env));
+    expect(rows).toContain("  One, A");
+    expect(rows).toContain("  Two, B, 2024");
+  });
+
+  it.each<[string, Parameters<typeof envWith>[0]]>([
+    ["Certifications", { certifications: [] }],
+    ["Education", { education: [] }],
+    ["Hobbies", { hobbies: [] }],
+  ])(
+    "leaves out %s, with its heading and its blank row, when it is empty",
+    async (heading, over) => {
+      const all = printed(await execute("cat about.txt", real));
+      const rows = printed(await execute("cat about.txt", envWith(over)));
+      expect(rows).not.toContain(heading);
+      // A section is its blank row, its heading and its rows, up to the next
+      // blank row or the end.
+      const start = all.indexOf(heading) - 1;
+      const next = all.indexOf("", start + 2);
+      const end = next === -1 ? all.length : next;
+      expect(rows).toEqual([...all.slice(0, start), ...all.slice(end)]);
+    },
+  );
+
+  it("prints only the name and the tagline when every section is empty", async () => {
+    const env = envWith({ certifications: [], education: [], hobbies: [] });
+    expect(printed(await execute("cat about.txt", env))).toEqual([
+      profile.name,
+      profile.tagline,
+    ]);
+  });
+});
+
+describe("the path of cat", () => {
+  const entryBlock = async () =>
+    (await execute("cat trivia-knockouts", real)).blocks;
+
+  it("reads the same entry as a bare id, a folder path and any case", async () => {
+    const want = await entryBlock();
+    expect(printed({ blocks: want })[0]).toBe("Trivia Game (knockouts)");
+    expect(
+      (await execute("cat projects/trivia-knockouts", real)).blocks,
+    ).toEqual(want);
+    expect((await execute("CAT Trivia-Knockouts", real)).blocks).toEqual(want);
+    expect(
+      (await execute("cat PROJECTS/Trivia-Knockouts", real)).blocks,
+    ).toEqual(want);
+  });
+
+  it("reads a skill as a bare id and as skills/<id>", async () => {
+    const want = (await execute("cat python", real)).blocks;
+    expect(printed({ blocks: want })[0]).toBe("Python");
+    expect((await execute("cat skills/python", real)).blocks).toEqual(want);
+    expect((await execute("cat Skills/PYTHON", real)).blocks).toEqual(want);
+  });
+
+  it("reads only the first argument", async () => {
+    expect((await execute("cat python trivia-knockouts", real)).blocks).toEqual(
+      (await execute("cat python", real)).blocks,
+    );
+  });
+
+  it("says there is no such file for an id in the wrong folder", async () => {
+    expect(printed(await execute("cat projects/python", real))).toEqual([
+      "cat: projects/python: No such file or directory",
+    ]);
+    expect(printed(await execute("cat skills/trivia-knockouts", real))).toEqual(
+      ["cat: skills/trivia-knockouts: No such file or directory"],
+    );
+    expect(
+      printed(await execute("cat hackathons/trivia-knockouts", real)),
+    ).toEqual(["cat: hackathons/trivia-knockouts: No such file or directory"]);
+  });
+
+  it.each([
+    "projects",
+    "projects/",
+    "Projects",
+    "projects//",
+    "SKILLS/",
+    "volunteer",
+  ])("cat %s is a directory, echoed as typed", async (arg) => {
+    const result = await execute(`cat ${arg}`, real);
+    expect(printed(result)).toEqual([`cat: ${arg}: Is a directory`]);
+    expect(result.effect).toBeUndefined();
+  });
+
+  it.each(FOLDERS)("cat %s is a directory", async (folder) => {
+    expect(printed(await execute(`cat ${folder}`, real))).toEqual([
+      `cat: ${folder}: Is a directory`,
+    ]);
+  });
+
+  it.each([
+    "zzz",
+    "trivia-knockouts/",
+    "projects/trivia-knockouts/x",
+    "projects/zzz",
+    "/",
+    "//",
+    "/trivia-knockouts",
+    "about.txt/",
+    "constructor",
+    "__proto__",
+    "toString",
+    "hasOwnProperty",
+  ])("cat %s is no such file", async (arg) => {
+    expect(printed(await execute(`cat ${arg}`, real))).toEqual([
+      `cat: ${arg}: No such file or directory`,
+    ]);
+  });
+
+  it("asks for an operand, with help as a button", async () => {
+    const result = await execute("cat", real);
+    expect(linesOf(result)).toEqual([MISSING("cat")]);
+    expect(runsOf(linesOf(result))).toEqual([["help", "help"]]);
+    expect(result.effect).toBeUndefined();
+  });
+
+  it("names the command in lower case when the word is typed in capitals", async () => {
+    expect(printed(await execute("CAT", real))).toEqual([
+      "cat: missing operand. Type help to see the usage.",
+    ]);
+  });
+});
+
+describe("the folders that ls lists and cat reads agree", () => {
+  const FOLDER_KINDS = {
+    projects: ["project", "competition"],
+    hackathons: ["hackathon"],
+    experience: ["experience"],
+    volunteer: ["volunteer"],
+  } as const;
+
+  it.each(Object.keys(FOLDER_KINDS) as (keyof typeof FOLDER_KINDS)[])(
+    "cat %s/<id> reads an entry if and only if ls lists it",
+    async (folder) => {
+      const listed = (await listing(`ls ${folder}`)).ids;
+      expect(listed.length).toBeGreaterThan(0);
+      for (const e of staticContent.entries()) {
+        const out = printed(await execute(`cat ${folder}/${e.id}`, real));
+        if (listed.includes(e.id)) {
+          expect(out, `${folder}/${e.id}`).toEqual(
+            printed(await execute(`cat ${e.id}`, real)),
+          );
+        } else {
+          expect(out, `${folder}/${e.id}`).toEqual([
+            `cat: ${folder}/${e.id}: No such file or directory`,
+          ]);
+        }
+      }
+    },
+  );
+
+  it("gives every kind a folder that lists its entries", async () => {
+    // A competition is under projects; no kind is missing from the table.
+    for (const kind of EntryKindSchema.options) {
+      const folder = Object.entries(FOLDER_KINDS).find(([, kinds]) =>
+        (kinds as readonly string[]).includes(kind),
+      )?.[0];
+      expect(folder, kind).toBeDefined();
+      for (const e of staticContent.entriesByKind()[kind]) {
+        expect((await listing(`ls ${folder}`)).ids).toContain(e.id);
+      }
+    }
+  });
 });
 
 /** A search result, a Python skill unless a field says otherwise. */
