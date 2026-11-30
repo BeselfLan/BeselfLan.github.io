@@ -426,22 +426,23 @@ test.describe("the App Grid", () => {
   const showApplications = (page: Page) =>
     page.getByRole("button", { name: "Show Applications" });
 
-  test('search "ski" launches Skills', async ({ page }) => {
+  test("opens on its first tile, and the arrow keys and Enter launch Skills", async ({
+    page,
+  }) => {
     await openDesktop(page);
     await activities(page).click();
     await expect(grid(page)).toBeVisible();
-    await expect(
-      grid(page).getByRole("searchbox", { name: "Search apps" }),
-    ).toBeFocused();
-
-    // Typed with the keyboard and not filled, so a field without focus fails.
-    await page.keyboard.type("ski");
-    await expect(
-      grid(page).getByRole("button", { name: "Skills" }),
-    ).toBeVisible();
+    // The grid has no field of its own: the top bar's search finds apps (#175).
+    await expect(grid(page).getByRole("searchbox")).toHaveCount(0);
     await expect(
       grid(page).getByRole("button", { name: "Projects" }),
-    ).toHaveCount(0);
+    ).toBeFocused();
+
+    // Pressed with the keyboard, so a tile without focus fails.
+    await page.keyboard.press("ArrowRight");
+    await expect(
+      grid(page).getByRole("button", { name: "Skills" }),
+    ).toBeFocused();
 
     await page.keyboard.press("Enter");
     await expect(grid(page)).toBeHidden();
@@ -1000,10 +1001,11 @@ test.describe("the keyboard", () => {
   test("a launch from the App Grid focuses the window", async ({ page }) => {
     await openDesktop(page);
     await page.getByRole("button", { name: "Activities" }).click();
-    await expect(
-      page.getByRole("searchbox", { name: "Search apps" }),
-    ).toBeFocused();
-    await page.keyboard.type("about");
+    await expect(page.locator('[data-app-grid-tile="projects"]')).toBeFocused();
+    // Projects, Skills, About: two arrows reach About.
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await expect(page.locator('[data-app-grid-tile="about"]')).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(frame(page, "about")).toBeVisible({ timeout: 15_000 });
     // The grid gives focus back to Activities as it closes; the window wins.
@@ -1070,7 +1072,7 @@ test.describe("axe on the desktop", () => {
     await test.step("the App Grid", async () => {
       await page.getByRole("button", { name: "Activities" }).click();
       await expect(
-        page.getByRole("searchbox", { name: "Search apps" }),
+        page.locator('[data-app-grid-tile="projects"]'),
       ).toBeFocused();
       await expectNoSeriousAxe(page, "the App Grid", {
         include: ["[data-app-grid]"],
@@ -1116,11 +1118,7 @@ test.describe("axe on the desktop", () => {
       });
       // Hello comes from the App Grid, the second way in.
       await page.getByRole("button", { name: "Activities" }).click();
-      await expect(
-        page.getByRole("searchbox", { name: "Search apps" }),
-      ).toBeFocused();
-      await page.keyboard.type("hello");
-      await page.keyboard.press("Enter");
+      await page.locator('[data-app-grid-tile="hello"]').click();
       await expect(page.locator('[data-window-id="hello"]')).toBeVisible({
         timeout: 15_000,
       });

@@ -1,5 +1,6 @@
 import { StrictMode } from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { appLookup } from "@/os/apps/registry";
 import { installShortcuts } from "@/os/input/shortcuts";
@@ -40,15 +41,20 @@ const shell = () => useOS.getState().shell;
 const openIds = () => useOS.getState().windows.items.map((w) => w.id);
 const setOpen = (open: boolean) => act(() => os.shell.setActivitiesOpen(open));
 const dialog = () => screen.getByRole("dialog", { name: "Applications" });
-const searchbox = () => screen.getByRole("searchbox", { name: "Search apps" });
+const tile = (id: string) =>
+  dialog().querySelector<HTMLElement>(`[data-app-grid-tile="${id}"]`)!;
+const tiles = () => [
+  ...dialog().querySelectorAll<HTMLElement>("[data-app-grid-tile]"),
+];
+const focusedTile = () =>
+  document.activeElement?.getAttribute("data-app-grid-tile");
+// A key to whatever has focus. It returns false when the key was prevented.
+const press = (key: string, init: KeyboardEventInit = {}) =>
+  fireEvent.keyDown(document.activeElement!, { key, ...init });
 const tileNames = () =>
   within(dialog())
     .getAllByRole("button")
     .map((b) => b.textContent);
-const type = (text: string) =>
-  fireEvent.change(searchbox(), { target: { value: text } });
-const enter = (init: KeyboardEventInit = {}) =>
-  fireEvent.keyDown(searchbox(), { key: "Enter", ...init });
 const outside = () => screen.getByRole("button", { name: "outside" });
 
 describe("AppGrid", () => {
@@ -65,8 +71,11 @@ describe("AppGrid", () => {
     expect(root().hidden).toBe(false);
     expect(dialog().getAttribute("aria-modal")).toBe("true");
     expect(root().contains(dialog())).toBe(true);
-    // The field has focus, so typing needs no click.
-    expect(document.activeElement).toBe(searchbox());
+    // The first tile has focus, so the arrow keys and Enter need no click. The
+    // grid has no search field of its own: the top bar's finds apps too.
+    expect(document.activeElement).toBe(tile("projects"));
+    expect(within(dialog()).queryByRole("searchbox")).toBeNull();
+    expect(within(dialog()).queryByRole("textbox")).toBeNull();
     expect(tileNames()).toEqual(["Projects", "Skills", "About", "Hello"]);
   });
 
@@ -86,47 +95,67 @@ describe("AppGrid", () => {
     expect(screen.queryByRole("button", { name: "Video Player" })).toBeNull();
   });
 
-  it("filters the tiles as you type", () => {
+  it("moves between the tiles with the arrow keys, Home and End", () => {
     mount();
     setOpen(true);
-    type("ski");
-    expect(tileNames()).toEqual(["Skills"]);
-    type("zzz");
-    expect(within(dialog()).queryAllByRole("button")).toHaveLength(0);
-    type("");
-    expect(tileNames()).toEqual(["Projects", "Skills", "About", "Hello"]);
+    expect(focusedTile()).toBe("projects");
+    const last = tiles().at(-1)!.getAttribute("data-app-grid-tile");
+
+    // Every one of these keys is prevented, so the browser does not scroll.
+    expect(press("ArrowRight")).toBe(false);
+    expect(focusedTile()).toBe("skills");
+    expect(press("ArrowDown")).toBe(false);
+    expect(focusedTile()).toBe("about");
+    expect(press("ArrowLeft")).toBe(false);
+    expect(focusedTile()).toBe("skills");
+    expect(press("ArrowUp")).toBe(false);
+    expect(focusedTile()).toBe("projects");
+
+    // Both ends wrap.
+    expect(press("ArrowLeft")).toBe(false);
+    expect(focusedTile()).toBe(last);
+    expect(press("ArrowRight")).toBe(false);
+    expect(focusedTile()).toBe("projects");
+    expect(press("ArrowUp")).toBe(false);
+    expect(focusedTile()).toBe(last);
+    expect(press("ArrowDown")).toBe(false);
+    expect(focusedTile()).toBe("projects");
+
+    expect(press("End")).toBe(false);
+    expect(focusedTile()).toBe(last);
+    expect(press("Home")).toBe(false);
+    expect(focusedTile()).toBe("projects");
   });
 
-  it("launches the first match on Enter and closes", () => {
+  it("ignores the arrow keys with a modifier or an IME, and other keys", () => {
     mount();
     setOpen(true);
-    type("ski");
-    expect(tileNames()).toEqual(["Skills"]);
+    for (const init of [
+      { altKey: true },
+      { ctrlKey: true },
+      { metaKey: true },
+      { isComposing: true },
+    ]) {
+      expect(press("ArrowRight", init), JSON.stringify(init)).toBe(true);
+      expect(focusedTile()).toBe("projects");
+    }
+    expect(press("a")).toBe(true);
+    expect(focusedTile()).toBe("projects");
+    expect(openIds()).toEqual([]);
+    expect(shell().activitiesOpen).toBe(true);
+  });
 
-    enter();
+  it("launches the focused tile on Enter and closes", async () => {
+    const user = userEvent.setup();
+    mount();
+    setOpen(true);
+
+    // A real Enter on a button is a click; jsdom does not make one from a
+    // dispatched keydown.
+    await user.keyboard("{ArrowRight}{Enter}");
     expect(openIds()).toEqual(["skills"]);
     expect(shell().activitiesOpen).toBe(false);
     expect(root().hidden).toBe(true);
-  });
-
-  it("launches nothing on Enter when no app matches, and stays open", () => {
-    mount();
-    setOpen(true);
-    type("zzz");
-    enter();
-    expect(openIds()).toEqual([]);
-    expect(shell().activitiesOpen).toBe(true);
-    expect(root().hidden).toBe(false);
-  });
-
-  it("ignores an Enter that picks an IME candidate, and other keys", () => {
-    mount();
-    setOpen(true);
-    type("ski");
-    enter({ isComposing: true });
-    fireEvent.keyDown(searchbox(), { key: "a" });
-    expect(openIds()).toEqual([]);
-    expect(shell().activitiesOpen).toBe(true);
   });
 
   it("launches and closes on a tile click", () => {
@@ -139,57 +168,51 @@ describe("AppGrid", () => {
     expect(root().hidden).toBe(true);
   });
 
-  it("closes on a backdrop press without launching, and stays on the field", () => {
+  it("closes on a backdrop press without launching", () => {
     mount();
     setOpen(true);
     fireEvent.click(dialog());
     expect(openIds()).toEqual([]);
     expect(shell().activitiesOpen).toBe(false);
 
-    // A press on the search field is not a press on the backdrop.
-    setOpen(true);
-    fireEvent.click(searchbox());
-    expect(shell().activitiesOpen).toBe(true);
-
     // The gap between the tiles is backdrop.
-    const tiles = screen.getByRole("button", {
+    setOpen(true);
+    const gap = screen.getByRole("button", {
       name: "Projects",
     }).parentElement!;
-    fireEvent.click(tiles);
+    fireEvent.click(gap);
     expect(shell().activitiesOpen).toBe(false);
     expect(openIds()).toEqual([]);
   });
 
-  it("closes on Esc from the search field", () => {
+  it("closes on Esc from a tile", () => {
     uninstall = installShortcuts();
     mount();
     setOpen(true);
-    expect(document.activeElement).toBe(searchbox());
-    // With text in the field, so a typing guard on Escape would be caught.
-    type("ski");
-    fireEvent.keyDown(searchbox(), { key: "Escape" });
+    expect(document.activeElement).toBe(tile("projects"));
+    press("Escape");
     expect(shell().activitiesOpen).toBe(false);
     expect(root().hidden).toBe(true);
   });
 
-  it("closes on Super from the search field", () => {
+  it("closes on Super from a tile", () => {
     uninstall = installShortcuts();
     mount();
     setOpen(true);
-    fireEvent.keyDown(searchbox(), { key: "Meta", metaKey: true });
-    fireEvent.keyUp(searchbox(), { key: "Meta" });
+    press("Meta", { metaKey: true });
+    fireEvent.keyUp(document.activeElement!, { key: "Meta" });
     expect(shell().activitiesOpen).toBe(false);
   });
 
-  it("starts every open with an empty search", () => {
+  it("starts every open on the first tile", () => {
     mount();
     setOpen(true);
-    type("ski");
-    expect((searchbox() as HTMLInputElement).value).toBe("ski");
+    press("ArrowRight");
+    expect(focusedTile()).toBe("skills");
 
     setOpen(false);
     setOpen(true);
-    expect((searchbox() as HTMLInputElement).value).toBe("");
+    expect(focusedTile()).toBe("projects");
     expect(tileNames()).toEqual(["Projects", "Skills", "About", "Hello"]);
   });
 
@@ -202,13 +225,33 @@ describe("AppGrid", () => {
       expect(document.activeElement).toBe(outside());
 
       setOpen(true);
-      expect(document.activeElement).toBe(searchbox());
+      expect(document.activeElement).toBe(tile("projects"));
 
-      fireEvent.keyDown(searchbox(), { key: "Escape" });
+      press("Escape");
       expect(shell().activitiesOpen).toBe(false);
       expect(document.activeElement).toBe(outside());
     },
   );
+
+  it("leaves focus where it is when something outside took it", () => {
+    mount();
+    outside().focus();
+    setOpen(true);
+    expect(document.activeElement).toBe(tile("projects"));
+
+    // The top bar's search field takes focus and closes the grid. The grid must
+    // not pull focus back to what had it before.
+    const field = document.createElement("input");
+    document.body.append(field);
+    try {
+      field.focus();
+      setOpen(false);
+      expect(shell().activitiesOpen).toBe(false);
+      expect(document.activeElement).toBe(field);
+    } finally {
+      field.remove();
+    }
+  });
 
   it("shows the apps grid in windows mode until thumbnails exist", () => {
     mount("windows");

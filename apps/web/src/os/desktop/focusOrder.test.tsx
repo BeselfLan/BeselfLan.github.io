@@ -354,12 +354,15 @@ describe("useFocusOrder", () => {
       ...grid.querySelectorAll<HTMLElement>("[data-app-grid-tile]"),
     ];
     expect(tiles.length).toBeGreaterThan(1);
-    const search = screen.getByRole("searchbox", { name: "Search apps" });
+    // The grid holds only its tiles (S4): its first control is the first tile,
+    // which has focus on open.
+    expect(grid.querySelector("input")).toBeNull();
+    expect(document.activeElement).toBe(tiles[0]);
     const last = tiles[tiles.length - 1];
 
     act(() => last.focus());
     tab();
-    expect(document.activeElement).toBe(search);
+    expect(document.activeElement).toBe(tiles[0]);
 
     shiftTab();
     expect(document.activeElement).toBe(last);
@@ -367,7 +370,7 @@ describe("useFocusOrder", () => {
     // From outside the grid, Tab goes to its first control.
     focusButton("Activities");
     tab();
-    expect(document.activeElement).toBe(search);
+    expect(document.activeElement).toBe(tiles[0]);
   });
 
   it("leaves other keys alone", () => {
