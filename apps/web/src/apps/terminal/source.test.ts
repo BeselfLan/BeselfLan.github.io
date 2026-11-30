@@ -43,7 +43,14 @@ describe("the Terminal folder reads no private file and no content module direct
   it("has the files this test is meant to guard", () => {
     const names = files.map(([name]) => name);
     expect(names).toEqual(
-      expect.arrayContaining(["commands.ts", "searchLoader.ts"]),
+      expect.arrayContaining([
+        "commands.ts",
+        "searchLoader.ts",
+        "TerminalApp.tsx",
+        "TerminalOutput.tsx",
+        "history.ts",
+        "screenMode.ts",
+      ]),
     );
   });
 
@@ -132,6 +139,23 @@ describe("the command engine is pure", () => {
       );
     expect(valueImports(stripped)).toHaveLength(1);
     expect(stripped).not.toMatch(OUTSIDE_REACH);
+  });
+});
+
+describe("the history", () => {
+  const code = readFileSync(`${dir}history.ts`, "utf8").replace(COMMENTS, "");
+
+  // D6: no state survives a closed window except the in-memory history, and a
+  // reload clears that. So the file reaches for no storage and no browser state.
+  it("history.ts keeps the history in memory only", () => {
+    expect(code.length).toBeGreaterThan(0);
+    expect(code).not.toMatch(OUTSIDE_REACH);
+  });
+
+  it("the check sees a write to storage", () => {
+    for (const store of ["localStorage", "sessionStorage", "indexedDB"]) {
+      expect(OUTSIDE_REACH.test(`${store}.setItem("h", "x");`)).toBe(true);
+    }
   });
 });
 
