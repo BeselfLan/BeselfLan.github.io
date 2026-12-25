@@ -176,6 +176,22 @@ describe("open and flat once settled", () => {
   });
 });
 
+describe("the bezel", () => {
+  const transform = () => q("[data-laptop-bezel]").style.transform;
+
+  it("the bezel has its own transform until the lid is open", () => {
+    mount();
+    expect(transform()).toBe("rotateY(0deg)");
+    setStage("lid-opening");
+    expect(transform()).toBe("rotateY(0deg)");
+    setStage("power-on");
+    expect(transform()).toBe("");
+    setStage("off");
+    act(() => media.set(true));
+    expect(transform()).toBe("");
+  });
+});
+
 describe("fullscreen is only the screen", () => {
   beforeEach(() => {
     media = stubMedia(true);

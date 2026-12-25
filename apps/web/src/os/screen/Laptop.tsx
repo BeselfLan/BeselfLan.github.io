@@ -86,10 +86,16 @@ export function Laptop({ children }: { children: ReactNode }) {
           >
             <span className="boot-laptop-wordmark">beself</span>
           </div>
+          {/* Firefox ignores `backface-visibility` on an element with no
+              transform of its own and draws the bezel over the closed lid
+              (#193). The transform must be gone once the lid is open. */}
           <div
             data-laptop-bezel=""
             className="boot-laptop-bezel"
-            style={{ padding: fullscreen ? 0 : "var(--boot-laptop-bezel)" }}
+            style={{
+              padding: fullscreen ? 0 : "var(--boot-laptop-bezel)",
+              transform: flat ? undefined : "rotateY(0deg)",
+            }}
           >
             <span
               data-laptop-webcam=""
