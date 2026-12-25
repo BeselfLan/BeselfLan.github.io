@@ -303,7 +303,7 @@ describe("boot script lines", () => {
     expect(mounted).toMatchObject({ status: "ok", group: "flavour", ids: [] });
 
     const kernel =
-      "[    0.000000] Booting BeselfOS 2.0.0 on x86_64 (beselflan.github.io)";
+      "[    0.000000] Booting BeselfOS 2.0.0 on x86_64 (beself.dev)";
     expect(script.find((l) => l.text === kernel)).toMatchObject({
       status: "text",
       group: "flavour",

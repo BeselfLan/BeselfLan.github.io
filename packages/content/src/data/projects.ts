@@ -183,7 +183,7 @@ export const projects: Entry[] = [
     bullets: [],
     links: {
       github: "https://github.com/BeselfLan/BeselfLan.github.io",
-      site: "https://beselflan.github.io",
+      site: "https://beself.dev",
     },
     icon: "/icons/entries/portfolio-site.svg",
     featured: true,

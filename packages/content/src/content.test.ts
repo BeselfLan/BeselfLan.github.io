@@ -301,6 +301,24 @@ describe("profile", () => {
     expect(profile.summary).toHaveLength(2);
   });
 
+  it("links the LinkedIn page and names the new address", () => {
+    expect(profile.linkedin).toBe("https://www.linkedin.com/in/beselflan/");
+    expect(profile.site).toBe("https://beself.dev");
+    const site = content.entries.find((e) => e.id === "portfolio-site");
+    expect(site?.links.site).toBe("https://beself.dev");
+  });
+
+  it("no data file names the old address", () => {
+    const dir = join(repo, "packages/content/src/data");
+    const files = readdirSync(dir);
+    expect(files.length).toBeGreaterThan(0);
+    // The repository is still named after the old address, so its URL stays.
+    const old = /(?<!github\.com\/BeselfLan\/)beselflan\.github\.io/i;
+    for (const f of files) {
+      expect(readFileSync(join(dir, f), "utf8"), f).not.toMatch(old);
+    }
+  });
+
   it("the summary leaves out the job-application lines", () => {
     for (const line of profile.summary) expect(line).not.toMatch(/\bjob\b/i);
   });
@@ -478,7 +496,7 @@ describe("hobbies and flavour", () => {
   it("bootFlavour matches Appendix B", () => {
     expect(bootFlavour).toEqual([
       "BeselfOS 2.0.0-portfolio (tty1)",
-      "[    0.000000] Booting BeselfOS 2.0.0 on x86_64 (beselflan.github.io)",
+      "[    0.000000] Booting BeselfOS 2.0.0 on x86_64 (beself.dev)",
       "[    0.004213] Detected: 1 x Beself Lan, Computer Science @ UTM",
       "[  OK  ] Started Load Kernel Modules",
       "[  OK  ] Mounted /home/beself",
