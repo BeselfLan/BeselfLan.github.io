@@ -3,6 +3,25 @@ import type { Entry } from "../schema";
 /** Kinds: project, hackathon, competition. */
 export const projects: Entry[] = [
   {
+    id: "gpt2-cpp",
+    kind: "project",
+    title: "GPT-2 Inference in C++",
+    period: { start: "2026", end: "present" },
+    tech: ["cpp", "python", "numpy", "openmp"],
+    summary:
+      "GPT-2 small (124M parameters) running on the CPU in plain C++, with no ML libraries. I wrote the matrix and attention operations, the forward pass and the KV cache, after a first version in NumPy. Claude generated the guide, the tests and the starter files.",
+    bullets: [
+      "Cut a 64-token forward pass from 13.4 s to 0.65 s on my laptop (about 20x), by reordering the matrix loops to read memory in order, then adding a SIMD hint and 8 threads.",
+      "Made text generation 5x to 12x faster (2.1 to 25.8 tokens/s for 48 new tokens), by caching each past token's keys and values instead of re-running the whole sequence.",
+      "Matched PyTorch's top prediction at all 20 test positions, with logit error below 0.00001, by checking every operation and all 12 blocks against its output.",
+    ],
+    links: { github: "https://github.com/BeselfLan/GPT2-In-Cpp" },
+    icon: "/icons/entries/gpt2-cpp.svg",
+    featured: true,
+    order: 5,
+    bootLabel: "GPT-2 in C++",
+  },
+  {
     id: "bash-shell",
     kind: "project",
     title: "Bash Terminal Recreation in C",

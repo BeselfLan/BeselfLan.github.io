@@ -35,6 +35,7 @@ const sentences = (s: string): number => s.trim().split(/(?<=[.!?])\s+/).length;
 
 // id kind period featured video tech... ("-" for none)
 const INVENTORY = [
+  "gpt2-cpp project 2026-present F - cpp python numpy openmp",
   "bash-shell project 2026-present F - c posix valgrind python",
   "tetris-asm project 2025 F - mips-asm",
   "trivia-knockouts project 2026-present F - react typescript nextjs python gemini-api",
@@ -107,7 +108,7 @@ const SKILLS = {
     "python java mips-asm c cpp sql typescript javascript html css r csharp",
   framework: "react nextjs express nodejs unity remotion partykit",
   library:
-    "numpy pandas pytorch scikit-learn opencv mediapipe dexie java-swing gemini-api",
+    "numpy pandas pytorch scikit-learn opencv mediapipe dexie java-swing gemini-api openmp",
   tool: "git github bash vscode intellij pycharm eclipse ssh docker valgrind postgresql nginx caddy posix excel powerpoint sharepoint",
   practice: "oop agile rest-api oauth-jwt",
 };
@@ -137,9 +138,9 @@ describe("skills", () => {
     },
   );
 
-  it("has 49 skills with unique ids", () => {
+  it("has 50 skills with unique ids", () => {
     const ids = content.skills.map((s) => s.id);
-    expect(ids).toHaveLength(49);
+    expect(ids).toHaveLength(50);
     expect(new Set(ids).size).toBe(ids.length);
   });
 
@@ -176,7 +177,7 @@ describe("skills", () => {
 
   it("used skills say how and name an entry that uses them", () => {
     const used = usage.filter((s) => s.usedIn.length > 0);
-    expect(used).toHaveLength(31);
+    expect(used).toHaveLength(32);
     for (const s of used) {
       const copy = s.howIUsedIt ?? "";
       expect(copy, s.id).toMatch(FIRST_PERSON);
@@ -203,6 +204,11 @@ describe("skills", () => {
       expect(s?.howIUsedIt?.toLowerCase(), id).toContain(entryFor[id]);
       expect(s?.howIUsedIt, id).toMatch(FIRST_PERSON);
     }
+  });
+
+  it.each(["openmp", "cpp", "numpy"])("%s names the GPT-2 project", (id) => {
+    const s = content.skills.find((x) => x.id === id);
+    expect(s?.howIUsedIt).toContain("GPT-2 Inference in C++");
   });
 
   it("mips-asm says MIPS", () => {
@@ -445,14 +451,25 @@ describe("hobbies and flavour", () => {
     expect(hobbies.map((h) => h.id)).toEqual([
       "piano",
       "swimming",
+      "bouldering",
       "competitive-programming",
     ]);
-    expect(new Set(hobbies.map((h) => h.id)).size).toBe(3);
+    expect(new Set(hobbies.map((h) => h.id)).size).toBe(4);
     expect(hobbies[0].name).toBe("Piano");
     expect(hobbies[0].period).toEqual({ start: "2014", end: "present" });
     expect(hobbies[1].name).toBe("Swimming");
     expect(hobbies[1].period).toEqual({ start: "2012", end: "present" });
     for (const h of hobbies) expect(h.bullets).toHaveLength(2);
+  });
+
+  it("bouldering is the owner's copy", () => {
+    const h = hobbies.find((x) => x.id === "bouldering");
+    expect(h?.name).toBe("Bouldering");
+    expect(h?.period).toEqual({ start: "2026-08", end: "present" });
+    expect(h?.bullets).toEqual([
+      "Started in August 2026 and climb at Basecamp's Queens Campus",
+      "Currently climbing green and blue tag problems",
+    ]);
   });
 
   it("hobby icons follow the id", () => {

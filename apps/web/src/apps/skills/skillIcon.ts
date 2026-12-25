@@ -51,6 +51,7 @@ export const MONOGRAMS: Readonly<Record<string, string>> = Object.freeze({
   dexie: "Dx",
   "java-swing": "Sw",
   "gemini-api": "Gem",
+  openmp: "OMP",
   // Tools.
   git: "Git",
   github: "GH",

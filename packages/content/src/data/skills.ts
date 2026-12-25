@@ -64,7 +64,7 @@ export const skills: Skill[] = [
     "language",
     "#00599C",
     "C++ is a compiled language that extends C with classes and templates. It is common in performance-sensitive software and programming contests.",
-    "I use C++ in Competitive Programming. I solve contest problems with it alongside Python.",
+    "I wrote the matrix and attention operations, the forward pass and the KV cache of GPT-2 Inference in C++, with no ML libraries. I also use C++ in Competitive Programming, where I solve contest problems with it alongside Python.",
   ),
   skill(
     "sql",
@@ -186,7 +186,7 @@ export const skills: Skill[] = [
     "library",
     "#013243",
     "NumPy is the core Python library for fast array and matrix computation.",
-    "I used NumPy in Painting Prediction for feature engineering and preprocessing. It helped turn raw emotional metrics into interpretable datasets.",
+    "I wrote the first version of GPT-2 Inference in C++ as a full forward pass in NumPy, where each operation is only a few lines. I also used NumPy in Painting Prediction for feature engineering and preprocessing, which helped turn raw emotional metrics into interpretable datasets.",
   ),
   skill(
     "pandas",
@@ -250,6 +250,14 @@ export const skills: Skill[] = [
     "#8E75B2",
     "The Gemini API gives programs access to Google's Gemini family of AI models.",
     "I built the EmberHacks AI Study Helper's detection API, which sends a webcam frame to Gemini and gets back a schema-enforced verdict and TA warning in one call. I also wrote a Gemini script that validates and regenerates answer sets for the Trivia Game's question bank.",
+  ),
+  skill(
+    "openmp",
+    "OpenMP",
+    "library",
+    ORANGE,
+    "OpenMP is a standard for parallel programming in C, C++ and Fortran. Directives in the code split loops across threads or mark them for SIMD instructions.",
+    "I used OpenMP in GPT-2 Inference in C++ to split the matrix and attention loops across threads, and to add a SIMD hint to the output layer. The hardest bug was a sum variable that the threads shared, which I fixed by declaring it inside the parallel loop.",
   ),
 
   // Tools

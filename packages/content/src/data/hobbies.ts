@@ -22,6 +22,16 @@ export const hobbies: Hobby[] = [
     icon: "/icons/entries/swimming.svg",
   },
   {
+    id: "bouldering",
+    name: "Bouldering",
+    period: { start: "2026-08", end: "present" },
+    bullets: [
+      "Started in August 2026 and climb at Basecamp's Queens Campus",
+      "Currently climbing green and blue tag problems",
+    ],
+    icon: "/icons/entries/bouldering.svg",
+  },
+  {
     // Adds no new claim: the name and period are those of the entry with the
     // same id, and every name and number in these bullets appears in that
     // entry's summary or bullets (content.test.ts).
