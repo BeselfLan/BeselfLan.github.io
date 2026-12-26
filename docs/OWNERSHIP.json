@@ -16,7 +16,7 @@
     "apps/web/tests/e2e/gpt2-speed.spec.ts",
     "packages/content/*", "packages/content/src/schema.ts", "packages/content/src/index.ts",
     "packages/content/src/*.test.ts", "packages/content/src/data/**",
-    "scripts/new-app.ts", "scripts/check-ownership.ts", "scripts/gh/**",
+    "scripts/new-app.ts", "scripts/check.ts", "scripts/check-ownership.ts", "scripts/gh/**",
     "docs/decisions/**", "docs/APPS.md", "docs/DEPLOY.md", "docs/OWNERSHIP.json"
   ],
   "content": [
