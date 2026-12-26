@@ -96,10 +96,12 @@ export async function endBoot(page: Page) {
   const log = page.locator('[data-boot-stage="boot-log"]');
   // Long enough for `next dev` to compile the page.
   await expect(log).toBeAttached({ timeout: 30_000 });
+  // Well under the 13 s or so an untouched log takes to end by itself, so a
+  // press that did nothing fails here.
   await expect(async () => {
     await page.keyboard.press("Space");
     await expect(log).toHaveCount(0, { timeout: 150 });
-  }).toPass({ intervals: [0], timeout: 15_000 });
+  }).toPass({ intervals: [0], timeout: 5_000 });
 }
 
 /** Playwright's touchscreen only taps, so send the touch events directly. */
