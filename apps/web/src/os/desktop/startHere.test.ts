@@ -18,6 +18,8 @@ import {
 // The memory flag is module state, so the test that makes storage throw is the
 // last one in this file, and no other file makes storage throw.
 
+const byId = (id: string) => START_HERE_ROWS.find((r) => r.id === id)!;
+
 beforeEach(() => {
   setupBrowser();
   sessionStorage.clear();
@@ -25,11 +27,17 @@ beforeEach(() => {
 afterEach(teardownBrowser);
 
 describe("the copy", () => {
-  it("is the three rows of D2, in order", () => {
+  it("is the four rows, in order", () => {
     expect(START_HERE_TITLE).toBe("Start here");
     expect(
       START_HERE_ROWS.map((r) => [r.id, r.label, r.line, r.appId]),
     ).toEqual([
+      [
+        "projects",
+        "Projects",
+        "What I've built, with demos and code",
+        "projects",
+      ],
       ["skills", "Skills", "Languages, frameworks and tools I use", "skills"],
       ["experience", "Experience", "The roles I've held", "projects"],
       ["about", "About", "Who I am, my education and how to reach me", "about"],
@@ -37,37 +45,42 @@ describe("the copy", () => {
   });
 
   it("writes the apostrophe as a straight quote", () => {
-    expect(START_HERE_ROWS[1].line).toContain("'");
-    expect(START_HERE_ROWS[1].line).not.toContain("’");
+    for (const id of ["projects", "experience"]) {
+      expect(byId(id).line).toContain("'");
+      expect(byId(id).line).not.toContain("’");
+    }
   });
 });
 
 describe("opening a row", () => {
-  it("calls openApp with the app, and the Experience chip for Experience", () => {
+  it("calls openApp with the app, and the chip for Projects and Experience", () => {
     const spy = vi.spyOn(os.windows, "openApp").mockReturnValue("x");
     for (const row of START_HERE_ROWS) openStartHereRow(row);
     expect(spy.mock.calls).toEqual([
+      ["projects", { filter: "all" }],
       ["skills"],
       ["projects", { filter: "experience" }],
       ["about"],
     ]);
   });
 
-  it("passes new args on every Experience click", () => {
+  it.each([
+    ["projects", "all"],
+    ["experience", "experience"],
+  ])("passes new args on every %s click", (id, filter) => {
     const spy = vi.spyOn(os.windows, "openApp").mockReturnValue("x");
-    const experience = START_HERE_ROWS[1];
-    openStartHereRow(experience);
-    openStartHereRow(experience);
+    openStartHereRow(byId(id));
+    openStartHereRow(byId(id));
     const [first, second] = spy.mock.calls.map((call) => call[1]);
-    expect(first).toEqual({ filter: "experience" });
-    expect(second).toEqual({ filter: "experience" });
+    expect(first).toEqual({ filter });
+    expect(second).toEqual({ filter });
     expect(second).not.toBe(first);
   });
 
   it("passes no second argument for Skills and About", () => {
     const spy = vi.spyOn(os.windows, "openApp").mockReturnValue("x");
-    openStartHereRow(START_HERE_ROWS[0]);
-    openStartHereRow(START_HERE_ROWS[2]);
+    openStartHereRow(byId("skills"));
+    openStartHereRow(byId("about"));
     expect(spy.mock.calls.map((call) => call.length)).toEqual([1, 1]);
   });
 });

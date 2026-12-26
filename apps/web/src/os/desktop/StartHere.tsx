@@ -14,7 +14,7 @@ import {
 } from "./startHere";
 
 // The "Start here" card (#165): a panel on the wallpaper layer that points a
-// visitor to Skills, Experience and About. It is not a window: it has no title
+// visitor to Projects, Skills, Experience and About. It is not a window: it has no title
 // bar, no dock icon, nothing in it drags, and Alt+Tab and the App Grid do not
 // know it. Desktop renders it before the window layer, so every window and
 // every later layer paints over it.

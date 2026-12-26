@@ -4,7 +4,8 @@ import { os } from "../store";
 
 // The "Start here" card's copy and state (#165, D1-D3). The desktop's only
 // pointer to the apps was the welcome toast, which leaves after 4 s and never
-// mentions Experience, a chip inside Projects. The card stays on the wallpaper
+// mentions Experience, a chip inside Projects. Its rows are Projects, Skills,
+// Experience and About (#195). The card stays on the wallpaper
 // until the visitor hides it, and each row opens one app.
 //
 // Hiding lasts for the browser session (D3): the flag is in sessionStorage, so
@@ -14,8 +15,9 @@ import { os } from "../store";
 // rule of welcome.ts. The memory flag is read and written only when storage
 // fails, so while storage works nothing carries over between remounts.
 //
-// Experience opens Projects with `{ filter: "experience" }`, and the args are
-// built anew on every click (`args` is a factory, not an object). The store
+// Projects opens Projects with `{ filter: "all" }` and Experience with
+// `{ filter: "experience" }`, and the args are built anew on every click
+// (`args` is a factory, not an object). The store
 // replaces a window's args on a re-open, and Projects drops the visitor's own
 // view only when it gets args that are not `===` the ones it already has. A
 // shared constant would be stored once, and a second click, after the visitor
@@ -33,9 +35,16 @@ export interface StartHereRow {
   args?: () => ProjectsArgs;
 }
 
-// The copy of D2. The strings live here, and the component renders them as
+// The copy of #165's D2 and #195's D1. The strings live here, and the component renders them as
 // expressions: an apostrophe typed into JSX text trips react/no-unescaped-entities.
 export const START_HERE_ROWS: readonly StartHereRow[] = [
+  {
+    id: "projects",
+    label: "Projects",
+    line: "What I've built, with demos and code",
+    appId: "projects",
+    args: () => ({ filter: "all" }),
+  },
   {
     id: "skills",
     label: "Skills",

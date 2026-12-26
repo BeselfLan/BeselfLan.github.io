@@ -63,6 +63,7 @@ describe("the Start here card", () => {
     expect(
       buttons.map((b) => b.getAttribute("aria-label") ?? b.textContent),
     ).toEqual([
+      "Projects What I've built, with demos and code",
       "Skills Languages, frameworks and tools I use",
       "Experience The roles I've held",
       "About Who I am, my education and how to reach me",
@@ -70,6 +71,7 @@ describe("the Start here card", () => {
     ]);
     // The accessible name, as the role query computes it.
     for (const name of [
+      "Projects What I've built, with demos and code",
       "Skills Languages, frameworks and tools I use",
       "Experience The roles I've held",
       "About Who I am, my education and how to reach me",
@@ -82,6 +84,7 @@ describe("the Start here card", () => {
     mount();
     const images = [...card()!.querySelectorAll("img")];
     expect(images.map((i) => i.getAttribute("src"))).toEqual([
+      "/icons/apps/projects.svg",
       "/icons/apps/skills.svg",
       "/icons/apps/projects.svg",
       "/icons/apps/about.svg",
@@ -143,6 +146,40 @@ describe("the Experience row", () => {
     mount();
     fireEvent.click(rowButton("experience"));
     fireEvent.click(rowButton("experience"));
+    expect(windowState("projects")?.status).toBe("open");
+    expect(focusedId()).toBe("projects");
+  });
+});
+
+describe("the Projects row", () => {
+  it("opens Projects on All, from every state", () => {
+    mount();
+    // Already open on another chip, then covered, then minimised.
+    act(() => void os.windows.openApp("projects", { filter: "experience" }));
+    act(() => void os.windows.openApp("a"));
+    act(() => os.windows.minimizeWindow("projects"));
+    expect(windowState("projects")?.status).toBe("minimized");
+
+    fireEvent.click(rowButton("projects"));
+    const first = windowState("projects")?.args;
+    expect(windowState("projects")?.status).toBe("open");
+    expect(focusedId()).toBe("projects");
+    expect(first).toEqual({ filter: "all" });
+
+    act(() => void os.windows.openApp("projects", { filter: "experience" }));
+    act(() => void os.windows.openApp("a"));
+    expect(focusedId()).toBe("a");
+    fireEvent.click(rowButton("projects"));
+    expect(focusedId()).toBe("projects");
+    expect(windowState("projects")?.args).toEqual({ filter: "all" });
+    expect(windowState("projects")?.args).not.toBe(first);
+  });
+
+  it("opens Projects on All when there is no window yet, and does not minimise it", () => {
+    mount();
+    fireEvent.click(rowButton("projects"));
+    expect(windowState("projects")?.args).toEqual({ filter: "all" });
+    fireEvent.click(rowButton("projects"));
     expect(windowState("projects")?.status).toBe("open");
     expect(focusedId()).toBe("projects");
   });
@@ -275,7 +312,7 @@ describe("contrast", () => {
       aside.querySelector("h2")!,
       ...aside.querySelectorAll<HTMLElement>("button span span"),
     ];
-    expect(texts).toHaveLength(1 + 3 * 2);
+    expect(texts).toHaveLength(1 + 4 * 2);
     for (const el of texts) {
       // No text-os-panel-fg/NN class means the full-strength colour.
       const own = alphaOf(el.className, "text-os-panel-fg") ?? 1;
