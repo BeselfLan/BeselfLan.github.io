@@ -77,30 +77,30 @@ Then run `npm run check`, and open `/?app=music-player` under `npm run dev`.
 `AppDefinition<Args>` in `apps/web/src/os/apps/types.ts`. The values are
 Hello's, from `apps/web/src/apps/_template/index.ts`.
 
-| Field                           | Hello's value                         | Meaning                                                                                                                              |
-| ------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `id`                            | `"hello"`                             | Kebab-case and stable. It is also the window id of a singleton.                                                                      |
-| `name`                          | `"Hello"`                             | The dock tooltip and the default window title.                                                                                       |
-| `icon`                          | `` `/icons/apps/${ID}.svg` ``         | An absolute path under `public/`.                                                                                                    |
-| `window.width`, `window.height` | `480`, `360`                          | The window size in screen units. The title bar is inside it.                                                                         |
-| `window.resizable`              | `false`                               | Always the literal `false` in v1.                                                                                                    |
-| `window.initialPosition`        | not set                               | `"cascade"` (the default when unset), `"center"` or `{ x, y }`.                                                                      |
-| `window.chrome`                 | not set                               | `"none"` drops the title bar: the app draws its own.                                                                                 |
-| `capabilities.minimize`         | `true`                                | Whether the title bar has a Minimise button.                                                                                         |
-| `capabilities.maximize`         | `false`                               | Whether it has a Maximise button. Off in v1.                                                                                         |
-| `capabilities.close`            | `true`                                | Whether it has a Close button.                                                                                                       |
-| `capabilities.alwaysOnTop`      | not set                               | Copied to the window when it opens. Such a window sorts above the others.                                                            |
-| `singleton`                     | `true`                                | One window for the app. `false` makes one window per `instanceKey`.                                                                  |
-| `instanceKey`                   | not set                               | `(args) => string`. Required when `singleton` is `false`; Video Player uses `(a) => a.projectId`.                                    |
-| `dock`                          | `null`                                | `null`, or `{ pinned, order }`. A pinned app always has a dock icon, in `order`; an unpinned one has one only while it has a window. |
-| `showInAppGrid`                 | `true`                                | Lists the app in the App Grid, which Activities and Show Applications open.                                                          |
-| `component`                     | `lazy(() => import("./TemplateApp"))` | A `React.lazy` import, loaded on the first open behind a skeleton.                                                                   |
-| `defaultArgs`                   | `{}`                                  | What a first open without args uses.                                                                                                 |
-| `deepLink`                      | `parse` and `format` on `name`        | Lets `?app=<id>` open the app (section 8).                                                                                           |
-| `title`                         | not set                               | `(args) => string`, for a window title that depends on the args. Without it the title is `name`.                                     |
-| `menu`                          | not set                               | For a later top-bar app menu. Nothing reads it yet.                                                                                  |
-| `shortcuts`                     | not set                               | Nothing reads it yet. Use `api.registerShortcut` (section 5).                                                                        |
-| `onBeforeClose`                 | not set                               | `(ctx) => boolean \| Promise<boolean>`. Closing awaits it. `false` keeps the window open, and a hook that throws counts as allow.    |
+| Field                           | Hello's value                     | Meaning                                                                                                                              |
+| ------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `id`                            | `"hello"`                         | Kebab-case and stable. It is also the window id of a singleton.                                                                      |
+| `name`                          | `"Hello"`                         | The dock tooltip and the default window title.                                                                                       |
+| `icon`                          | `` `/icons/apps/${ID}.svg` ``     | An absolute path under `public/`.                                                                                                    |
+| `window.width`, `window.height` | `480`, `360`                      | The window size in screen units. The title bar is inside it.                                                                         |
+| `window.resizable`              | `false`                           | Always the literal `false` in v1.                                                                                                    |
+| `window.initialPosition`        | not set                           | `"cascade"` (the default when unset), `"center"` or `{ x, y }`.                                                                      |
+| `window.chrome`                 | not set                           | `"none"` drops the title bar: the app draws its own.                                                                                 |
+| `capabilities.minimize`         | `true`                            | Whether the title bar has a Minimise button.                                                                                         |
+| `capabilities.maximize`         | `false`                           | Whether it has a Maximise button. Off in v1.                                                                                         |
+| `capabilities.close`            | `true`                            | Whether it has a Close button.                                                                                                       |
+| `capabilities.alwaysOnTop`      | not set                           | Copied to the window when it opens. Such a window sorts above the others.                                                            |
+| `singleton`                     | `true`                            | One window for the app. `false` makes one window per `instanceKey`.                                                                  |
+| `instanceKey`                   | not set                           | `(args) => string`. Required when `singleton` is `false`; Video Player uses `(a) => a.projectId`.                                    |
+| `dock`                          | `null`                            | `null`, or `{ pinned, order }`. A pinned app always has a dock icon, in `order`; an unpinned one has one only while it has a window. |
+| `showInAppGrid`                 | `true`                            | Lists the app in the App Grid, which Activities and Show Applications open.                                                          |
+| `component`                     | `lazyApp(...)` of `./TemplateApp` | `lazyApp(() => import("./TemplateApp"))` from `@/os/apps/lazyApp`. A skeleton shows until the code is there (section 4).             |
+| `defaultArgs`                   | `{}`                              | What a first open without args uses.                                                                                                 |
+| `deepLink`                      | `parse` and `format` on `name`    | Lets `?app=<id>` open the app (section 8).                                                                                           |
+| `title`                         | not set                           | `(args) => string`, for a window title that depends on the args. Without it the title is `name`.                                     |
+| `menu`                          | not set                           | For a later top-bar app menu. Nothing reads it yet.                                                                                  |
+| `shortcuts`                     | not set                           | Nothing reads it yet. Use `api.registerShortcut` (section 5).                                                                        |
+| `onBeforeClose`                 | not set                           | `(ctx) => boolean \| Promise<boolean>`. Closing awaits it. `false` keeps the window open, and a hook that throws counts as allow.    |
 
 Keep two things when you rewrite `index.ts`: the default export made with
 `defineApp`, and the `id`. `registry.ts` depends on both. Everything else in
@@ -125,8 +125,13 @@ export default function MusicPlayerApp({ windowId, args, api }: AppProps<MusicPl
   close drops it.
 - `index.ts` must not read `window` or `document` when it is imported, because
   the page, and with it `registry.ts`, is loaded on the server during the build.
-  `lazy(() => import(...))` at module level is fine. Browser APIs belong inside
-  the component, in effects.
+  `lazyApp(() => import(...))` at module level is fine. Browser APIs belong
+  inside the component, in effects.
+- The component's code is often downloaded before the app is opened: for a
+  link to it, once the desktop is idle, and when the pointer or focus reaches
+  a control that opens it. So loading the file starts nothing: no worker,
+  timer, listener or request at module level. `lazyApp` has no `Suspense`
+  around the app, so an app that suspends brings its own.
 
 ## 5. `AppApi`
 
@@ -141,7 +146,9 @@ OS (section 10). The members, from `types.ts` and `appApi.ts`:
 - `setTitle(title)` sets the title bar text.
 - `openApp(appId, args?)` opens or raises another app and returns its window
   id. It throws, before it changes anything, on an unknown id or a missing
-  `instanceKey`.
+  `instanceKey`. Put `data-opens-app="<appId>"` on the control that calls it,
+  or on an element around it, and the code is fetched as the pointer or focus
+  arrives.
 - `notify({ title, body?, icon? })` adds to the OS notification list. Nothing
   displays that list yet (#16).
 - `isVisible()` is true while the window is open (not minimised) and the page
@@ -223,11 +230,12 @@ The rules are in `apps/web/src/os/apps/deepLink.ts`.
   A crash shows "This app crashed." with a Reload button in that window only.
   Reload remounts the app with fresh state. One notification, "<Name> crashed",
   is pushed.
-- While the lazy chunk loads, the window shows a skeleton
+- Until the app's code is there, the window shows a skeleton
   (`data-app-skeleton`).
 - A window whose app id the registry does not know shows `Unknown app "<id>"`.
-- A failed `lazy` import is cached, so Reload after a chunk that did not load
-  shows the crash again. That is accepted in v1.
+- A chunk that did not load shows the crash screen too, and Reload downloads it
+  again. Reload cannot help when a redeploy has removed the old file (reload
+  the page), or when a module throws while it starts.
 
 ## 10. The rules
 
@@ -246,6 +254,10 @@ The rules are in `apps/web/src/os/apps/deepLink.ts`.
   site's own address, which the live Content-Security-Policy allows. A worker
   from a `blob:` address is refused there, and `next dev` does not show it,
   because it sends no policy. GPT-2 Speed Test is the example.
+
+- Every visitor downloads an app's first chunk once the desktop is idle, so
+  keep it under about 30 KB gzip and `import()` heavy parts from inside the
+  component.
 
 ## 11. What an app may import from the OS
 
