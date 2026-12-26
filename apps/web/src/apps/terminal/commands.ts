@@ -100,9 +100,12 @@ const lines = (rows: readonly Line[]): CommandResult => ({
   blocks: [{ type: "lines", lines: rows }],
 });
 
-/** A link as it reads on a card: no protocol and no trailing slash. */
+/** A link as it reads on a card: no protocol, `www.` or trailing slash. */
 function bareUrl(url: string): string {
-  return url.replace(/^[a-z][a-z0-9+.-]*:[/][/]/i, "").replace(/\/+$/, "");
+  return url
+    .replace(/^[a-z][a-z0-9+.-]*:[/][/]/i, "")
+    .replace(/^www[.]/i, "")
+    .replace(/\/+$/, "");
 }
 
 /** The first line the terminal prints. `help`, `ls` and `cat bash-shell` are buttons. */
@@ -164,7 +167,7 @@ const HELP: readonly (readonly [usage: string, description: string])[] = [
   ["open <id or words>", "open the best match in its app"],
   ["search <words>", "list up to 8 matches"],
   ["whoami", "show who I am"],
-  ["contact", "show my email and GitHub"],
+  ["contact", "show my email, GitHub and LinkedIn"],
   ["neofetch", "show a summary with counts"],
   ["clear", "clear the screen"],
   ["exit", "close the terminal"],
@@ -195,11 +198,17 @@ function whoami({ env }: Call): CommandResult {
 }
 
 function contact({ env }: Call): CommandResult {
-  const { email, github } = env.content.profile();
-  return lines([
-    [text("Email:  "), link(email, `mailto:${email}`)],
-    [text("GitHub: "), link(bareUrl(github), github)],
-  ]);
+  const { email, github, linkedin } = env.content.profile();
+  const rows: (readonly [string, Segment])[] = [
+    ["Email:", link(email, `mailto:${email}`)],
+    ["GitHub:", link(bareUrl(github), github)],
+  ];
+  if (linkedin) rows.push(["LinkedIn:", link(bareUrl(linkedin), linkedin)]);
+  // One column for the values, one space after the longest label.
+  const width = Math.max(...rows.map(([label]) => label.length)) + 1;
+  return lines(
+    rows.map(([label, value]): Line => [text(label.padEnd(width)), value]),
+  );
 }
 
 const byOrder = (a: Entry, b: Entry): number => a.order - b.order;
@@ -606,6 +615,14 @@ function neofetch({ env }: Call): CommandResult {
     [text("-".repeat(title.length))],
     ...counts.map(([label, count]): Line => [bold(label), text(`: ${count}`)]),
   ];
+  const { linkedin } = env.content.profile();
+  if (linkedin) {
+    info.push([
+      bold("LinkedIn"),
+      text(": "),
+      link(bareUrl(linkedin), linkedin),
+    ]);
+  }
   return { blocks: [{ type: "neofetch", logo: LOGO, info }] };
 }
 
