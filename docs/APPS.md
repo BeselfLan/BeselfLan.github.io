@@ -178,6 +178,12 @@ useEffect(() => api.registerShortcut({ combo: "Alt+Shift+H", handler }), [api]);
   fullscreen mode, and every window opens maximised.
 - The title is `title(args)` when the definition has one, else `name`.
   `api.setTitle` changes it later.
+- An app may show another site in an `<iframe>`. A press in it raises the window
+  and closes popovers, as a press on the content does
+  (`apps/web/src/os/input/frames.ts`). Keys typed in it go to the site, so OS
+  and app shortcuts do not run. The desktop never moves the keyboard into it;
+  only a press or Tab does. Moving straight from one frame to another is not
+  noticed.
 
 ## 7. Visibility, minimise and close
 
