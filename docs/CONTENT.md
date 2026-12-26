@@ -19,4 +19,13 @@ example uses the invented id `my-project`.
    that folder holds its first SVG, and enforces it from then on.
 3. **Optional video.** `scripts/media/convert.sh` is not in the repo yet; issue
    #12 adds it. Until then, leave `media` out of the entry.
-4. **Run the tests.** `npm run check`.
+4. **Optional website window.** Add `embed: {}` to show the entry's
+   `links.site` in the Browser app. The site must allow being framed (no
+   `X-Frame-Options`, no `frame-ancestors`), must use https, and must not be
+   this portfolio's own address. `note` is one line under the toolbar.
+   `sandbox` adds `allow-downloads` or `allow-modals`; add one only if the site
+   needs it. Add the row to `EMBEDS` in the content test. The live server shows
+   the site only if its origin is in the Content-Security-Policy in
+   `deploy/web/Caddyfile`. List a site only while its owner controls the
+   address.
+5. **Run the tests.** `npm run check`.

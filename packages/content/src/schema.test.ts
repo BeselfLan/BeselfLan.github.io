@@ -91,6 +91,33 @@ describe("EntrySchema", () => {
   });
 });
 
+describe("EntrySchema embed (#197)", () => {
+  const links = { site: "https://example.test/" };
+
+  it.each([
+    ["empty", {}],
+    ["a note", { note: "n" }],
+    ["both tokens", { sandbox: ["allow-downloads", "allow-modals"] }],
+  ])("accepts %s with a site", (_n, embed) => {
+    expect(ok(EntrySchema, withEntry({ links, embed }))).toBe(true);
+  });
+
+  it.each([true, false])("needs links.site (featured: %s)", (featured) => {
+    expect(ok(EntrySchema, withEntry({ embed: {}, featured }))).toBe(false);
+    expect(ok(EntrySchema, withEntry({ embed: {}, links, featured }))).toBe(
+      true,
+    );
+  });
+
+  it.each([
+    ["a top navigation token", { sandbox: ["allow-top-navigation"] }],
+    ["an empty note", { note: "" }],
+    ["an unknown key", { allow: "camera" }],
+  ])("rejects %s", (_n, embed) => {
+    expect(ok(EntrySchema, withEntry({ links, embed }))).toBe(false);
+  });
+});
+
 describe("IdSchema", () => {
   it.each(["3d-engine", "c", "utmist-ai2"])("accepts %s", (id) => {
     expect(ok(IdSchema, id)).toBe(true);
