@@ -44,6 +44,7 @@ Commands say where they run. "Workstation" is your own machine, in a checkout of
 | `deploy/web/Dockerfile` | The site image: the static export, served by Caddy as a user that is not root. |
 | `deploy/web/Dockerfile.dockerignore` | The allowlist of what the site image's build may read. |
 | `deploy/web/Caddyfile` | The site image's own config: security headers, caching and the 404 page. |
+| `deploy/web/precompress.mts` | Run while the site image is built: a Brotli copy beside every text file. |
 | `deploy/vps-bootstrap.sh` | Prepares the VPS (section 3). |
 | `deploy/smoke.sh` | A local rehearsal of the API stack (section 15). |
 | `deploy/smoke-web.sh` | A local rehearsal of topology (b), with a browser (section 15). |
@@ -206,6 +207,12 @@ Notes:
 
 There is no registry until #27, so you build on the workstation and copy the images across.
 
+**Deploy only a commit whose CI run on `v2` is green.** The site image's build does not check types (ADR-0030), and only the run on the push to `v2` has checked the merged result. **Workstation:** this must list a run of that push that succeeded:
+
+```sh
+gh run list --workflow web.yml --commit "$(git rev-parse HEAD)"
+```
+
 **Workstation:** make `deploy/.env` with the same values as the VPS. The build reads `NEXT_PUBLIC_API_URL`, and Compose needs the required keys and `HTTP_PORT` to read the files.
 
 ```sh
@@ -221,8 +228,20 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml -f deploy/doc
 (b) builds the site too. It is built for one API origin, so build it again whenever `NEXT_PUBLIC_API_URL` changes:
 
 ```sh
-docker compose --env-file deploy/.env -f deploy/docker-compose.yml -f deploy/docker-compose.local.yml -f deploy/docker-compose.web.yml build api web
+BUILDX_NO_DEFAULT_ATTESTATIONS=1 docker compose --env-file deploy/.env -f deploy/docker-compose.yml -f deploy/docker-compose.local.yml -f deploy/docker-compose.web.yml build api web
 ```
+
+`BUILDX_NO_DEFAULT_ATTESTATIONS=1` leaves out the provenance attestation, which an image that no registry holds does not need. It takes a few tenths of a second off writing the image.
+
+**The compiler's cache.** The site's build keeps `apps/web/.next/cache` in a BuildKit cache mount on the machine that builds, so a later build compiles only what changed. There is one cache for each API origin, and a changed `package-lock.json` empties it. `--no-cache` does **not** empty it. To build with an empty one:
+
+```sh
+docker compose --env-file deploy/.env -f deploy/docker-compose.yml -f deploy/docker-compose.local.yml -f deploy/docker-compose.web.yml build --no-cache --build-arg CLEAR_NEXT_CACHE=1 web
+```
+
+That empties this site's cache only, while `docker builder prune` would hit every project on the host. BuildKit may delete a cache that was unused for two days: one build is then slow, and nothing else changes.
+
+**How long it takes.** On the host where this was measured, build plus container swap after a source change took about 7 to 8 s, as the median of repeated deploys (7.2 and 7.7 s in two measurements). The first one after a pause took 9 to 13 s, and why is not established.
 
 **Workstation:** tag each image with the commit, and copy it across. Use one tag per commit, so a rollback is the previous tag.
 
@@ -446,8 +465,16 @@ Run these from the workstation, and read each answer.
    curl -sI https://example.com/
    ```
 
-5. **In a browser,** open the site, open an entry in the Projects app that has a demo, and press "Play demo". The video requests go to `api.example.com`, and the tray's network icon shows online. In (b), also open the Browser app and each of its sites. Each one shows in the window.
-6. **Offline.** On the VPS stop the API. Reload the site and open the same entry: "Play demo" is disabled with "Demo offline" in its tooltip, and within 5 seconds the tray shows offline. (The tray stays "unknown" until the site has asked the API once.) Then start the API again and reload the site.
+   An error under `/_next/static/` answers `no-cache`, not `immutable`: a cache that kept a "missing" for a year would not see the file come back with a deploy or a rollback.
+
+5. **(b): Brotli.** A script arrives ready compressed. Take the path of any large script from the browser's network panel, under `/_next/static/`, and the output has a `content-encoding: br` line:
+
+   ```sh
+   curl -s -D - -o /dev/null -H 'Accept-Encoding: br' https://example.com/_next/static/chunks/<name>.js
+   ```
+
+6. **In a browser,** open the site, open an entry in the Projects app that has a demo, and press "Play demo". The video requests go to `api.example.com`, and the tray's network icon shows online. In (b), also open the Browser app and each of its sites. Each one shows in the window.
+7. **Offline.** On the VPS stop the API. Reload the site and open the same entry: "Play demo" is disabled with "Demo offline" in its tooltip, and within 5 seconds the tray shows offline. (The tray stays "unknown" until the site has asked the API once.) Then start the API again and reload the site.
 
    ```sh
    cd /srv/beselfos && docker compose stop api
@@ -482,5 +509,5 @@ deploy/bootstrap-check.sh
 ```
 
 - `deploy/smoke.sh` builds the API image and tests the stack with curl. It needs Docker, ffmpeg, curl and Node, and prints `SMOKE_OK`.
-- `deploy/smoke-web.sh` builds the API and site images and tests topology (b) with a browser. It opens every site in the Browser app as a stand-in page, so it contacts no real site, and runs the GPT-2 speed test. It fails if the policy blocks either. It also needs `npm ci` first (for Playwright's Chromium), and prints `SMOKE_WEB_OK`.
+- `deploy/smoke-web.sh` builds the API and site images and tests topology (b) with a browser. It opens every site in the Browser app as a stand-in page, so it contacts no real site, and runs the GPT-2 speed test. It fails if the policy blocks either. It also checks the encodings: scripts arrive as `br`, gzip or plain bytes as the client asks, with the same bytes and headers, and a `.br` copy asked for by name is a 404. It also needs `npm ci` first (for Playwright's Chromium), and prints `SMOKE_WEB_OK`.
 - `deploy/bootstrap-check.sh` uses no Compose project and no port. It runs `deploy/vps-bootstrap.sh` in throwaway `ubuntu:24.04` containers (`docker run --rm`) with no network, pulls that image once, and prints `BOOTSTRAP_OK`. It builds none of your images.

@@ -82,7 +82,7 @@ api=$(compose ps -q api)
 
 # 5. No dev or web packages and no private files, and a small image.
 docker run --rm --network none --entrypoint sh beselfos-api:local -c \
-  'test -e node_modules/express && ! test -e node_modules/typescript && ! test -e node_modules/vitest && ! test -e node_modules/next && ! test -e node_modules/react && ! test -e .git && ! test -e media-src' \
+  'test -e node_modules/express && ! test -e node_modules/typescript && ! test -e node_modules/@types && ! test -e node_modules/vitest && ! test -e node_modules/next && ! test -e node_modules/react && ! test -e .git && ! test -e media-src' \
   || fail "the image holds dev or web packages, or private files"
 size=$(docker image inspect -f '{{.Size}}' beselfos-api:local)
 echo "image size: $((size / 1024 / 1024)) MB"

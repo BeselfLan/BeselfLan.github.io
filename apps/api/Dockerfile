@@ -17,10 +17,20 @@ COPY packages/content/src/schema.ts packages/content/src/
 RUN npm run build --workspace api
 
 FROM manifests AS runtime
+# npm marks "dev" for the whole repo, not per workspace. So --omit=dev keeps here
+# what the site lists under `dependencies`, and what that pulls in, when the API
+# only compiles or tests with it. The last RUN removes those. A test works the
+# list out from the lockfile and fails when one is missing.
 # production turns the API's own file fallback off; Caddy serves the files.
 ENV NODE_ENV=production PORT=8080 MEDIA_DIR=/media
 RUN --mount=type=cache,target=/root/.npm npm ci --workspace api --omit=dev --ignore-scripts --no-audit --no-fund \
- && mkdir -p /media && chown node:node /media
+ && mkdir -p /media && chown node:node /media \
+ && rm -rf node_modules/typescript node_modules/@types node_modules/undici-types \
+      node_modules/@jridgewell node_modules/magic-string node_modules/jiti \
+      node_modules/lightningcss* node_modules/detect-libc node_modules/nanoid \
+      node_modules/picocolors node_modules/source-map-js node_modules/semver \
+      node_modules/.bin/tsc node_modules/.bin/tsserver node_modules/.bin/jiti \
+      node_modules/.bin/nanoid node_modules/.bin/semver
 COPY --from=build /app/apps/api/dist apps/api/dist
 USER node
 EXPOSE 8080

@@ -9,6 +9,12 @@ const nextConfig: NextConfig = {
   transpilePackages: ["@beself/content"],
   // Stops `next dev` from writing AGENTS.md when it detects a coding agent.
   agentRules: false,
+  // Only the site image's build sets this (deploy/web/Dockerfile): CI has
+  // already type-checked the commit it deploys (ADR-0030).
+  typescript: { ignoreBuildErrors: process.env.SKIP_TYPECHECK === "1" },
+  // There are two pages to generate, and starting more workers costs more than
+  // it saves. It does not limit the compiler. Delete it when there are many.
+  experimental: { cpus: 1 },
   turbopack: {
     rules: {
       // Tailwind runs on global stylesheets only. `as: "*.css"` turns the

@@ -11,5 +11,6 @@
 !packages/content/package.json
 !packages/content/src
 !deploy/web/Caddyfile
+!deploy/web/precompress.mts
 apps/web/src/**/*.test.*
 packages/content/src/**/*.test.*
