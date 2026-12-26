@@ -3,6 +3,7 @@ import http from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  ensureExport,
   isFresh,
   REAL_EXPORT,
   startExportServer,
@@ -101,6 +102,74 @@ test("an export is out of date exactly when something it is made from is newer",
       test: true,
     });
   } finally {
+    await rm(repo, { recursive: true, force: true });
+  }
+});
+
+test("an export is rebuilt after a changed build input, or an edit made while it was built", async () => {
+  const repo = await mkdtemp(path.join(tmpdir(), "beselfos-inputs-"));
+  const web = path.join(repo, "apps", "web");
+  const OLD = new Date("2020-01-01T00:00:00Z");
+  const files = [
+    "package-lock.json",
+    "apps/web/next.config.ts",
+    "apps/web/src/page.tsx",
+    "apps/web/public/icon.svg",
+    "packages/content/src/index.ts",
+  ];
+  await write(repo, Object.fromEntries(files.map((f) => [f, "x"])));
+  for (const name of [
+    ...files,
+    "apps/web/src",
+    "apps/web/public",
+    "packages/content/src",
+  ]) {
+    await utimes(path.join(repo, name), OLD, OLD);
+  }
+
+  /** Stands in for `npm run build`; `during` happens while it runs. */
+  const build = (during?: () => Promise<void>) => async () => {
+    await during?.();
+    await write(web, { [`${TEST_EXPORT}/index.html`]: "built" });
+  };
+  const ensure = (during?: () => Promise<void>) =>
+    ensureExport(web, TEST_EXPORT, build(during));
+  const local = path.join(web, ".env.local");
+  const variable = "NEXT_PUBLIC_TOOLS_PROBE";
+
+  try {
+    expect(await ensure(), "nothing built yet").toBe("built");
+    expect(await ensure(), "nothing changed").toBe("fresh");
+
+    process.env[variable] = "one";
+    expect(await ensure(), "a new build variable").toBe("built");
+    expect(await ensure()).toBe("fresh");
+    delete process.env[variable];
+    expect(await ensure(), "a build variable taken away").toBe("built");
+
+    await writeFile(local, "x");
+    expect(await ensure(), "a new .env.local").toBe("built");
+    await utimes(local, OLD, OLD);
+    expect(await ensure(), "a changed .env.local").toBe("built");
+    expect(await ensure()).toBe("fresh");
+    await rm(local);
+    expect(await ensure(), "no more .env.local").toBe("built");
+
+    // As after `npm run build` by hand, with who knows what set.
+    await write(web, { [`${TEST_EXPORT}/index.html`]: "by hand" });
+    expect(await ensure(), "an export built elsewhere").toBe("built");
+
+    process.env[variable] = "two";
+    const edit = async () => {
+      // Past the file system's coarse clock.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      await writeFile(path.join(web, "src", "page.tsx"), "edited");
+    };
+    expect(await ensure(edit)).toBe("built");
+    expect(await ensure(), "a source edited during the build").toBe("built");
+    expect(await ensure()).toBe("fresh");
+  } finally {
+    delete process.env[variable];
     await rm(repo, { recursive: true, force: true });
   }
 });

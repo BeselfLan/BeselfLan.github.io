@@ -1,6 +1,13 @@
 import { spawn } from "node:child_process";
 import { createReadStream } from "node:fs";
-import { readdir, stat } from "node:fs/promises";
+import {
+  mkdir,
+  readdir,
+  readFile,
+  stat,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
@@ -201,7 +208,46 @@ async function newestSource(
   };
 }
 
-/** Why an export cannot be used, or null if its index is newer than every source. */
+// A build also reads the NEXT_PUBLIC_* variables and the app's .env files, which
+// no file time shows. So each build made here leaves a record of them beside the
+// export, tied to the index it was made with: an export built by hand since has
+// another index, and no record.
+
+async function buildInputs(webRoot: string) {
+  const env = Object.entries(process.env)
+    .filter(([name]) => name.startsWith("NEXT_PUBLIC_"))
+    .sort();
+  // Names and times only: what a .env file holds is never read.
+  const files: [string, number][] = [];
+  for (const name of (await readdir(webRoot)).sort()) {
+    if (!name.startsWith(".env")) continue;
+    files.push([name, (await stat(path.join(webRoot, name))).mtimeMs]);
+  }
+  return { env, files };
+}
+
+const recordPath = (webRoot: string, folder: string) =>
+  path.join(webRoot, "build", `${path.basename(folder)}.built.json`);
+
+/** How an export's record compares with what a build would read now. */
+async function record(
+  webRoot: string,
+  folder: string,
+): Promise<"same" | "changed" | "none"> {
+  try {
+    const { stamp, inputs } = JSON.parse(
+      await readFile(recordPath(webRoot, folder), "utf8"),
+    ) as { stamp: number; inputs: unknown };
+    const index = await stat(path.join(webRoot, folder, "index.html"));
+    if (stamp !== index.mtimeMs) return "none";
+    const now = await buildInputs(webRoot);
+    return JSON.stringify(inputs) === JSON.stringify(now) ? "same" : "changed";
+  } catch {
+    return "none";
+  }
+}
+
+/** Why an export cannot be used, or null if nothing says it is out of date. */
 async function staleness(
   webRoot: string,
   folder: string,
@@ -211,7 +257,11 @@ async function staleness(
   );
   if (index === null) return `no ${folder}/index.html`;
   const newest = await newestSource(webRoot, folder);
-  return newest.mtimeMs > index.mtimeMs ? `older than ${newest.file}` : null;
+  if (newest.mtimeMs > index.mtimeMs) return `older than ${newest.file}`;
+  if ((await record(webRoot, folder)) === "changed") {
+    return "built with other NEXT_PUBLIC_* values or .env files";
+  }
+  return null;
 }
 
 export async function isFresh(
@@ -230,12 +280,7 @@ export async function assertFreshExport(webRoot: string): Promise<void> {
   );
 }
 
-/** Builds an export if it is missing or out of date, and says which it was. */
-export async function ensureExport(
-  webRoot: string,
-  folder: string,
-): Promise<"built" | "fresh"> {
-  if (await isFresh(webRoot, folder)) return "fresh";
+async function npmBuild(webRoot: string, folder: string): Promise<void> {
   const env = { ...process.env };
   if (folder === TEST_EXPORT) env.E2E_EXPORT = folder;
   else delete env.E2E_EXPORT;
@@ -252,6 +297,34 @@ export async function ensureExport(
         reject(new Error(`the build of ${folder} failed (${code ?? signal})`));
     });
   });
+}
+
+/**
+ * Builds an export unless one made here from the same inputs is still newer than
+ * every source, and says which it was. `build` is for tools.spec.ts.
+ */
+export async function ensureExport(
+  webRoot: string,
+  folder: string,
+  build = npmBuild,
+): Promise<"built" | "fresh"> {
+  if (
+    (await isFresh(webRoot, folder)) &&
+    (await record(webRoot, folder)) === "same"
+  ) {
+    return "fresh";
+  }
+  const inputs = await buildInputs(webRoot);
+  const started = new Date();
+  await build(webRoot, folder);
+  // The index takes the time the build began, so that a source edited while it
+  // ran is newer than the export, and the next run builds again.
+  const index = path.join(webRoot, folder, "index.html");
+  await utimes(index, started, started);
+  const { mtimeMs } = await stat(index);
+  const file = recordPath(webRoot, folder);
+  await mkdir(path.dirname(file), { recursive: true });
+  await writeFile(file, JSON.stringify({ stamp: mtimeMs, inputs }));
   return "built";
 }
 
