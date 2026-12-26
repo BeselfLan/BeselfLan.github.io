@@ -4,7 +4,6 @@ import { expectNoSeriousAxe } from "./axe";
 // The Browser app in Chromium (#197): a window on the deployed project sites.
 // It never reaches a real site: the three origins are stubbed, and any other
 // origin is recorded, aborted and fails the test.
-test.setTimeout(60_000); // The first request compiles the route.
 test.use({ viewport: { width: 1440, height: 900 } });
 
 const STUBS = {

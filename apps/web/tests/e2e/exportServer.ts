@@ -20,9 +20,11 @@ import path from "node:path";
 export const REAL_EXPORT = "out";
 /**
  * The same build plus the dev-only `page.dev.tsx` routes, which the specs load
- * (ADR-0031). `next.config.ts` makes it when `E2E_EXPORT` holds this name.
+ * (ADR-0031). `next.config.ts` makes it when `E2E_EXPORT` holds this name. The
+ * dot matters: a build copies worker sources in as `.ts` files, and TypeScript's
+ * wildcards skip a dot folder. ESLint and git ignore `build/`.
  */
-export const TEST_EXPORT = "build/e2e";
+export const TEST_EXPORT = "build/.e2e";
 
 // -- The export server ------------------------------------------------------
 

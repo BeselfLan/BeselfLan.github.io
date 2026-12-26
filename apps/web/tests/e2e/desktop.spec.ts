@@ -19,8 +19,6 @@ import { expectNoSeriousAxe } from "./axe";
 // from there too.
 const { profile } = content;
 
-test.setTimeout(60_000); // The first request compiles the route.
-
 const dock = (page: Page) => page.locator("[data-dock]");
 const dockIcon = (page: Page, id: string) =>
   page.locator(`[data-dock-app="${id}"]`);
@@ -996,8 +994,6 @@ test.describe("axe on the desktop", () => {
     viewport: { width: 1440, height: 900 },
     reducedMotion: "reduce",
   });
-  test.setTimeout(90_000);
-
   const PORTAL = ["[data-screen-portal]"];
 
   test("the desktop passes axe", async ({ page }) => {
@@ -1096,8 +1092,6 @@ test.describe("axe on the desktop", () => {
 // windows in that order, and never click the card through a window.
 test.describe("the Start here card", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
-  test.setTimeout(90_000);
-
   const ROW_NAMES = [
     "Projects What I've built, with demos and code",
     "Skills Languages, frameworks and tools I use",
@@ -1464,8 +1458,6 @@ test.describe("the Start here card", () => {
 
 test.describe("the top-bar search", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
-  test.setTimeout(90_000);
-
   const bar = (page: Page) => page.locator("[data-topbar]");
   const field = (page: Page) =>
     bar(page).getByRole("combobox", { name: "Search" });
@@ -1824,8 +1816,6 @@ test.describe("the top-bar search on a phone", () => {
     // The sheet fades in over 120 ms, and axe reads low contrast mid-fade.
     reducedMotion: "reduce",
   });
-  test.setTimeout(90_000);
-
   test.beforeEach(async ({ page }) => {
     // Fixes only Date, so the boot timers keep running ("the clock" does the same).
     await page.clock.setFixedTime(new Date("2026-05-11T00:00:00Z"));

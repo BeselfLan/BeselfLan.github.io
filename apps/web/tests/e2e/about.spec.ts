@@ -5,7 +5,6 @@ import { expect, test, type Page } from "./fixtures";
 // content package, as desktop.spec.ts reads the name and tagline.
 const { profile, education } = content;
 
-test.setTimeout(60_000); // The first request compiles the route.
 // Copy email writes to the clipboard, and the test reads it back.
 test.use({ permissions: ["clipboard-read", "clipboard-write"] });
 

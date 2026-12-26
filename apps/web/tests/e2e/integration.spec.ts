@@ -3,7 +3,11 @@ import { expect, test, type Page } from "@playwright/test";
 import { readdir, readFile } from "node:fs/promises";
 import type http from "node:http";
 import path from "node:path";
-import { assertFreshExport, startExportServer } from "./exportServer";
+import {
+  assertFreshExport,
+  startExportServer,
+  TEST_EXPORT,
+} from "./exportServer";
 
 // The whole site against the production build (#23): boot, every app, the
 // Play demo, the chips both ways, minimise, a power cycle, the noscript
@@ -251,6 +255,41 @@ test("the built output holds no phone-number or street-address shapes", async ()
     ),
   );
   expect(notes).toEqual([]);
+});
+
+// The specs load the test export, which has routes that only tests may see.
+// The one that ships must have none of them.
+test("the shipped build has no test routes", async ({}, testInfo) => {
+  const webRoot = path.resolve(testInfo.project.testDir, "..", "..");
+  const appDir = path.join(webRoot, "src", "app");
+  const routes = (await listFiles(appDir))
+    .filter((file) => path.posix.basename(file) === "page.dev.tsx")
+    .map((file) => path.posix.dirname(file));
+  expect(routes).toContain("e2e-harness");
+
+  /** Which of the routes an export holds, and whether a script has the harness. */
+  const look = async (folder: string) => {
+    const files = await listFiles(folder);
+    let harness = false;
+    for (const file of files.filter((f) => f.endsWith(".js"))) {
+      const script = await readFile(path.join(folder, file), "utf8");
+      if (script.includes("apps-harness")) harness = true;
+    }
+    return {
+      routes: routes.filter((r) => files.some((f) => f.startsWith(`${r}/`))),
+      harness,
+    };
+  };
+
+  expect(await look(outDir)).toEqual({ routes: [], harness: false });
+  // Without the test export to compare, the line above could prove nothing.
+  // Under E2E_SERVER=dev there is none.
+  if (process.env.E2E_SERVER !== "dev") {
+    expect(await look(path.join(webRoot, TEST_EXPORT))).toEqual({
+      routes,
+      harness: true,
+    });
+  }
 });
 
 // -- What counts as a failure -------------------------------------------------

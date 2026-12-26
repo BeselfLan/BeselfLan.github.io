@@ -3,7 +3,6 @@ import { expectNoSeriousAxe } from "./axe";
 
 // GPT-2 Speed Test in Chromium (#198), opened by its deep link. The race is
 // real, so nothing here checks which loop won: this server is shared.
-test.setTimeout(90_000); // The first request compiles the route and a worker.
 test.use({ viewport: { width: 1440, height: 900 } });
 
 const HEADING = "I made my GPT-2 program about 20x faster.";

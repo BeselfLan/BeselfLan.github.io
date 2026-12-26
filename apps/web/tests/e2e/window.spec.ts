@@ -9,8 +9,6 @@ import {
 } from "./fixtures";
 import { axeFindings } from "./axe";
 
-test.setTimeout(60_000); // The first request compiles the route.
-
 const frame = (page: Page, id: string) =>
   page.locator(`[data-window-id="${id}"]`);
 

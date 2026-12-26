@@ -87,6 +87,21 @@ export async function openDesktop(
   });
 }
 
+/**
+ * Gets past a full boot's log with presses, as a visitor can (ADR-0029): Space
+ * until that stage is gone. The app ignores a press within 400 ms of the last,
+ * so this needs no sleep. For a test whose subject is not the boot's length.
+ */
+export async function endBoot(page: Page) {
+  const log = page.locator('[data-boot-stage="boot-log"]');
+  // Long enough for `next dev` to compile the page.
+  await expect(log).toBeAttached({ timeout: 30_000 });
+  await expect(async () => {
+    await page.keyboard.press("Space");
+    await expect(log).toHaveCount(0, { timeout: 150 });
+  }).toPass({ intervals: [0], timeout: 15_000 });
+}
+
 /** Playwright's touchscreen only taps, so send the touch events directly. */
 export async function touchDrag(
   page: Page,

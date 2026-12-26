@@ -7,7 +7,6 @@ import { expectNoSeriousAxe } from "./axe";
 // drag and keys (#95), the detail panel with Play (#117), and the row of
 // buttons under the title (#199).
 
-test.setTimeout(60_000); // The first request compiles the route.
 test.use({ viewport: { width: 1440, height: 900 } });
 
 // A missing icon file is a 404 on /icons/, which the browser also logs as a
@@ -1006,8 +1005,6 @@ for (const { entry: entryId, media } of DEMOS) {
 // The Play tooltip is portaled outside the window, so it is not in these scans.
 test.describe("axe", () => {
   test.use({ reducedMotion: "reduce" });
-  test.setTimeout(90_000);
-
   const settled = (frame: Locator) =>
     expect(frame.locator(":scope > div")).toHaveCSS("opacity", "1");
 

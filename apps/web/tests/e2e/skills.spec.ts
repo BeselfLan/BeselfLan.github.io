@@ -11,7 +11,6 @@ import { expectNoSeriousAxe } from "./axe";
 // `page.mouse` at a point measured a moment before, and the measuring is
 // retried until the icon is the topmost thing there.
 
-test.setTimeout(60_000); // The first request compiles the route.
 test.use({ viewport: { width: 1440, height: 900 } });
 
 const win = (page: Page) => page.locator('[data-window-id="skills"]');
@@ -494,8 +493,6 @@ test.describe("a phone", () => {
 // 1440x900 is scale 1, so the laptop's CSS scale shrinks nothing.
 test.describe("axe", () => {
   test.use({ reducedMotion: "reduce" });
-  test.setTimeout(90_000);
-
   const SKILLS = { include: ['[data-window-id="skills"]'] };
   const toggle = (page: Page) =>
     win(page).getByRole("button", { name: "List view" });

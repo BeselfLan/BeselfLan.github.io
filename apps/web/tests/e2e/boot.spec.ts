@@ -4,7 +4,8 @@ import { expect, rect, startSession, test, type Page } from "./fixtures";
 // The full boot on `/` (plan 3.2, 3.3). #75's laptop tests join this file, so
 // the helpers stay local and nothing is exported.
 
-test.setTimeout(60_000); // The first request compiles the route.
+// A full boot is about 16 s, and a wait for one may take 30.
+test.setTimeout(60_000);
 
 // The full boot's schedule (ADR-0027). The fixed stages are lid 1000, power-on
 // 300, firmware 500 and desktop-enter 400. The log's lines take 11 to 14 s for
@@ -26,19 +27,6 @@ test.beforeEach(async ({ page }) => {
   if (!(THROTTLE > 1)) return;
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Emulation.setCPUThrottlingRate", { rate: THROTTLE });
-});
-
-// The first request compiles the route, and that must not count against the
-// timings below.
-test.beforeAll(async ({ browser }) => {
-  test.setTimeout(120_000);
-  // Stated, or a worker that starts with the no-script test would inherit its
-  // setting here and never reach the desktop.
-  const context = await browser.newContext({ javaScriptEnabled: true });
-  const page = await context.newPage();
-  await page.goto("/");
-  await page.waitForSelector("[data-desktop]", { timeout: 90_000 });
-  await context.close();
 });
 
 /**

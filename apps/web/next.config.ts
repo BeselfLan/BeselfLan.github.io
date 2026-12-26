@@ -24,9 +24,22 @@ const nextConfig: NextConfig = {
   },
 };
 
-// `page.dev.tsx` is a route under `next dev` only, so it never ships.
+const WITH_DEV_PAGES = ["tsx", "ts", "jsx", "js", "dev.tsx"];
+
+// `page.dev.tsx` is a route under `next dev` and in the test export only, so it
+// never ships. The test export (ADR-0031) is this same build with those routes,
+// made in the folder `E2E_EXPORT` names, away from `out/`. It skips the type
+// check, which `npm run build` and `npm run check` still do.
 export default function config(phase: string): NextConfig {
-  return phase === PHASE_DEVELOPMENT_SERVER
-    ? { ...nextConfig, pageExtensions: ["tsx", "ts", "jsx", "js", "dev.tsx"] }
-    : nextConfig;
+  if (phase === PHASE_DEVELOPMENT_SERVER) {
+    return { ...nextConfig, pageExtensions: WITH_DEV_PAGES };
+  }
+  const testExport = process.env.E2E_EXPORT;
+  if (!testExport) return nextConfig;
+  return {
+    ...nextConfig,
+    distDir: testExport,
+    pageExtensions: WITH_DEV_PAGES,
+    typescript: { ignoreBuildErrors: true },
+  };
 }

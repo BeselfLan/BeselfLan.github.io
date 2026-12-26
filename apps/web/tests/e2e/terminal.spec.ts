@@ -15,7 +15,6 @@ import { expectNoSeriousAxe } from "./axe";
 // expected values come from the content package, as about.spec.ts reads them.
 // A deep link fast-boots (D16), so these specs need no boot init script, and the
 // ones that start from the desktop set `beselfos:booted` as desktop.spec.ts does.
-test.setTimeout(60_000); // The first request compiles the route.
 test.use({ viewport: { width: 1440, height: 900 } });
 
 // What the engine prints, as in commands.ts, written out so a change to the
