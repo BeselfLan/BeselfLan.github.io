@@ -87,7 +87,7 @@ test("a deep link opens Skills on All", async ({ page }) => {
   for (const other of ["Languages", "Frameworks", "Libraries", "Tools"]) {
     await expect(chip(page, other)).toHaveAttribute("aria-pressed", "false");
   }
-  await expect(icons(page)).toHaveCount(45);
+  await expect(icons(page)).toHaveCount(46);
   await expect(icons(page).first()).toHaveAttribute("data-skill-id", "python");
   await expect(icons(page).last()).toHaveAttribute(
     "data-skill-id",
@@ -102,18 +102,18 @@ test("a deep link opens Skills on All", async ({ page }) => {
     ).toHaveAttribute("aria-pressed", "false");
   }
   // Every emblem is drawn (no image to fail).
-  await expect(win(page).locator("[data-skill-icon]")).toHaveCount(45);
+  await expect(win(page).locator("[data-skill-icon]")).toHaveCount(46);
 });
 
 test("tab Tools reduces the icon count", async ({ page }) => {
   await openSkills(page);
-  await expect(icons(page)).toHaveCount(45);
+  await expect(icons(page)).toHaveCount(46);
   await chip(page, "Tools").click();
   await expect(chip(page, "Tools")).toHaveAttribute("aria-pressed", "true");
   await expect(icons(page)).toHaveCount(17);
   await expect(icons(page).first()).toHaveAttribute("data-skill-id", "git");
   await chip(page, "All").click();
-  await expect(icons(page)).toHaveCount(45);
+  await expect(icons(page)).toHaveCount(46);
 });
 
 test("every icon sits inside the stage", async ({ page }) => {
@@ -304,7 +304,7 @@ test("list view shows the same skills as cards", async ({ page }) => {
   await expect(win(page).locator("[data-skills-stage]")).toHaveCount(0);
 
   const cards = win(page).locator("[data-skill-cards] [data-skill-card]");
-  await expect(cards).toHaveCount(45);
+  await expect(cards).toHaveCount(46);
   await chip(page, "Tools").click();
   await expect(cards).toHaveCount(17);
   await expect(cards.first()).toHaveAttribute("data-skill-card", "git");
@@ -487,7 +487,7 @@ test.describe("a phone", () => {
     await test.step("the list view and the tabs still work", async () => {
       await win(page).getByRole("button", { name: "List view" }).click();
       const cards = win(page).locator("[data-skill-cards] [data-skill-card]");
-      await expect(cards).toHaveCount(45);
+      await expect(cards).toHaveCount(46);
       // Playwright scrolls Tools into view first: it starts past the group.
       await chip(page, "Tools").click();
       await expect(cards).toHaveCount(17);
