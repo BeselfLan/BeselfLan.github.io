@@ -3,9 +3,10 @@
 # context is the root. Dockerfile.dockerignore next to this file is the allowlist.
 FROM node:24-alpine AS manifests
 WORKDIR /app
-# npm ci checks the lockfile against every workspace, so all three are copied.
+# npm ci checks the lockfile against every workspace, so each manifest is copied.
 COPY package.json package-lock.json ./
 COPY apps/api/package.json apps/api/
+COPY apps/bench/package.json apps/bench/
 COPY apps/web/package.json apps/web/
 COPY packages/content/package.json packages/content/
 
