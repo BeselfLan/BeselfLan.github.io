@@ -312,6 +312,8 @@ function scanHtmlText(rel: string, html: string): Finding[] {
 // test, so a new text type cannot slip past unscanned: add it to a set. The
 // extension of `.nojekyll` is "".
 const TEXT_TYPES = new Set([
+  ".map",
+  ".ts",
   "",
   ".html",
   ".txt",
