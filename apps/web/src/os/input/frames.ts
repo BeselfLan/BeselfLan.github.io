@@ -25,6 +25,19 @@ function framedWindow(el: Element | null): string | null {
   return el.closest("[data-window-id]")?.getAttribute("data-window-id") ?? null;
 }
 
+const listeners = new Set<() => void>();
+
+/**
+ * Calls `cb` for each press noticed in a framed window, after the store has
+ * changed. For state the store does not hold. Returns the unsubscribe.
+ */
+export function onFramePress(cb: () => void): () => void {
+  listeners.add(cb);
+  return () => {
+    listeners.delete(cb);
+  };
+}
+
 /**
  * Raises a window and closes the popover, menu and App Grid when the visitor
  * presses in its frame. A script in the framed page that takes focus looks the
@@ -45,6 +58,7 @@ export function installFramePresses(target: Window = window): () => void {
     cancel();
     os.windows.focusWindow(id);
     os.shell.closeAll();
+    for (const listener of [...listeners]) listener();
   };
 
   // Bubble phase: a capture listener would hear every element's blur.

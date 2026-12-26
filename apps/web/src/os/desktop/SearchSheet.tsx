@@ -11,6 +11,7 @@ import {
   type ReactElement,
 } from "react";
 import { flushSync } from "react-dom";
+import { onFramePress } from "../input/frames";
 import { os, useOS } from "../store";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
@@ -52,6 +53,8 @@ import {
 //    focus to the magnifier. The field leaves with the sheet.
 //  - Another tap on the magnifier.
 //  - A press outside the sheet and the magnifier.
+//  - A press in a framed page, which this document never hears: the frame
+//    tracker reports it (`onFramePress`).
 //  - Focus moving to another element (a blur with a relatedTarget outside).
 //  - A change of screen mode: the bar unmounts this component, which also
 //    clears the query, its listener and its shortcuts.
@@ -156,7 +159,11 @@ export function SearchSheet({
       close();
     };
     document.addEventListener("pointerdown", onDown, true);
-    return () => document.removeEventListener("pointerdown", onDown, true);
+    const stopFrames = onFramePress(close);
+    return () => {
+      document.removeEventListener("pointerdown", onDown, true);
+      stopFrames();
+    };
   }, [box.open, close]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
