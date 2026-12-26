@@ -647,6 +647,11 @@ test.describe("a framed page (#196)", () => {
     await expect(page.locator("[data-desktop]")).toBeVisible({
       timeout: 15_000,
     });
+    // The app loads lazily. The frame goes after its content, so Tab leaves
+    // the frame for the next window, not for a control of this one.
+    await expect(
+      frame(page, "hello").getByRole("button", { name: /Pressed/ }),
+    ).toBeVisible();
     await addFrame(page, "hello");
   }
   async function openAbout(page: Page) {
@@ -704,6 +709,14 @@ test.describe("a framed page (#196)", () => {
       await page.keyboard.press("Tab");
     }
     expect(await active()).not.toBe("IFRAME");
+    // Were it left on a control of Hello, that would be what Alt+Tab returns to.
+    expect(
+      await page.evaluate(() =>
+        document.activeElement
+          ?.closest("[data-window-id]")
+          ?.getAttribute("data-window-id"),
+      ),
+    ).not.toBe("hello");
 
     await page.keyboard.press("Alt+Tab");
     await inFocus(page, "about");
@@ -734,7 +747,7 @@ test.describe("a framed page (#196)", () => {
       await page.touchscreen.tap(inField.x, inField.y);
       await inFocus(page, "hello");
 
-      // A touch drag leaves the keyboard where it was, in the frame.
+      // A touch drag makes no mouse events, so it moves no focus by itself.
       const from = await at(page, 700, 116);
       const to = await at(page, 760, 176);
       await touchDrag(
