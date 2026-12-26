@@ -13,8 +13,9 @@
 // disagree with the match.
 //
 // Three rules shape the records (#178). One Contact record opens About. The
-// words "contact", "email" and "github", the profile's email and its GitHub
-// handle all find it, but it never shows the email. An entry's bullets match at
+// words "contact", "email" and "github", "linkedin" when the profile has that
+// address, the profile's email and its GitHub handle all find it, but it never
+// shows the email. An entry's bullets match at
 // the lowest rank. The Hello template app is left out.
 
 import type {
@@ -223,7 +224,6 @@ function handleOf(url: string): string {
 // shows them, and the email is found by typing it.
 const CONTACT_ID = "contact";
 const CONTACT_TITLE = "Contact";
-const CONTACT_DETAIL = "Email and GitHub";
 const CONTACT_WORDS: readonly string[] = ["contact", "email", "github"];
 
 function detailOf(label: string, period?: EntryPeriod): string {
@@ -436,10 +436,13 @@ export function buildSearchIndex(
     source: "contact",
     id: CONTACT_ID,
     title: CONTACT_TITLE,
-    detail: CONTACT_DETAIL,
+    detail: profile.linkedin
+      ? "Email, GitHub and LinkedIn"
+      : "Email and GitHub",
     appId: "about",
     names: [
       ...CONTACT_WORDS,
+      ...(profile.linkedin ? ["linkedin"] : []),
       fold(profile.email),
       fold(handleOf(profile.github)),
     ],
