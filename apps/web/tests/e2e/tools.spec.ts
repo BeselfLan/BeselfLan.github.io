@@ -1,0 +1,171 @@
+import { expect, test } from "@playwright/test";
+import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
+import http from "node:http";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import {
+  isFresh,
+  REAL_EXPORT,
+  startExportServer,
+  TEST_EXPORT,
+} from "./exportServer";
+
+// The tools the specs stand on: the export server and the shared fixtures. A
+// fault in one would let every other spec pass for the wrong reason.
+
+/** Writes files, by path from `root`, making their folders. */
+async function write(root: string, files: Record<string, string>) {
+  for (const [name, text] of Object.entries(files)) {
+    const file = path.join(root, name);
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, text);
+  }
+}
+
+test("an export is out of date exactly when something it is made from is newer", async () => {
+  const repo = await mkdtemp(path.join(tmpdir(), "beselfos-fresh-"));
+  const web = path.join(repo, "apps", "web");
+  const OLD = new Date("2020-01-01T00:00:00Z");
+  const BUILT = new Date("2021-01-01T00:00:00Z");
+  const NEW = new Date("2022-01-01T00:00:00Z");
+  const files = [
+    "package-lock.json",
+    "apps/web/next.config.ts",
+    "apps/web/src/app/page.tsx",
+    "apps/web/src/app/probe/page.dev.tsx",
+    "apps/web/src/os/thing.test.tsx",
+    "apps/web/public/icon.svg",
+    "packages/content/src/index.ts",
+  ];
+  const folders = [
+    "apps/web/src",
+    "apps/web/src/app",
+    "apps/web/src/app/probe",
+    "apps/web/src/os",
+    "apps/web/public",
+    "packages/content/src",
+  ];
+  const age = (name: string, at: Date) => utimes(path.join(repo, name), at, at);
+  /** Every source is old and both exports were built after them. */
+  const reset = async () => {
+    await write(repo, Object.fromEntries(files.map((f) => [f, "x"])));
+    await write(web, {
+      [`${REAL_EXPORT}/index.html`]: "x",
+      [`${TEST_EXPORT}/index.html`]: "x",
+    });
+    for (const name of [...files, ...folders]) await age(name, OLD);
+    for (const folder of [REAL_EXPORT, TEST_EXPORT]) {
+      await age(`apps/web/${folder}/index.html`, BUILT);
+    }
+  };
+  const state = async () => ({
+    real: await isFresh(web, REAL_EXPORT),
+    test: await isFresh(web, TEST_EXPORT),
+  });
+  const stale = { real: false, test: false };
+
+  try {
+    await reset();
+    expect(await state(), "all older").toEqual({ real: true, test: true });
+
+    await age("apps/web/src/app/page.tsx", NEW);
+    expect(await state(), "a changed source").toEqual(stale);
+
+    await reset();
+    // Deleting it changes its folder's time and no file's.
+    await rm(path.join(web, "public", "icon.svg"));
+    expect(await state(), "a deleted source").toEqual(stale);
+
+    await reset();
+    await age("package-lock.json", NEW);
+    expect(await state(), "a changed lockfile").toEqual(stale);
+
+    await reset();
+    await age("apps/web/src/os/thing.test.tsx", NEW);
+    expect(await state(), "a changed test").toEqual({
+      real: true,
+      test: true,
+    });
+
+    await reset();
+    await age("apps/web/src/app/probe/page.dev.tsx", NEW);
+    expect(await state(), "a changed dev-only page").toEqual({
+      real: true,
+      test: false,
+    });
+
+    await reset();
+    await rm(path.join(web, REAL_EXPORT, "index.html"));
+    expect(await state(), "no index.html").toEqual({
+      real: false,
+      test: true,
+    });
+  } finally {
+    await rm(repo, { recursive: true, force: true });
+  }
+});
+
+test("the export server answers like a static host", async () => {
+  const folder = await mkdtemp(path.join(tmpdir(), "beselfos-serve-"));
+  const root = path.join(folder, "site");
+  await write(folder, {
+    "secret.txt": "outside",
+    "site/index.html": "home",
+    "site/dir/index.html": "inner",
+    "site/404.html": "lost",
+    "site/clip.webm": "0123456789",
+  });
+  const { server, origin } = await startExportServer(root);
+
+  /** Sends the path as written: `fetch` would tidy away a `..`. */
+  const get = (target: string, headers: Record<string, string> = {}) =>
+    new Promise<{ status: number; body: string; range?: string }>(
+      (resolve, reject) => {
+        const { hostname, port } = new URL(origin);
+        http
+          .get({ hostname, port, path: target, headers }, (res) => {
+            let body = "";
+            res.setEncoding("utf8");
+            res.on("data", (chunk: string) => (body += chunk));
+            res.on("end", () =>
+              resolve({
+                status: res.statusCode!,
+                body,
+                range: res.headers["content-range"],
+              }),
+            );
+          })
+          .on("error", reject);
+      },
+    );
+
+  try {
+    expect(await get("/")).toMatchObject({ status: 200, body: "home" });
+    expect(await get("/dir/")).toMatchObject({ status: 200, body: "inner" });
+    expect(await get("/nothing/")).toMatchObject({ status: 404, body: "lost" });
+    expect(await get("/clip.webm", { Range: "bytes=2-4" })).toEqual({
+      status: 206,
+      body: "234",
+      range: "bytes 2-4/10",
+    });
+    expect(await get("/clip.webm", { Range: "bytes=20-" })).toEqual({
+      status: 416,
+      body: "",
+      range: "bytes */10",
+    });
+    for (const target of [
+      "/../secret.txt",
+      "/%2e%2e/secret.txt",
+      "/..%2fsecret.txt",
+    ]) {
+      expect(await get(target), target).toMatchObject({
+        status: 404,
+        body: "lost",
+      });
+    }
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await rm(folder, { recursive: true, force: true });
+  }
+});
