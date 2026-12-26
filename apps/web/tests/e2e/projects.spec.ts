@@ -581,7 +581,7 @@ test("Play opens a window whose title contains Demo, and it closes", async ({
   await expect(player).toHaveCount(0);
 });
 
-test("Play says Demo offline when the media is unavailable", async ({
+test("Play says Demo offline when the media is unavailable @dev", async ({
   page,
 }) => {
   await routeManifest(page, []);

@@ -178,7 +178,7 @@ test("a blocked link is explained, and Reload brings the site back", async ({
   await expect(stub(page, "trivia")).toBeVisible();
 });
 
-test("a site that our policy blocks is said to be unshowable", async ({
+test("a site that our policy blocks is said to be unshowable @dev", async ({
   page,
   errors,
 }) => {

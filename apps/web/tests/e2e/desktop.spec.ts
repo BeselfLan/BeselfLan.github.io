@@ -1769,7 +1769,7 @@ test.describe("the top-bar search", () => {
       expect(fit.gap, JSON.stringify(fit)).toBeGreaterThanOrEqual(4);
     });
 
-    test("passes axe with the chips, the results and no match", async ({
+    test("passes axe with the chips, the results and no match @dev", async ({
       page,
     }) => {
       await openDesktop(page);

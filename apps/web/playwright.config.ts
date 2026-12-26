@@ -58,8 +58,10 @@ const onExport = {
 const onDev = {
   name: "dev",
   grep: /@dev/,
-  // `next dev` grows as it compiles, so one browser fewer runs beside it.
-  workers: 3,
+  // `next dev` alone takes up to 1.2 GB as it compiles. With three browsers
+  // beside it the run passed 2.85 GB, once 3 GB, where the host stops a job.
+  // `E2E_WORKERS` changes this number only when it is 1.
+  workers: 2,
   timeout: DEV_TIMEOUT,
   use: { ...chrome, baseURL: devUrl },
 };

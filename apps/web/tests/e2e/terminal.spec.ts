@@ -291,7 +291,7 @@ test("exit closes the window", async ({ page }) => {
   await expect(terminalWindow(page)).toHaveCount(0);
 });
 
-test("neofetch puts the logo left of the counts", async ({ page }) => {
+test("neofetch puts the logo left of the counts @dev", async ({ page }) => {
   await openTerminal(page);
   await runLine(page, "neofetch");
   const pre = newestOf(page).locator("[data-terminal-neofetch] > pre");

@@ -303,7 +303,7 @@ test("reduced motion fades in place", async ({ page }) => {
   expect(Math.abs(inner.y - outer.y)).toBeLessThanOrEqual(1);
 });
 
-test("maximise fills the work area", async ({ page }) => {
+test("maximise fills the work area @dev", async ({ page }) => {
   await openWindow(page, 960, 600, 2 / 3);
   const box = await rect(page.locator("[data-screen-box]"));
   const s = box.width / 1440;
