@@ -368,7 +368,7 @@ test("wheel 3 notches changes the front item", async ({ page }) => {
   expect(Math.abs(front.x - frame.x)).toBeLessThanOrEqual(2);
 });
 
-test("a drag follows the pointer and snaps", async ({ page }) => {
+test("a drag follows the pointer and snaps @dev", async ({ page }) => {
   await openProjects(page);
   await settle(entry(page, "gpt2-cpp"));
   await dragLeft(page, true);
@@ -467,7 +467,7 @@ const panel = (page: Page) => win(page).locator("[data-detail-panel]");
 const play = (page: Page) =>
   panel(page).getByRole("button", { name: "Play demo", exact: true });
 
-test("clicking an item opens the panel beside the ring, and a tech chip opens Skills", async ({
+test("clicking an item opens the panel beside the ring, and a tech chip opens Skills @dev", async ({
   page,
 }) => {
   await openProjects(page);
@@ -745,7 +745,9 @@ test("the demo window is titled after the entry, with minimise and close, and sh
   ).toBeVisible();
 });
 
-test("one window per demo, and two demos side by side", async ({ page }) => {
+test("one window per demo, and two demos side by side @dev", async ({
+  page,
+}) => {
   await routeManifest(page, FIXTURE_MANIFEST);
   await openProjects(page, "&item=deadknight");
   await expect(play(page)).toHaveAttribute("data-media", "ready", {
@@ -844,7 +846,7 @@ test("the keyboard reaches the offline Play", async ({ page }) => {
   await expect(play(page)).toHaveAttribute("aria-disabled", "true");
 });
 
-test("Retry keeps keyboard focus in the demo window", async ({ page }) => {
+test("Retry keeps keyboard focus in the demo window @dev", async ({ page }) => {
   await routeManifest(page, FIXTURE_MANIFEST);
   await openProjects(page, "&item=deadknight");
   await expect(play(page)).toHaveAttribute("data-media", "ready", {

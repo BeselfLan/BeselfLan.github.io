@@ -121,7 +121,7 @@ for (const site of ["https://example.com", "portfolio-site", "nope"]) {
   });
 }
 
-test("Home, a card and Reload add no history entry", async ({ page }) => {
+test("Home, a card and Reload add no history entry @dev", async ({ page }) => {
   await openSite(page, "trivia-knockouts", "trivia");
   const length = await historyLength(page);
 

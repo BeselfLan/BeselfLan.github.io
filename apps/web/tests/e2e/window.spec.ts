@@ -382,7 +382,7 @@ async function openHello(page: Page) {
   ).toBeVisible();
 }
 
-test("Hello opens, drags 200 px, minimises, restores and closes", async ({
+test("Hello opens, drags 200 px, minimises, restores and closes @dev", async ({
   page,
 }) => {
   await openHello(page);

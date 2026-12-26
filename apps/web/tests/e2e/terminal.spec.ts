@@ -119,7 +119,7 @@ test("the desktop menu's Open in Terminal is enabled and opens it", async ({
   await expect(inputOf(page)).toBeVisible({ timeout: 15_000 });
 });
 
-test("help lists the ten commands", async ({ page }) => {
+test("help lists the ten commands @dev", async ({ page }) => {
   await openTerminal(page);
   await runLine(page, "help");
   const rows = await newestOf(page)

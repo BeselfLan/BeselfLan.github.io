@@ -1456,7 +1456,7 @@ test.describe("the power cycle", () => {
     ).toBeGreaterThanOrEqual(LINES_MIN_MS + HOLD_MS - 50);
   });
 
-  test("after Power Off on a phone the power button is in the middle", async ({
+  test("after Power Off on a phone the power button is in the middle @dev", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -1524,7 +1524,7 @@ test.describe("the power cycle", () => {
 });
 
 test.describe("the login stage", () => {
-  test("with showLogin on, the login card waits for a click", async ({
+  test("with showLogin on, the login card waits for a click @dev", async ({
     page,
   }) => {
     await page.addInitScript(() => {

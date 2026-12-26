@@ -162,7 +162,7 @@ test.describe("the popovers", () => {
     await expect(calendar(page)).toHaveCount(0);
   });
 
-  test("Settings lands in the calendar list", async ({ page }) => {
+  test("Settings lands in the calendar list @dev", async ({ page }) => {
     await openDesktop(page);
     await page.getByRole("button", { name: "System menu" }).click();
     // A pattern, so #18 does not have to edit this test.
@@ -330,7 +330,7 @@ test.describe("the dock", () => {
     await expect(page.getByRole("tooltip")).toHaveText("Projects");
   });
 
-  test("right-click shows the dock menu, and Esc closes it", async ({
+  test("right-click shows the dock menu, and Esc closes it @dev", async ({
     page,
   }) => {
     await openDesktop(page);
@@ -376,7 +376,7 @@ test.describe("the App Grid", () => {
   const showApplications = (page: Page) =>
     page.getByRole("button", { name: "Show Applications" });
 
-  test("opens on its first tile, and the arrow keys and Enter launch Skills", async ({
+  test("opens on its first tile, and the arrow keys and Enter launch Skills @dev", async ({
     page,
   }) => {
     await openDesktop(page);
@@ -442,7 +442,7 @@ test.describe("the App Grid", () => {
   });
 });
 
-test("right-click on the desktop shows its menu, opens upwards low down, and Esc closes it", async ({
+test("right-click on the desktop shows its menu, opens upwards low down, and Esc closes it @dev", async ({
   page,
 }) => {
   // The scale is about 0.889 here and the box is about 60 px from the left,
@@ -604,7 +604,7 @@ test("a toast appears, leaves after about 4 s, and lands in the calendar list", 
   await expect(calendar(page)).not.toContainText("Welcome to BeselfOS");
 });
 
-test("toasts stack to at most three", async ({ page }) => {
+test("toasts stack to at most three @dev", async ({ page }) => {
   await openDesktop(page, { path: "/?app=hello" });
   await expect(notifyButton(page)).toBeVisible({ timeout: 15_000 });
 
@@ -734,7 +734,7 @@ test.describe("the keyboard", () => {
     await expect(frame(page, "about")).toHaveAttribute("data-focused", "");
   }
 
-  test("Alt+Tab cycles windows, and Esc cancels", async ({ page }) => {
+  test("Alt+Tab cycles windows, and Esc cancels @dev", async ({ page }) => {
     await openThree(page);
 
     // Alt held, Tab pressed: the strip shows, and the window before the front
@@ -1275,7 +1275,7 @@ test.describe("the Start here card", () => {
     await expectOnExperience(page);
   });
 
-  test("Skills and About open their windows", async ({ page }) => {
+  test("Skills and About open their windows @dev", async ({ page }) => {
     await openDesktop(page);
     for (const id of ["skills", "about"]) {
       await row(page, id).click();
@@ -1567,7 +1567,7 @@ test.describe("the top-bar search", () => {
     });
   });
 
-  test('"python" and Enter opens Skills on Python, with focus in it', async ({
+  test('"python" and Enter opens Skills on Python, with focus in it @dev', async ({
     page,
   }) => {
     await openDesktop(page);
@@ -1973,7 +1973,7 @@ test.describe("the top-bar search on a phone", () => {
     await expect(page.locator("[data-window-id]")).toHaveCount(0);
   });
 
-  test('"python" and Enter open Skills full screen on Python, and the sheet closes', async ({
+  test('"python" and Enter open Skills full screen on Python, and the sheet closes @dev', async ({
     page,
   }) => {
     await openDesktop(page);

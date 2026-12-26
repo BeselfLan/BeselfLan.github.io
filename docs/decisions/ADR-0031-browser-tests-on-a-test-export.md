@@ -23,9 +23,16 @@ and twelve tests sat through the real 15 s boot, plus one more in a
    otherwise read. The test export skips the build's type check.
 2. **Four workers, tests in parallel.** `E2E_WORKERS` overrides it. One
    Playwright run at a time on a host.
-3. **`smoke.spec.ts` and `dev.spec.ts` also run on `next dev`** (project
-   `dev`, two workers). Only the development build reports a missing `key`, an
-   attribute that differs in hydration, or a Strict Mode fault.
+3. **The tests tagged `@dev` also run on `next dev`** (one project, `dev`,
+   two workers). Only the development build reports a shared or missing `key`,
+   an unknown DOM prop, an attribute that differs in hydration, or a Strict
+   Mode fault. The suite used to run wholly on `next dev`, so each surface of
+   the site keeps at least one test there: the menus, the calendar, the toasts,
+   Alt+Tab, the App Grid, the search, the Start here card, the power screens,
+   the login card and every app. `smoke.spec.ts` and `dev.spec.ts` are tagged
+   whole. A new panel needs one tagged test. A fault in a state that no tagged
+   test reaches now passes unless the export shows it: that is what is given up
+   against running every test twice.
 4. **A test keeps real time only where the boot's timing is its subject.**
    Otherwise it gets past the boot with two presses, as a visitor can
    (ADR-0029, `endBoot`), or runs Playwright's clock on from the boot log in
@@ -67,9 +74,13 @@ as the boots that stay real.
 
 ## Consequences
 
-- A run builds what is out of date first: an export is fresh while its
-  `index.html` is newer than every source file and folder and the lockfile.
-  A changed environment variable does not rebuild it.
+- A run builds what is out of date first. An export is fresh while its
+  `index.html` is newer than every source file and folder and the lockfile, and
+  the `NEXT_PUBLIC_*` values and `.env` files are those it was built with (kept
+  in `apps/web/build/*.built.json`). The index takes the time its build began,
+  so an edit made during a build rebuilds. An export built by hand has no
+  record and is built again, except under `E2E_SERVER` where `out/` is the
+  caller's to build.
 - A new spec imports `test` from `fixtures.ts` and gets the error guard.
 - `fixtures.ts`, `exportServer.ts`, `dev.spec.ts` and `tools.spec.ts` belong to
   `lead`, because a change to them reaches every spec.

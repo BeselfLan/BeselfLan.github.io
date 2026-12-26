@@ -126,7 +126,7 @@ test("every icon sits inside the stage", async ({ page }) => {
   expect(outside).toEqual([]);
 });
 
-test("drag an icon 300 px", async ({ page }) => {
+test("drag an icon 300 px @dev", async ({ page }) => {
   await openSkills(page);
   const stage = await win(page).locator("[data-skills-stage]").boundingBox();
   if (!stage) throw new Error("the stage has no box");
@@ -220,7 +220,7 @@ test("an item and a tab link press the tab and select the item", async ({
   await expect(icon(page, "git")).toHaveAttribute("data-selected", "");
 });
 
-test("click Python opens the panel, the wall clears it, Escape closes it", async ({
+test("click Python opens the panel, the wall clears it, Escape closes it @dev", async ({
   page,
 }) => {
   await openSkills(page);
@@ -282,7 +282,7 @@ test("a deep link opens the panel, and Used in opens Projects", async ({
   });
 });
 
-test("list view shows the same skills as cards", async ({ page }) => {
+test("list view shows the same skills as cards @dev", async ({ page }) => {
   await openSkills(page);
   const toggle = win(page).getByRole("button", { name: "List view" });
   await expect(toggle).toHaveAttribute("aria-pressed", "false");

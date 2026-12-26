@@ -3,7 +3,7 @@ import { defineConfig, devices } from "@playwright/test";
 // What the specs run against (ADR-0031), by E2E_SERVER:
 //
 //   not set   the gate: the test export (and the real out/, each built if out of
-//             date), then smoke.spec.ts and dev.spec.ts again on `next dev`
+//             date), then the tests tagged @dev on `next dev`
 //   export    the test export only, built if out of date: quick, for one spec
 //   dev       every spec on `next dev`, with no build
 //
@@ -50,12 +50,14 @@ const onExport = {
   timeout: EXPORT_TIMEOUT,
   use: { ...chrome, baseURL: exportUrl },
 };
-// Only the development build reports React's warnings and Strict Mode faults,
-// so these two specs run on it too. Last, so its compiles do not run beside the
-// boot's timing tests.
+// Only the development build reports React's warnings (a shared `key`, an unknown
+// DOM prop) and Strict Mode faults. So one test or more for each surface of the
+// site is tagged @dev and runs on it too, as do smoke.spec.ts and dev.spec.ts. A
+// new panel needs one tagged test. One project, to keep memory down, and last, so
+// its compiles do not run beside the boot's timing tests.
 const onDev = {
   name: "dev",
-  testMatch: ["smoke.spec.ts", "dev.spec.ts"],
+  grep: /@dev/,
   // `next dev` grows as it compiles, so fewer browsers run beside it.
   workers: 2,
   timeout: DEV_TIMEOUT,

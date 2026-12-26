@@ -79,7 +79,9 @@ test("shows what was done and the button before anything runs", async ({
   expect(page.workers()).toHaveLength(0);
 });
 
-test("races in a worker, and the page stays responsive", async ({ page }) => {
+test("races in a worker, and the page stays responsive @dev", async ({
+  page,
+}) => {
   await open(page);
   await page.evaluate(() => {
     const seen = window as unknown as { longTasks: number };

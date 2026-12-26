@@ -6,14 +6,14 @@ import { endBoot, expect, fadedIn, test } from "./fixtures";
 // these tests, so they only have to open everything once. smoke.spec.ts runs in
 // this project too.
 
-test("the full boot", async ({ page }) => {
+test("the full boot @dev", async ({ page }) => {
   await page.goto("/?boot=full");
   await endBoot(page);
   await expect(page.locator("[data-desktop]")).toBeVisible();
 });
 
 // The launcher lists the registry, so a new app is opened here with no edit.
-test("every app in the launcher", async ({ page }) => {
+test("every app in the launcher @dev", async ({ page }) => {
   await page.goto("/e2e-apps/");
   const launchers = page
     .getByRole("navigation", { name: "Harness launcher" })
@@ -38,7 +38,7 @@ test("every app in the launcher", async ({ page }) => {
   }
 });
 
-test("what the launcher does not reach", async ({ page }) => {
+test("what the launcher does not reach @dev", async ({ page }) => {
   const win = (id: string) => page.locator(`[data-window-id="${id}"]`);
 
   await page.goto("/?app=projects&item=3d-engine");

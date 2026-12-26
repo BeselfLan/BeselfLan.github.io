@@ -1,7 +1,7 @@
 import { expect, startSession, test, touchDrag } from "./fixtures";
 import { axeFindings, expectNoSeriousAxe } from "./axe";
 
-test("the composed page renders with tokens and fonts, no console errors", async ({
+test("the composed page renders with tokens and fonts, no console errors @dev", async ({
   page,
 }) => {
   await page.goto("/?boot=skip");
@@ -34,7 +34,7 @@ test("the composed page renders with tokens and fonts, no console errors", async
 // the same name, and a Tailwind utility. Under the Tailwind-only Turbopack rule
 // a module lost its scoping: its class map came out empty and `.probe` painted
 // every element with that class.
-test("CSS Modules are scoped, and Tailwind still compiles", async ({
+test("CSS Modules are scoped, and Tailwind still compiles @dev", async ({
   page,
 }) => {
   await page.goto("/e2e-css/");
@@ -59,7 +59,7 @@ test("CSS Modules are scoped, and Tailwind still compiles", async ({
 test.describe("phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-  test("a phone page never scrolls", async ({ page }) => {
+  test("a phone page never scrolls @dev", async ({ page }) => {
     // The welcome toast would sit on the wallpaper the swipe starts on.
     await startSession(page, { booted: false });
     await page.goto("/?boot=skip");
@@ -99,7 +99,7 @@ test.describe("phone", () => {
 
 // The helper every a11y check shares (axe.ts). A page that is known to be
 // wrong must show up, or a green scan elsewhere would mean nothing.
-test("the axe helper catches a violation", async ({ page }) => {
+test("the axe helper catches a violation @dev", async ({ page }) => {
   await page.setContent("<main><h1>t</h1><button></button></main>");
   const { findings, passes } = await axeFindings(page);
 
@@ -113,7 +113,7 @@ test("the axe helper catches a violation", async ({ page }) => {
 // The frame, the title bar and the Hello app are the lead's, so this is the
 // scan that can be fixed in this issue. The rest of the desktop is #146 and
 // #149's.
-test("the Hello window passes axe", async ({ page }) => {
+test("the Hello window passes axe @dev", async ({ page }) => {
   // A laptop scale of 1, so no target shrinks.
   await page.setViewportSize({ width: 1440, height: 900 });
   await startSession(page, { booted: false });

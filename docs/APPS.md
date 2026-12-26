@@ -313,15 +313,20 @@ bad one.
 
   | `E2E_SERVER` | Builds | Runs |
   | --- | --- | --- |
-  | not set (the gate) | the test export and `out/`, each if out of date | the specs on the export, then `smoke` and `dev` on `next dev` |
+  | not set (the gate) | the test export and `out/`, each if out of date | the specs on the export, then those tagged `@dev` on `next dev` |
   | `export` | the test export, if out of date | the specs on the export |
   | `dev` | nothing | every spec on `next dev`, one at a time |
 
   While working: `E2E_SERVER=export PORT=<port> npm run test:e2e -w apps/web --
 <spec>`. A run uses `PORT` and `PORT+1`, because other sessions share the host,
   and only one Playwright run may go at a time on it.
-- An app that is in the App Grid is opened on `next dev` by `dev.spec.ts` with
-  no edit.
+- Only `next dev` shows React's warnings (a shared `key`, an unknown DOM prop)
+  and Strict Mode faults. So tag one test of each new panel or view `@dev`, at
+  the end of its title, and it runs there too. An app that is in the App Grid is
+  also opened there by `dev.spec.ts` with no edit.
+- A run ended by SIGTERM, which is what `timeout` sends, leaves its servers
+  running, and the next run says the port is already used: stop them by their
+  process ids.
 - A test file has its own globals but not its own process: the files of a
   worker share `process` and Node's built-in modules, so a test that changes
   `process.env` must change it back. Values made by Node's modules belong to
