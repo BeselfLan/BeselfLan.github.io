@@ -128,8 +128,8 @@ export default function Gpt2SpeedApp({ api }: AppProps<NoArgs>) {
           </h3>
           <p>
             A 64-token run went from 13.4 s to 0.65 s on my laptop. It took
-            several steps, and the first and biggest was swapping two loops.
-            Race that one step on your device.
+            several steps. Swapping two loops came first and helped most. Race
+            that one step on your device.
           </p>
         </div>
 
@@ -167,7 +167,7 @@ export default function Gpt2SpeedApp({ api }: AppProps<NoArgs>) {
           className="flex flex-col gap-2 border-t border-white/10 pt-3"
         >
           <p>
-            A cache then made writing text 12x faster: 2.1 to 25.8 tokens a
+            A cache then made writing 48 tokens 12x faster: 2.1 to 25.8 tokens a
             second (on a server).
           </p>
           {CACHE.map(([label, speed]) => (
@@ -200,7 +200,7 @@ export default function Gpt2SpeedApp({ api }: AppProps<NoArgs>) {
           </div>
         </div>
 
-        <p className="text-xs opacity-80">
+        <p className="text-xs">
           The race runs a JavaScript version of these two loops on random
           numbers. It does not run GPT-2 itself. One row is one token (a piece
           of a word) through a layer of 768 x 3,072 numbers, a size GPT-2 uses.{" "}

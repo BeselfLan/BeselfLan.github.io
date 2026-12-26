@@ -34,11 +34,14 @@ export function useRace(api: Pick<AppApi, "subscribeVisible">) {
       setState({ status: "failed" });
       return;
     }
-    // A window here cannot be minimised, so not visible means a hidden page.
+    // Not visible is a hidden page or a closing window: a window here cannot be
+    // minimised. Both end the race, and only the first has anything to say.
     const unsubscribe = api.subscribeVisible((visible) => {
       if (visible || end.current !== mine) return;
       stop();
-      setState({ status: "hidden" });
+      if (document.visibilityState === "hidden") {
+        setState({ status: "hidden" });
+      }
     });
     const mine = () => {
       worker.terminate();

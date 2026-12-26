@@ -20,7 +20,7 @@ test.afterEach(() => {
 
 const HEADING = "I made my GPT-2 program about 20x faster.";
 const INTRO =
-  "A 64-token run went from 13.4 s to 0.65 s on my laptop. It took several steps, and the first and biggest was swapping two loops. Race that one step on your device.";
+  "A 64-token run went from 13.4 s to 0.65 s on my laptop. It took several steps. Swapping two loops came first and helped most. Race that one step on your device.";
 const HINT = "The longer bar gets more math done in the same time.";
 const RESULT =
   /^(Swapped loops: \d+\.\dx the work in the same time, on this device\.|About the same on this device\.|Swapped loops: \d+\.\dx slower on this device\.)$/;
@@ -141,8 +141,27 @@ test("closing the window stops the worker", async ({ page }) => {
   await open(page);
   await raceButton(page).click();
   await workers(page).toBe(1);
+  // The window fades out after the press. Note whether it ever says the page
+  // was hidden while it does.
+  await page.evaluate((sentence) => {
+    const seen = window as unknown as { saidHidden: boolean };
+    seen.saidHidden = false;
+    new MutationObserver(() => {
+      if (document.body.textContent.includes(sentence)) seen.saidHidden = true;
+    }).observe(document.body, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+  }, HIDDEN);
   await appWindow(page).getByRole("button", { name: "Close" }).click();
   await expect.poll(() => page.workers().length, { timeout: 2000 }).toBe(0);
+  await expect(appWindow(page)).toHaveCount(0);
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { saidHidden: boolean }).saidHidden,
+    ),
+  ).toBe(false);
 });
 
 test("hiding the page throws the run away", async ({ page }) => {
@@ -245,12 +264,18 @@ for (const [width, height] of [
       await expectResult(page);
       expect(await top()).toBeCloseTo(before, 0);
     });
+
+    // axe skips what is scrolled out of sight, so the bottom is scanned too.
+    test("has no serious axe finding, top or bottom", async ({ page }) => {
+      await open(page);
+      const scope = { include: ['[data-window-id="gpt2-speed"]'] };
+      await expectNoSeriousAxe(page, "the top, before a race", scope);
+      const link = appWindow(page).getByRole("link", {
+        name: /optimization report/,
+      });
+      await link.scrollIntoViewIfNeeded();
+      await expect(link).toBeInViewport({ ratio: 0.99 });
+      await expectNoSeriousAxe(page, "the bottom, before a race", scope);
+    });
   });
 }
-
-test("has no serious axe finding before a press", async ({ page }) => {
-  await open(page);
-  await expectNoSeriousAxe(page, "before a race", {
-    include: ['[data-window-id="gpt2-speed"]'],
-  });
-});

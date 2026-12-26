@@ -35,7 +35,12 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
+
+/** Makes the document say the page is hidden or shown. */
+const page = (state: DocumentVisibilityState) =>
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue(state);
 
 const turn: RaceReport = {
   kind: "turn",
@@ -96,7 +101,7 @@ describe("before a press", () => {
     ).toBeTruthy();
     expect(
       screen.getByText(
-        "A 64-token run went from 13.4 s to 0.65 s on my laptop. It took several steps, and the first and biggest was swapping two loops. Race that one step on your device.",
+        "A 64-token run went from 13.4 s to 0.65 s on my laptop. It took several steps. Swapping two loops came first and helped most. Race that one step on your device.",
       ),
     ).toBeTruthy();
     expect(button().textContent).toBe("Race them");
@@ -104,6 +109,15 @@ describe("before a press", () => {
     expect(FakeWorker.made).toHaveLength(0);
     expect(status().textContent).toBe(HINT);
     expect(screen.queryByText(D5)).toBeNull();
+  });
+
+  it("names the size the cache figure was measured at", () => {
+    mount();
+    expect(
+      screen.getByText(
+        "A cache then made writing 48 tokens 12x faster: 2.1 to 25.8 tokens a second (on a server).",
+      ),
+    ).toBeTruthy();
   });
 
   it("links to the optimization report in a new tab", () => {
@@ -184,6 +198,7 @@ describe("a race", () => {
     press();
     const [worker] = FakeWorker.made;
     worker.send(turn);
+    page("hidden");
     setVisible(false);
     expect(worker.terminate).toHaveBeenCalled();
     expect(unsubscribe).toHaveBeenCalled();
@@ -191,6 +206,7 @@ describe("a race", () => {
     expect(bar(container, "swapped").count).toBe("0 rows");
     worker.send(done);
     expect(status().textContent).toBe(HIDDEN);
+    page("visible");
     setVisible(true);
     press();
     expect(FakeWorker.made).toHaveLength(2);
@@ -200,8 +216,20 @@ describe("a race", () => {
     const { setVisible } = mount();
     press();
     FakeWorker.made[0].send(done);
+    page("hidden");
     setVisible(false);
     expect(status().textContent).toContain(RESULT);
+  });
+
+  // A closing window counts as not visible while the page is still shown.
+  it("ends without a word when the window is closing", () => {
+    const { setVisible, unsubscribe } = mount();
+    press();
+    page("visible");
+    setVisible(false);
+    expect(FakeWorker.made[0].terminate).toHaveBeenCalled();
+    expect(unsubscribe).toHaveBeenCalled();
+    expect(status().textContent).not.toContain(HIDDEN);
   });
 
   it("ends when the window closes", () => {
