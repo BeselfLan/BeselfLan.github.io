@@ -159,11 +159,13 @@ cmp -s "$work/page-br.rest" "$work/page-none.rest" || fail "/ has other headers 
 [[ -n $(etag br) && $(etag br) != "$(etag none)" ]] || fail "the br copy has no ETag of its own"
 [[ $(get again br "/$script" -H "If-None-Match: $(etag br)") == 304 ]] || fail "the br copy is not revalidated"
 
-# A copy is not a file to ask for, and a 404 stays as it was.
-for path in "/$script.br" /no-such-page; do
+# A copy is not a file to ask for, and a 404 stays as it was. No cache may keep
+# one, under a hashed name either: a deploy or a rollback can bring a file back.
+for path in "/$script.br" /_next/static/chunks/no-such-file.js /no-such-page; do
   [[ $(get missing br "$path") == 404 ]] || fail "$path is not 404"
   encoded missing && fail "$path is encoded"
   cmp -s "$work/missing.body" "$work/plain-404.html" || fail "$path is not 404.html"
+  has missing 'cache-control: no-cache' || fail "a cache may keep the 404 of $path"
 done
 
 # A video has no copy, so a range of it stays byte for byte.

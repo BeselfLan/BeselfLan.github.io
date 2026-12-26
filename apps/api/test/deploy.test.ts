@@ -1,6 +1,7 @@
 import { execFile, spawnSync } from "node:child_process";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -1014,11 +1015,98 @@ describe("the site's headers", () => {
     expect(caddyfile.match(/precompressed/g)).toHaveLength(1);
   });
 
+  // CI has no Caddy image and skips "the site's Caddy" below, so the text of
+  // the rule is pinned here too.
+  it("lets a cache keep a hashed name for good only when it was found", () => {
+    // no-cache is the default, so an answer nobody thought of is not kept.
+    expect(caddyfile).toMatch(/^\theader Cache-Control "no-cache"$/m);
+    expect(caddyfile).toContain("@static path /_next/static/*");
+    expect(caddyfile).toMatch(
+      /header @static \{\s+match status 200 206 304\s+Cache-Control "public, max-age=31536000, immutable"\s+\}/,
+    );
+    expect(caddyfile.match(/immutable/g)).toHaveLength(1);
+    // A 416 has its Cache-Control taken off by the server, so it is set late.
+    expect(caddyfile).toMatch(
+      /header \{\s+match status 416\s+Cache-Control "no-cache"\s+\}/,
+    );
+    const [, errors] = caddyfile.split("handle_errors 404");
+    expect(errors).not.toContain("Cache-Control");
+  });
+
   it("answers a missing page with 404.html, and caches only hashed names for good", () => {
     expect(caddyfile).toContain("handle_errors 404");
     expect(caddyfile).toContain("public, max-age=31536000, immutable");
     expect(caddyfile).toContain('"no-cache"');
   });
+});
+
+// Real answers from the site's Caddyfile: the status decides what a cache may
+// keep, and only the server knows it. Not concurrent, so tempDir() is safe.
+describe.skipIf(!caddyImage)("the site's Caddy", () => {
+  const good = "public, max-age=31536000, immutable";
+  const file = "/_next/static/a.js";
+  // Request line, one more header, then the status and Cache-Control expected.
+  const cases: [string, string, number, string][] = [
+    [`GET ${file}`, "", 200, good],
+    [`GET ${file}`, "Range: bytes=0-0", 206, good],
+    [`GET ${file}`, "If-None-Match: *", 304, good],
+    [`GET ${file}`, "Range: bytes=99-", 416, "no-cache"],
+    [`GET ${file}`, 'If-Match: "other"', 412, "no-cache"],
+    ["GET /_next/static/gone.js", "", 404, "no-cache"],
+    [`POST ${file}`, "", 405, "no-cache"],
+    ["GET /_next/static/%00.js", "", 400, "no-cache"],
+    ["GET /_next/static/folder", "", 308, "no-cache"],
+    ["GET /404.html", "", 200, "no-cache"],
+    ["GET /gone", "", 404, "no-cache"],
+  ];
+
+  it("lets a cache keep a hashed file for good, and no error", () => {
+    const srv = tempDir();
+    mkdirSync(join(srv, "_next/static/folder"), { recursive: true });
+    writeFileSync(join(srv, file), "0123456789");
+    // Only a folder with an index is redirected to.
+    writeFileSync(join(srv, "_next/static/folder/index.html"), "folder");
+    writeFileSync(join(srv, "404.html"), "gone");
+    // Asked from inside the container: no published port and no network.
+    const ask = `caddy start --config /etc/caddy/Caddyfile >/dev/null 2>&1
+      while [ $# -gt 0 ]; do
+        { printf '%s HTTP/1.1\\r\\nHost: site\\r\\nConnection: close\\r\\n' "$1"
+          [ -z "$2" ] || printf '%s\\r\\n' "$2"
+          printf '\\r\\n'; } | nc 127.0.0.1 8080
+        echo
+        shift 2
+      done`;
+    const run = spawnSync(
+      "docker",
+      [
+        "run",
+        "--rm",
+        "--network",
+        "none",
+        "-v",
+        `${srv}:/srv:ro`,
+        "-v",
+        `${join(root, "deploy/web/Caddyfile")}:/etc/caddy/Caddyfile:ro`,
+        "caddy:2-alpine",
+        "sh",
+        "-c",
+        ask,
+        "sh",
+        ...cases.flatMap(([line, header]) => [line, header]),
+      ],
+      { encoding: "utf8" },
+    );
+    const answers = run.stdout.split(/^HTTP\/1\.1 /m).slice(1);
+    expect(
+      cases.map(([line, header], i) => [
+        line,
+        header,
+        Number(answers[i]?.slice(0, 3)),
+        /^cache-control: (.*?)\r?$/im.exec(answers[i] ?? "")?.[1],
+      ]),
+      run.stderr,
+    ).toEqual(cases);
+  }, 30_000);
 });
 
 describe("no domain is hard-coded", () => {
