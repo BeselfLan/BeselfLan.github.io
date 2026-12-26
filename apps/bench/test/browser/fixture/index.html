@@ -1,0 +1,52 @@
+<!doctype html>
+<!-- A small site with the markers the benchmark reads. -->
+<meta charset="utf-8" />
+<title>fixture</title>
+<body>
+  <script src="/big.js"></script>
+  <nav data-dock>
+    <button data-dock-app="slow" aria-label="Slow">Slow</button>
+    <button data-dock-app="crash" aria-label="Crash">Crash</button>
+    <button aria-controls="desktop-app-grid">Show Applications</button>
+  </nav>
+  <div id="grid"></div>
+  <script>
+    function open(id) {
+      const frame = document.createElement("div");
+      frame.dataset.windowId = id;
+      frame.innerHTML =
+        '<button aria-label="Close">x</button><div data-window-content></div>';
+      frame.firstChild.onclick = () => frame.remove();
+      document.body.append(frame);
+      const content = frame.lastChild;
+      if (id === "crash") {
+        content.innerHTML = '<div role="alert">This app crashed.</div>';
+        return;
+      }
+      // The skeleton first, as for an app whose code is not there yet.
+      content.innerHTML = "<div data-app-skeleton>loading</div>";
+      setTimeout(() => {
+        content.innerHTML = `<p>${id}</p>`;
+        if (id !== "projects") return;
+        content.innerHTML += "<button>Play demo</button>";
+        content.lastChild.onclick = () => open("video-player");
+      }, 200);
+    }
+    document.querySelectorAll("[data-dock-app]").forEach((button) => {
+      button.onclick = () => open(button.dataset.dockApp);
+    });
+    const grid = document.getElementById("grid");
+    document.querySelector("[aria-controls]").onclick = () => {
+      if (grid.firstChild) return grid.replaceChildren();
+      grid.innerHTML = '<button data-app-grid-tile="tile">Tile</button>';
+      grid.firstChild.onclick = () => {
+        grid.replaceChildren();
+        open("tile");
+      };
+    };
+    const query = new URLSearchParams(location.search);
+    const linked = ["slow", "crash", "projects", "gpt2-speed"];
+    if (linked.includes(query.get("app"))) open(query.get("app"));
+    if (query.get("app") === "post") fetch("/", { method: "POST" });
+  </script>
+</body>
