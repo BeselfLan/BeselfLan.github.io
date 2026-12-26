@@ -27,6 +27,9 @@ import { useScreenMode } from "./Screen";
 // - Settled means flat. Once the lid is open there is no perspective, no
 //   `preserve-3d` and no transform on the camera or the lid, because
 //   `Screen.toScreenPoint` reads the box's rect and a 3D context blurs text.
+// - The body (#193): the base has a front edge and a plate under the keyboard,
+//   and the lid has a front edge. The keyboard is hidden while the lid is
+//   closed, so it cannot show through; `laptopPose` says when it switches.
 // - `initial={false}` draws the pose from the first render, on the server too,
 //   so the server HTML is the closed laptop, and a remount at a later stage
 //   starts in that stage's pose.
@@ -65,11 +68,25 @@ export function Laptop({ children }: { children: ReactNode }) {
         style={flat ? undefined : PRESERVE_3D}
       >
         <div
-          data-laptop-deck=""
+          data-laptop-base=""
           aria-hidden="true"
-          className="boot-laptop-deck"
+          className="boot-laptop-base"
           hidden={flat}
-        />
+          style={flat ? undefined : PRESERVE_3D}
+        >
+          {/* Motion keeps the value itself, so the delay works when the base
+              comes back from `display: none`; a CSS transition would not. */}
+          <motion.div
+            data-laptop-deck=""
+            aria-hidden="true"
+            className="boot-laptop-deck"
+            hidden={flat}
+            initial={false}
+            animate={pose.deck}
+            transition={{ duration: 0, delay: pose.deckDelay }}
+          />
+          <div data-laptop-base-front="" className="boot-laptop-base-front" />
+        </div>
         <motion.div
           data-laptop-lid=""
           className="boot-laptop-lid"
@@ -86,6 +103,12 @@ export function Laptop({ children }: { children: ReactNode }) {
           >
             <span className="boot-laptop-wordmark">beself</span>
           </div>
+          <div
+            data-laptop-lid-edge=""
+            aria-hidden="true"
+            className="boot-laptop-lid-edge"
+            hidden={flat}
+          />
           {/* Firefox ignores `backface-visibility` on an element with no
               transform of its own and draws the bezel over the closed lid
               (#193). The transform must be gone once the lid is open. */}
@@ -108,11 +131,14 @@ export function Laptop({ children }: { children: ReactNode }) {
             </div>
           </div>
         </motion.div>
-        <div
+        <motion.div
           data-laptop-lip=""
           aria-hidden="true"
           className="boot-laptop-lip"
           hidden={fullscreen}
+          initial={false}
+          animate={pose.lip}
+          transition={pose.transition}
         />
       </motion.div>
       {/* It shows when the lid has finished closing: after the pose's own

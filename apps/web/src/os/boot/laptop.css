@@ -10,17 +10,24 @@
  * bezel padding) is inline in Laptop.tsx, so a jsdom test can read it; this
  * file is the static art and the layout.
  *
- * The camera and the lid must never get overflow, opacity, filter or
+ * The camera, the lid and the base must never get overflow, opacity, filter or
  * clip-path: each one flattens preserve-3d. The desk clips instead.
  *
- * The hideable parts (deck, lid back, lip, webcam) have no display rule here,
- * so the hidden attribute decides.
+ * The hideable parts (base, deck, lid back, lid edge, lip, webcam) have no
+ * display rule here, so the hidden attribute decides.
+ *
+ * No two faces share a plane, because coplanar faces flicker.
  */
 
 .boot-laptop {
   --boot-laptop-margin: 2vmin;
   --boot-laptop-bezel: clamp(8px, 1.4vmin, 20px);
   --boot-laptop-lip: clamp(6px, 1vmin, 12px);
+  /* The thickness of the lid and of the base, which is more than the lip. */
+  --boot-laptop-lid-t: clamp(5px, 0.9vmin, 10px);
+  --boot-laptop-base-t: clamp(10px, 1.8vmin, 20px);
+  /* For the 3D-only parts: a straight edge cannot follow a 14px corner. */
+  --boot-laptop-corner: 6px;
   /* A 16:10 slot, so Screen's 1440x900 box fills it with no letterbox. */
   --boot-laptop-screen-w: min(
     100vw - 2 * var(--boot-laptop-margin) - 2 * var(--boot-laptop-bezel),
@@ -62,9 +69,9 @@
 .boot-laptop-lid-back {
   position: absolute;
   inset: 0;
-  transform: rotateY(180deg);
+  transform: translateZ(calc(-1 * var(--boot-laptop-lid-t))) rotateY(180deg);
   backface-visibility: hidden;
-  border-radius: 14px 14px 4px 4px;
+  border-radius: var(--boot-laptop-corner) var(--boot-laptop-corner) 4px 4px;
   background:
     repeating-linear-gradient(
       90deg,
@@ -73,6 +80,19 @@
     ),
     linear-gradient(160deg, #3a3a42 0%, #25252b 55%, #1a1a1f 100%);
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
+}
+
+/* The lid's front edge when closed, from the bezel back to the cover. */
+.boot-laptop-lid-edge {
+  position: absolute;
+  bottom: 100%;
+  left: var(--boot-laptop-corner);
+  right: var(--boot-laptop-corner);
+  height: var(--boot-laptop-lid-t);
+  transform-origin: bottom center;
+  transform: rotateX(90deg);
+  backface-visibility: hidden;
+  background: linear-gradient(180deg, #4b4b55 0%, #2a2a30 100%);
 }
 
 /* Upright for someone looking at the closed laptop from the front. */
@@ -127,21 +147,45 @@
   background: linear-gradient(180deg, #d4d4da 0%, #9a9aa3 60%, #6d6d76 100%);
 }
 
-/* Lies toward the viewer from the hinge, the size of the lid. */
-.boot-laptop-deck {
+/* Lies toward the viewer from the hinge, the size of the lid. Its own fill is
+   the dark plate that shows while the keyboard is hidden. */
+.boot-laptop-base {
   position: absolute;
   left: 0;
   top: calc(100% - var(--boot-laptop-lip));
   width: 100%;
   height: calc(var(--boot-laptop-screen-h) + 2 * var(--boot-laptop-bezel));
   transform-origin: top center;
-  transform: translateY(2px) rotateX(90deg);
-  border-radius: 4px 4px 14px 14px;
+  transform: translateY(3px) rotateX(90deg);
+  border-radius: 4px 4px var(--boot-laptop-corner) var(--boot-laptop-corner);
+  background: #1b1b20;
+}
+
+/* The top face, 1px above the plate, so 2px under the closed lid. */
+.boot-laptop-deck {
+  position: absolute;
+  inset: 0;
+  transform: translateZ(1px);
+  border-radius: inherit;
   background: linear-gradient(180deg, #b9b9c1 0%, #a2a2ab 100%);
   box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.2);
 }
 
-/* The keys: two line grids crossing. */
+/* The base's front edge, hanging from the top face's near side. */
+.boot-laptop-base-front {
+  position: absolute;
+  top: 100%;
+  left: var(--boot-laptop-corner);
+  right: var(--boot-laptop-corner);
+  height: var(--boot-laptop-base-t);
+  transform-origin: top center;
+  transform: rotateX(-90deg);
+  backface-visibility: hidden;
+  border-radius: 0 0 4px 4px;
+  background: linear-gradient(180deg, #d4d4da 0%, #9a9aa3 60%, #6d6d76 100%);
+}
+
+/* The keys, set into the top face: two line grids crossing. */
 .boot-laptop-deck::before {
   content: "";
   position: absolute;
@@ -159,6 +203,9 @@
       #55555d calc(100% / 5 - 3px) calc(100% / 5)
     ),
     #2b2b31;
+  box-shadow:
+    inset 0 2px 5px rgb(0 0 0 / 0.55),
+    0 1px 0 rgb(255 255 255 / 0.35);
 }
 
 /* The trackpad. */

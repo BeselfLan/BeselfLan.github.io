@@ -40,6 +40,11 @@ describe("the server render is the closed laptop", () => {
     expect(html).toContain("rotateY(0deg)");
   });
 
+  it("hides the keyboard before any script runs", () => {
+    const html = renderToString(<Laptop>{null}</Laptop>);
+    expect(html).toContain("visibility:hidden");
+  });
+
   it("draws the deck and the lid back, which the settled laptop hides", () => {
     const html = renderToString(<Laptop>{null}</Laptop>);
     expect(html).toContain("data-laptop-deck");

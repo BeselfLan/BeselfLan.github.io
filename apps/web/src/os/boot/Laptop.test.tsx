@@ -192,6 +192,48 @@ describe("the bezel", () => {
   });
 });
 
+describe("the keyboard", () => {
+  it("the keyboard is hidden at off and shown from lid-opening", () => {
+    const expected = [
+      ["off", "hidden"],
+      ["lid-opening", "visible"],
+      ["power-on", "visible"],
+    ] as const;
+    for (const [stage, visibility] of expected) {
+      useOS.setState((s) => {
+        s.boot.stage = stage;
+      });
+      const view = mount();
+      expect(q("[data-laptop-deck]").style.visibility, stage).toBe(visibility);
+      view.unmount();
+    }
+  });
+});
+
+describe("the body", () => {
+  const PARTS = ["base", "base-front", "lid-edge"];
+
+  it("the body is there until the lid is open", () => {
+    mount();
+    for (const part of PARTS) {
+      expect(document.querySelector(`[data-laptop-${part}]`)).not.toBeNull();
+    }
+    const hideable = () => [
+      q("[data-laptop-base]"),
+      q("[data-laptop-lid-edge]"),
+    ];
+    for (const el of hideable()) {
+      expect(el.hasAttribute("hidden")).toBe(false);
+      expect(el.getAttribute("aria-hidden")).toBe("true");
+    }
+    setStage("power-on");
+    for (const el of hideable()) expect(el.hasAttribute("hidden")).toBe(true);
+    setStage("off");
+    act(() => media.set(true));
+    for (const el of hideable()) expect(el.hasAttribute("hidden")).toBe(true);
+  });
+});
+
 describe("fullscreen is only the screen", () => {
   beforeEach(() => {
     media = stubMedia(true);
