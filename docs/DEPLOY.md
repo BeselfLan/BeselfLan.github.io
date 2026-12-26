@@ -44,6 +44,7 @@ Commands say where they run. "Workstation" is your own machine, in a checkout of
 | `deploy/web/Dockerfile` | The site image: the static export, served by Caddy as a user that is not root. |
 | `deploy/web/Dockerfile.dockerignore` | The allowlist of what the site image's build may read. |
 | `deploy/web/Caddyfile` | The site image's own config: security headers, caching and the 404 page. |
+| `deploy/web/precompress.mts` | Run while the site image is built: a Brotli copy beside every text file. |
 | `deploy/vps-bootstrap.sh` | Prepares the VPS (section 3). |
 | `deploy/smoke.sh` | A local rehearsal of the API stack (section 15). |
 | `deploy/smoke-web.sh` | A local rehearsal of topology (b), with a browser (section 15). |
