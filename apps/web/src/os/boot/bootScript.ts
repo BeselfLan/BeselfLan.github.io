@@ -39,6 +39,18 @@ export const LOG_MAX_MS = 15000;
 /** How long the finished log stays on screen before the desktop fades in. */
 export const END_HOLD_MS = 1500;
 
+// A press during the boot makes the rest of it race past (ADR-0029). Override:
+// change the constants here and update the ADR.
+
+/** The remaining lines take this long together, at most. */
+export const HURRY_MAX_MS = 1200;
+/** Time per line when so few are left that the total above is no speed-up. */
+export const HURRY_LINE_MS = 40;
+/** The first fast line takes this many times as long as the last. */
+export const HURRY_RAMP = 4;
+/** How long a hurried log holds once it is finished. */
+export const HURRY_HOLD_MS = 250;
+
 export type BootStatus = "ok" | "info" | "warn" | "header" | "text";
 
 export type BootGroup =
@@ -241,6 +253,26 @@ function timeLines(lines: readonly Timed[], random: () => number): number[] {
     const delay = at - printed;
     printed = at;
     return delay;
+  });
+}
+
+/**
+ * When each of the `count` lines left prints, in ms from the press (ADR-0029).
+ * The time a line takes falls in a straight line, from HURRY_RAMP parts for the
+ * first to one part for the last, so the log speeds up. The times are not
+ * rounded: rounding would make some gaps grow by a millisecond.
+ */
+export function hurryTimes(count: number): number[] {
+  const total = Math.min(HURRY_MAX_MS, count * HURRY_LINE_MS);
+  const weights = Array.from(
+    { length: count },
+    (_, i) => HURRY_RAMP - ((HURRY_RAMP - 1) * i) / Math.max(1, count - 1),
+  );
+  const sum = weights.reduce((a, w) => a + w, 0);
+  let elapsed = 0;
+  return weights.map((w) => {
+    elapsed += w;
+    return (total * elapsed) / sum;
   });
 }
 
