@@ -24,7 +24,7 @@ and twelve tests sat through the real 15 s boot, plus one more in a
 2. **Four workers, tests in parallel.** `E2E_WORKERS` overrides it. One
    Playwright run at a time on a host.
 3. **The tests tagged `@dev` also run on `next dev`** (one project, `dev`,
-   two workers). Only the development build reports a shared or missing `key`,
+   three workers). Only the development build reports a shared or missing `key`,
    an unknown DOM prop, an attribute that differs in hydration, or a Strict
    Mode fault. The suite used to run wholly on `next dev`, so each surface of
    the site keeps at least one test there: the menus, the calendar, the toasts,

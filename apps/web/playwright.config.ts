@@ -58,8 +58,8 @@ const onExport = {
 const onDev = {
   name: "dev",
   grep: /@dev/,
-  // `next dev` grows as it compiles, so fewer browsers run beside it.
-  workers: 2,
+  // `next dev` grows as it compiles, so one browser fewer runs beside it.
+  workers: 3,
   timeout: DEV_TIMEOUT,
   use: { ...chrome, baseURL: devUrl },
 };
