@@ -56,6 +56,8 @@ const onExport = {
 const onDev = {
   name: "dev",
   testMatch: ["smoke.spec.ts", "dev.spec.ts"],
+  // `next dev` grows as it compiles, so fewer browsers run beside it.
+  workers: 2,
   timeout: DEV_TIMEOUT,
   use: { ...chrome, baseURL: devUrl },
 };
