@@ -174,20 +174,23 @@ export async function startExportServer(
 // -- The build must be there, and fresh -------------------------------------
 
 /**
- * The newest thing an export is made from. Folders count too, because a deleted
- * file changes no other file's time. Tests never ship, and `page.dev.tsx` is in
- * the test export only.
+ * What an export is made from: the newest of it, and every file's size and
+ * change time. Folders count towards the newest, because a deleted file changes
+ * no other file's time. Tests never ship, and `page.dev.tsx` is in the test
+ * export only.
  */
-async function newestSource(
-  webRoot: string,
-  folder: string,
-): Promise<{ file: string; mtimeMs: number }> {
+async function readSources(webRoot: string, folder: string) {
   const repoRoot = path.resolve(webRoot, "..", "..");
   const skip = folder === TEST_EXPORT ? /\.test\./ : /\.(test|dev)\./;
   let newest = { file: "", mtimeMs: 0 };
+  const files: [string, number, number][] = [];
   const consider = async (file: string) => {
-    const { mtimeMs } = await stat(file);
+    const info = await stat(file);
+    const { mtimeMs } = info;
     if (mtimeMs > newest.mtimeMs) newest = { file, mtimeMs };
+    if (info.isFile()) {
+      files.push([path.relative(repoRoot, file), info.size, info.ctimeMs]);
+    }
   };
   const walk = async (dir: string): Promise<void> => {
     await consider(dir);
@@ -203,27 +206,33 @@ async function newestSource(
   await consider(path.join(webRoot, "next.config.ts"));
   await consider(path.join(repoRoot, "package-lock.json"));
   return {
-    file: path.relative(repoRoot, newest.file),
-    mtimeMs: newest.mtimeMs,
+    newest: {
+      file: path.relative(repoRoot, newest.file),
+      mtimeMs: newest.mtimeMs,
+    },
+    files: files.sort(([a], [b]) => a.localeCompare(b)),
   };
 }
 
-// A build also reads the NEXT_PUBLIC_* variables and the app's .env files, which
-// no file time shows. So each build made here leaves a record of them beside the
-// export, tied to the index it was made with: an export built by hand since has
-// another index, and no record.
+// Two things no modification time shows: the NEXT_PUBLIC_* variables, and a file
+// put back with its old time (`cp -p`). So each build made here leaves a record
+// of the variables, the .env files and each source's size and change time, which
+// nothing can set back. The record is tied to the index it was made with: an
+// export built by hand since has another index, and no record.
 
-async function buildInputs(webRoot: string) {
+async function buildInputs(webRoot: string, folder: string) {
   const env = Object.entries(process.env)
     .filter(([name]) => name.startsWith("NEXT_PUBLIC_"))
     .sort();
-  // Names and times only: what a .env file holds is never read.
-  const files: [string, number][] = [];
+  // Names, sizes and times only: what a .env file holds is never read.
+  const envFiles: [string, number, number][] = [];
   for (const name of (await readdir(webRoot)).sort()) {
     if (!name.startsWith(".env")) continue;
-    files.push([name, (await stat(path.join(webRoot, name))).mtimeMs]);
+    const { size, ctimeMs } = await stat(path.join(webRoot, name));
+    envFiles.push([name, size, ctimeMs]);
   }
-  return { env, files };
+  const { files } = await readSources(webRoot, folder);
+  return { env, envFiles, files };
 }
 
 const recordPath = (webRoot: string, folder: string) =>
@@ -240,7 +249,7 @@ async function record(
     ) as { stamp: number; inputs: unknown };
     const index = await stat(path.join(webRoot, folder, "index.html"));
     if (stamp !== index.mtimeMs) return "none";
-    const now = await buildInputs(webRoot);
+    const now = await buildInputs(webRoot, folder);
     return JSON.stringify(inputs) === JSON.stringify(now) ? "same" : "changed";
   } catch {
     return "none";
@@ -256,10 +265,10 @@ async function staleness(
     () => null,
   );
   if (index === null) return `no ${folder}/index.html`;
-  const newest = await newestSource(webRoot, folder);
+  const { newest } = await readSources(webRoot, folder);
   if (newest.mtimeMs > index.mtimeMs) return `older than ${newest.file}`;
   if ((await record(webRoot, folder)) === "changed") {
-    return "built with other NEXT_PUBLIC_* values or .env files";
+    return "built from other files, .env files or NEXT_PUBLIC_* values";
   }
   return null;
 }
@@ -314,7 +323,7 @@ export async function ensureExport(
   ) {
     return "fresh";
   }
-  const inputs = await buildInputs(webRoot);
+  const inputs = await buildInputs(webRoot, folder);
   const started = new Date();
   await build(webRoot, folder);
   // The index takes the time the build began, so that a source edited while it

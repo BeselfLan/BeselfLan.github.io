@@ -155,6 +155,13 @@ test("an export is rebuilt after a changed build input, or an edit made while it
     await rm(local);
     expect(await ensure(), "no more .env.local").toBe("built");
 
+    // As `cp -p` of a saved copy does: the same size, and the old time back.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await writeFile(path.join(web, "public", "icon.svg"), "y");
+    await utimes(path.join(web, "public", "icon.svg"), OLD, OLD);
+    expect(await ensure(), "a file put back with its old time").toBe("built");
+    expect(await ensure()).toBe("fresh");
+
     // As after `npm run build` by hand, with who knows what set.
     await write(web, { [`${TEST_EXPORT}/index.html`]: "by hand" });
     expect(await ensure(), "an export built elsewhere").toBe("built");
