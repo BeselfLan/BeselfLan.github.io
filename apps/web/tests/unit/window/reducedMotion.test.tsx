@@ -13,9 +13,8 @@ import {
 } from "./mountLayer";
 
 // In its own file: motion reads the system preference once per module graph,
-// when it first needs it, and the shared stubMedia answers every query alike.
-// This stub answers per query, so the system asks to reduce motion while the
-// screen stays in laptop mode.
+// when it first needs it, and the shared stubMedia never asks to reduce motion.
+// This stub does, while the screen stays in laptop mode.
 
 let unregister: (() => void) | null = null;
 

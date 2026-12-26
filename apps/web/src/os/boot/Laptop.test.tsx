@@ -10,7 +10,7 @@ import {
   teardownBrowser,
 } from "../../../tests/unit/window/mountLayer";
 import { FULLSCREEN_QUERY } from "./mode";
-import { REDUCED_QUERY } from "./reducedMotion";
+import { REDUCED_QUERY } from "../store/reducedMotion";
 import type { BootStage } from "./stages";
 
 // The tree in the browser is the real Screen, so a remount shows in the count.

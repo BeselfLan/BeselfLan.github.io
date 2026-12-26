@@ -1,8 +1,9 @@
 "use client";
 
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useOS } from "../store";
+import { useOsReducedMotion } from "../store/reducedMotion";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { createToastQueue } from "./toasts";
@@ -33,10 +34,7 @@ export function Notifications() {
   useEffect(() => queue.start(), [queue]);
   const toasts = useSyncExternalStore(queue.subscribe, queue.get, queue.get);
 
-  const reducedSetting = useOS((s) => s.settings.reducedMotion);
-  const systemReduced = useReducedMotion();
-  const reduced =
-    reducedSetting === "on" || (reducedSetting === "system" && !!systemReduced);
+  const reduced = useOsReducedMotion();
 
   return (
     <section

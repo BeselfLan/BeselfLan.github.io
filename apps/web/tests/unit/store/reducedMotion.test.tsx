@@ -6,8 +6,8 @@ import {
   isReducedMotion,
   REDUCED_QUERY,
   systemReducesMotion,
-  useBootReducedMotion,
-} from "./reducedMotion";
+  useOsReducedMotion,
+} from "@/os/store/reducedMotion";
 
 type Setting = Settings["reducedMotion"];
 
@@ -70,10 +70,10 @@ describe("systemReducesMotion", () => {
   });
 });
 
-describe("useBootReducedMotion", () => {
+describe("useOsReducedMotion", () => {
   it("follows the system while the setting is system", () => {
     const media = stubReduced(false);
-    const { result } = renderHook(() => useBootReducedMotion());
+    const { result } = renderHook(() => useOsReducedMotion());
     expect(result.current).toBe(false);
     act(() => media.set(true));
     expect(result.current).toBe(true);
@@ -83,7 +83,7 @@ describe("useBootReducedMotion", () => {
 
   it("stops listening when it unmounts", () => {
     const media = stubReduced(false);
-    const { unmount } = renderHook(() => useBootReducedMotion());
+    const { unmount } = renderHook(() => useOsReducedMotion());
     expect(media.listeners.size).toBe(1);
     unmount();
     expect(media.listeners.size).toBe(0);
@@ -92,20 +92,20 @@ describe("useBootReducedMotion", () => {
   it("is true for 'on' while the query is false", () => {
     stubReduced(false);
     act(() => os.settings.update({ reducedMotion: "on" }));
-    const { result } = renderHook(() => useBootReducedMotion());
+    const { result } = renderHook(() => useOsReducedMotion());
     expect(result.current).toBe(true);
   });
 
   it("is false for 'off' while the query is true", () => {
     stubReduced(true);
     act(() => os.settings.update({ reducedMotion: "off" }));
-    const { result } = renderHook(() => useBootReducedMotion());
+    const { result } = renderHook(() => useOsReducedMotion());
     expect(result.current).toBe(false);
   });
 
   it("follows a change of the setting", () => {
     stubReduced(false);
-    const { result } = renderHook(() => useBootReducedMotion());
+    const { result } = renderHook(() => useOsReducedMotion());
     expect(result.current).toBe(false);
     act(() => os.settings.update({ reducedMotion: "on" }));
     expect(result.current).toBe(true);
@@ -113,7 +113,7 @@ describe("useBootReducedMotion", () => {
 
   it("does not throw without matchMedia", () => {
     vi.stubGlobal("matchMedia", undefined);
-    const { result } = renderHook(() => useBootReducedMotion());
+    const { result } = renderHook(() => useOsReducedMotion());
     expect(result.current).toBe(false);
   });
 });

@@ -6,7 +6,7 @@ import { useShallow } from "zustand/react/shallow";
 import "../boot/laptop.css";
 import { isShutDown, laptopPose, OPEN_POSE } from "../boot/laptopPose";
 import { PowerButton } from "../boot/PowerButton";
-import { useBootReducedMotion } from "../boot/reducedMotion";
+import { useOsReducedMotion } from "../store/reducedMotion";
 import { useOS } from "../store";
 import { bootContext } from "../store/boot";
 import { useScreenMode } from "./Screen";
@@ -45,7 +45,7 @@ export function Laptop({ children }: { children: ReactNode }) {
   // An object selector needs useShallow under zustand 5.
   const ctx = useOS(useShallow((s) => bootContext(s)));
 
-  const reduced = useBootReducedMotion();
+  const reduced = useOsReducedMotion();
   const shutDown = useOS((s) => isShutDown(s.boot));
 
   const pose = fullscreen ? OPEN_POSE : laptopPose(stage, ctx, { reduced });

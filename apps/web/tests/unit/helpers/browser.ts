@@ -23,6 +23,10 @@ export class FakeResizeObserver {
   }
 }
 
+/**
+ * Every query but the reduced-motion one answers `matches`, so a fullscreen
+ * screen does not also ask for less motion.
+ */
 export function stubMedia(matches: boolean) {
   const listeners = new Set<() => void>();
   const query = {
@@ -30,7 +34,14 @@ export function stubMedia(matches: boolean) {
     addEventListener: (_: string, cb: () => void) => listeners.add(cb),
     removeEventListener: (_: string, cb: () => void) => listeners.delete(cb),
   };
-  const matchMedia = vi.fn(() => query);
+  const still = {
+    matches: false,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+  const matchMedia = vi.fn((q?: string) =>
+    q?.includes("prefers-reduced-motion") ? still : query,
+  );
   vi.stubGlobal("matchMedia", matchMedia);
   return {
     matchMedia,

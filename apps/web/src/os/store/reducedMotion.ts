@@ -1,14 +1,16 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { useOS } from "../store";
-import type { Settings } from "../store/settings";
+import { useOS } from "./index";
+import type { Settings } from "./settings";
 
-// Reduced motion for the boot (plan 3.4, #14). One answer from the setting and
-// the system query: "on" and "off" win, and "system" follows the browser. Both
-// the mode choice (mode.ts) and the screens (BootScreens, Laptop) read it here.
-// Nothing runs at import, and the hook's server snapshot is false, so the
-// server HTML and the first client render agree.
+// Should motion be reduced? (plan 3.4, #14) One answer from the setting and the
+// system query: "on" and "off" win, and "system" follows the browser. The mode
+// choice (boot/mode.ts), the boot screens, the laptop and the desktop read it
+// here. Apps and WindowFrame use motion's `useReducedMotionConfig` instead: an
+// app may not read the store, and the window layer passes the setting on. Nothing
+// runs at import, and the hook's server snapshot is false, so the server HTML and
+// the first client render agree.
 
 export const REDUCED_QUERY = "(prefers-reduced-motion: reduce)";
 
@@ -37,8 +39,8 @@ function subscribe(onChange: () => void): () => void {
   return () => query.removeEventListener("change", onChange);
 }
 
-/** The flag the boot screens and the laptop use. False on the server. */
-export function useBootReducedMotion(): boolean {
+/** True to reduce motion. Follows both as they change. False on the server. */
+export function useOsReducedMotion(): boolean {
   const setting = useOS((s) => s.settings.reducedMotion);
   const system = useSyncExternalStore(
     subscribe,

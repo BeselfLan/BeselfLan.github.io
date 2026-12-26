@@ -1,11 +1,12 @@
 "use client";
 
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
 import { useEffect, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { dockApps } from "../apps/registry";
 import type { AnyAppDefinition } from "../apps/types";
 import { focusedWindow, isAppRunning, os, useOS } from "../store";
+import { useOsReducedMotion } from "../store/reducedMotion";
 import type { ScreenMode } from "../store/windows";
 import { Icon } from "../ui/Icon";
 import { Tooltip } from "../ui/Tooltip";
@@ -96,10 +97,7 @@ function DockButton({
  */
 export function Dock() {
   const mode = useOS((s) => s.windows.mode);
-  const reducedSetting = useOS((s) => s.settings.reducedMotion);
-  const systemReduced = useReducedMotion();
-  const reduced =
-    reducedSetting === "on" || (reducedSetting === "system" && !!systemReduced);
+  const reduced = useOsReducedMotion();
   // dockEntries returns the registry's own objects, so useShallow can compare.
   const apps = useOS(useShallow((s) => dockEntries(s, dockApps)));
   const activitiesOpen = useOS((s) => s.shell.activitiesOpen);

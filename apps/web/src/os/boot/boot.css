@@ -7,7 +7,7 @@
  *
  * Each stage mounts and unmounts its own screen, so every animation runs once
  * from its first frame, and its length is set inline (animation-duration) from
- * the stage table. Reduced motion is decided in JS (useBootReducedMotion), so
+ * the stage table. Reduced motion is decided in JS (useOsReducedMotion), so
  * the setting's "on" and "off" count as well as the system query: the power-on
  * view leaves out the animated classes and the scanlines. The progress bar and
  * the fade-out say what is happening, and an opacity change is not movement,

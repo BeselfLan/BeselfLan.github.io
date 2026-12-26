@@ -1,10 +1,11 @@
 "use client";
 
-import { MotionConfig, motion, useReducedMotion } from "motion/react";
+import { MotionConfig, motion } from "motion/react";
 import { useRef, useState, useSyncExternalStore } from "react";
 import { topBar } from "../apps/extensions";
 import { getApp } from "../apps/registry";
 import { focusedWindow, os, useOS } from "../store";
+import { useOsReducedMotion } from "../store/reducedMotion";
 import { Button } from "../ui/Button";
 import type { AnchorRect } from "../ui/placement";
 import { REDUCED_MOTION } from "../window/windowMotion";
@@ -78,9 +79,7 @@ function anchorOf(el: HTMLElement): AnchorRect {
  */
 export function TopBar() {
   const reducedSetting = useOS((s) => s.settings.reducedMotion);
-  const systemReduced = useReducedMotion();
-  const reduced =
-    reducedSetting === "on" || (reducedSetting === "system" && !!systemReduced);
+  const reduced = useOsReducedMotion();
 
   const activitiesOpen = useOS((s) => s.shell.activitiesOpen);
   // From the store and not `useScreenMode()`, which needs matchMedia.
