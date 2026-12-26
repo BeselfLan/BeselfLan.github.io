@@ -24,6 +24,9 @@ unset API_SITE WEB_SITE WEB_IMAGE NEXT_PUBLIC_API_URL HTTP_PORT HTTPS_PORT \
   PUBLIC_MEDIA_BASE_URL CORS_ORIGINS API_IMAGE MEDIA_HOST_DIR EDGE_NETWORK \
   RESEND_API_KEY CONTACT_TO CONTACT_FROM ADMIN_TOKEN DMOJ_USER GITHUB_USER \
   MEDIA_SYNC_TARGET COMPOSE_FILE COMPOSE_PROFILES COMPOSE_PROJECT_NAME
+# A local image needs no provenance attestation, and making one takes time. Not
+# `provenance: false` in a Compose file: that needs a newer Compose than CI's.
+export BUILDX_NO_DEFAULT_ATTESTATIONS=1
 
 # Refused before anything runs: a port below 1024 is a host service's.
 if [[ -n ${SMOKE_PORT:-} ]] && { ! [[ $SMOKE_PORT =~ ^[0-9]+$ ]] || ((10#$SMOKE_PORT < 1024 || 10#$SMOKE_PORT > 65535)); }; then
@@ -107,6 +110,66 @@ asset=$(grep -o '/_next/static/[^"]*\.js' "$work/index.html" | sed -n 1p) || tru
 curl -sS -o /dev/null -D "$work/asset.headers" -H "Host: web.localhost:$port" "$api$asset" || fail "$asset did not answer"
 grep -qi '^cache-control: public, max-age=31536000, immutable' "$work/asset.headers" || fail "$asset is not immutable"
 grep -qi '^cache-control: no-cache' "$work/index.headers" || fail "/ is not no-cache"
+
+# 4a. Encodings: the ready-made Brotli copy for who takes br, gzip or plain
+# bytes for who does not, and only the encoding differs. The largest script,
+# because a small one has no copy.
+script=$(compose exec -T web sh -c 'cd /srv && ls -S _next/static/chunks/*.js | sed -n 1p') || fail "no script in the image"
+compose exec -T web cat "/srv/$script" >"$work/plain.js" || fail "cannot read $script"
+compose exec -T web cat /srv/404.html >"$work/plain-404.html" || fail "cannot read 404.html"
+# get <name> <Accept-Encoding> <path> [curl option...]: leaves <name>.body and
+# <name>.headers, and prints the status.
+get() {
+  local name=$1 accept=$2 path=$3
+  shift 3
+  curl -sS -o "$work/$name.body" -D "$work/$name.headers" -w '%{http_code}' \
+    -H "Host: web.localhost:$port" -H "Accept-Encoding: $accept" "$@" "$api$path"
+}
+# has <name> <header line>: the whole line, in any case.
+has() { tr -d '\r' <"$work/$1.headers" | grep -qixF -- "$2"; }
+encoded() { grep -qi '^content-encoding:' "$work/$1.headers"; }
+etag() { tr -d '\r' <"$work/$1.headers" | sed -n 's/^[Ee][Tt]ag: //p'; }
+browser='gzip, deflate, br, zstd'
+for row in "br|$browser" 'gzip|gzip' 'none|identity'; do
+  want=${row%%|*}
+  accept=${row#*|}
+  [[ $(get "$want" "$accept" "/$script") == 200 ]] || fail "$script ($accept) is not 200"
+  if [[ $want == none ]]; then
+    encoded none && fail "$script is encoded for identity"
+  else
+    has "$want" "content-encoding: $want" || fail "$script ($accept) is not $want"
+  fi
+  has "$want" 'content-type: text/javascript; charset=utf-8' || fail "$script ($accept) has the wrong type"
+  has "$want" 'cache-control: public, max-age=31536000, immutable' || fail "$script ($accept) is not immutable"
+  has "$want" 'vary: Accept-Encoding' || fail "$script ($accept) sends no Vary"
+  node -e 'const fs=require("fs"),z=require("zlib");const [f,how]=process.argv.slice(1);const b=fs.readFileSync(f);process.stdout.write(how==="br"?z.brotliDecompressSync(b):how==="gzip"?z.gunzipSync(b):b)' \
+    "$work/$want.body" "$want" >"$work/unpacked.js" || fail "$script ($want) does not unpack"
+  cmp -s "$work/unpacked.js" "$work/plain.js" || fail "$script ($want) has other bytes than the file"
+done
+
+# The page: the same headers whatever the encoding.
+[[ $(get page-br br /) == 200 && $(get page-none identity /) == 200 ]] || fail "/ is not 200"
+has page-br 'content-encoding: br' || fail "/ is not br"
+for name in page-br page-none; do
+  grep -viE '^(content-encoding|content-length|etag|accept-ranges|date):' "$work/$name.headers" | sort >"$work/$name.rest"
+done
+cmp -s "$work/page-br.rest" "$work/page-none.rest" || fail "/ has other headers with br"
+
+# Each encoding has its own ETag, and the copy's one is honoured.
+[[ -n $(etag br) && $(etag br) != "$(etag none)" ]] || fail "the br copy has no ETag of its own"
+[[ $(get again br "/$script" -H "If-None-Match: $(etag br)") == 304 ]] || fail "the br copy is not revalidated"
+
+# A copy is not a file to ask for, and a 404 stays as it was.
+for path in "/$script.br" /no-such-page; do
+  [[ $(get missing br "$path") == 404 ]] || fail "$path is not 404"
+  encoded missing && fail "$path is encoded"
+  cmp -s "$work/missing.body" "$work/plain-404.html" || fail "$path is not 404.html"
+done
+
+# A video has no copy, so a range of it stays byte for byte.
+[[ $(get video "$browser" /media/deadknight.mp4 -r 0-1023) == 206 ]] || fail "the site's video does not answer a Range with 206"
+[[ $(wc -c <"$work/video.body") -eq 1024 ]] || fail "the site's video range is not 1024 bytes"
+encoded video && fail "the site's video is encoded"
 
 # 5. Range: Caddy answers 206 with the right headers.
 range=$(curl -sS -o /dev/null -D - -r 0-1023 "$api/media/files/deadknight.mp4") || fail "the Range request failed"
