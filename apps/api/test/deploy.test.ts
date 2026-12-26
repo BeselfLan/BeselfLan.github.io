@@ -581,6 +581,34 @@ describe("the API image", () => {
     for (const install of installs) expect(install).toContain("--omit=dev");
   });
 
+  it("removes what the site needs to build and the API only to compile", () => {
+    // npm keeps a package that any workspace lists under `dependencies`, even
+    // with --omit=dev, so each one the site shares with the API's
+    // devDependencies has to be removed here.
+    const json = (file: string) =>
+      JSON.parse(read(file)) as {
+        dependencies: Record<string, string>;
+        devDependencies: Record<string, string>;
+      };
+    const site = json("apps/web/package.json").dependencies;
+    const shared = Object.keys(
+      json("apps/api/package.json").devDependencies,
+    ).filter((name) => name in site);
+    expect(shared).toContain("typescript");
+    const removed = last
+      .flatMap((l) => l.split("&&"))
+      .filter((c) => c.includes("rm -rf "))
+      .flatMap((c) => c.split(/\s+/));
+    for (const name of shared) {
+      const scope = name.split("/")[0];
+      expect(
+        removed.includes(`node_modules/${name}`) ||
+          removed.includes(`node_modules/${scope}`),
+        name,
+      ).toBe(true);
+    }
+  });
+
   it("installs only the API workspace", () => {
     for (const l of lines.filter((l) => l.includes("npm ci"))) {
       expect(l).toContain("--workspace api");
@@ -754,6 +782,29 @@ describe("the site image", () => {
     const arg = build.findIndex((l) => l.startsWith("ARG NEXT_PUBLIC_API_URL"));
     // Above the install, every change of origin would run the install again.
     expect(arg).toBeGreaterThan(install);
+  });
+
+  it("has what its build needs under dependencies", () => {
+    // The image installs with --omit=dev. Without one of these, `next build`
+    // downloads an unpinned copy, or fails.
+    const { dependencies, devDependencies } = JSON.parse(
+      read("apps/web/package.json"),
+    ) as {
+      dependencies: Record<string, string>;
+      devDependencies: Record<string, string>;
+    };
+    for (const name of [
+      "@tailwindcss/oxide",
+      "@tailwindcss/turbopack",
+      "tailwindcss",
+      "typescript",
+      "@types/node",
+      "@types/react",
+      "@types/react-dom",
+    ]) {
+      expect(Object.keys(dependencies), name).toContain(name);
+      expect(Object.keys(devDependencies), name).not.toContain(name);
+    }
   });
 
   it("copies only an allowlist out of the repo root", () => {

@@ -17,10 +17,16 @@ COPY packages/content/src/schema.ts packages/content/src/
 RUN npm run build --workspace api
 
 FROM manifests AS runtime
+# The site needs TypeScript and the Node types to build, so they are in its
+# `dependencies`. npm marks "dev" for the whole repo, not per workspace, so
+# --omit=dev keeps them here too: the last RUN removes them. The API runs
+# compiled JavaScript and needs neither.
 # production turns the API's own file fallback off; Caddy serves the files.
 ENV NODE_ENV=production PORT=8080 MEDIA_DIR=/media
 RUN --mount=type=cache,target=/root/.npm npm ci --workspace api --omit=dev --ignore-scripts --no-audit --no-fund \
- && mkdir -p /media && chown node:node /media
+ && mkdir -p /media && chown node:node /media \
+ && rm -rf node_modules/typescript node_modules/@types node_modules/undici-types \
+      node_modules/.bin/tsc node_modules/.bin/tsserver
 COPY --from=build /app/apps/api/dist apps/api/dist
 USER node
 EXPOSE 8080
