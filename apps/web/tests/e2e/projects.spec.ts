@@ -1,9 +1,11 @@
+import { content } from "@beself/content";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { expectNoSeriousAxe } from "./axe";
 
 // The Projects window in Chromium: the chips, the count, the selection and the
 // entry icons (#82), the 3D ring with its buttons and clicks (#94), its wheel,
-// drag and keys (#95), and the detail panel with Play (#117).
+// drag and keys (#95), the detail panel with Play (#117), and the row of
+// buttons under the title (#199).
 
 test.setTimeout(60_000); // The first request compiles the route.
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -605,6 +607,102 @@ test("Play says Demo offline when the media is unavailable", async ({
   await play(page).locator("xpath=..").hover();
   await expect(page.getByRole("tooltip")).toHaveText("Demo offline");
 });
+
+// The row of buttons under the title (#199).
+
+const actions = (page: Page) => panel(page).locator("[data-entry-actions]");
+
+test("the keyboard runs GPT-2's speed test from under the title", async ({
+  page,
+}) => {
+  await openProjects(page, "&item=gpt2-cpp");
+  const run = actions(page).getByRole("button", {
+    name: "Run the speed test",
+    exact: true,
+  });
+  const firstTech = panel(page)
+    .getByRole("group", { name: "Built with" })
+    .getByRole("button")
+    .first();
+  await panel(page).getByRole("button", { name: "Close details" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(run).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(firstTech).toBeFocused();
+
+  const above = await settle(run);
+  const below = await settle(firstTech);
+  expect(above.y + above.height).toBeLessThanOrEqual(below.y);
+
+  await page.keyboard.press("Shift+Tab");
+  await expect(run).toBeFocused();
+  await page.keyboard.press("Enter");
+  const speed = page.locator('[data-window-id="gpt2-speed"]');
+  await expect(speed).toBeVisible({ timeout: 15_000 });
+  await expect(
+    speed.getByRole("button", { name: "Race them", exact: true }),
+  ).toBeVisible({ timeout: 15_000 });
+});
+
+test("Open website opens the Browser, and the Website link a new tab", async ({
+  page,
+}) => {
+  // The real site is never asked. The context's route, because a page's route
+  // does not cover a new tab.
+  const site = "https://knockouts.vercel.app/";
+  await page
+    .context()
+    .route(`${site}**`, (route) =>
+      route.fulfill({ contentType: "text/html", body: "<p>stub</p>" }),
+    );
+  await openProjects(page, "&item=trivia-knockouts");
+  const browser = page.locator('[data-window-id="browser"]');
+
+  const [tab] = await Promise.all([
+    page.context().waitForEvent("page"),
+    panel(page).getByRole("link", { name: "Website" }).click(),
+  ]);
+  await expect(tab).toHaveURL(site);
+  await expect(browser).toHaveCount(0);
+  await tab.close();
+
+  await actions(page)
+    .getByRole("button", { name: "Open website", exact: true })
+    .click();
+  await expect(browser).toBeVisible({ timeout: 15_000 });
+  await expect(browser.locator("[data-titlebar]")).toContainText(
+    "Trivia Game (knockouts)",
+  );
+  await expect(browser.locator("iframe")).toHaveAttribute("src", site);
+});
+
+// The longest title among the entries that have a row, so the one most likely
+// to push the row down.
+const longestWithRow = content.entries
+  .filter((e) => e.launch || e.embed || e.media?.video)
+  .sort((a, b) => b.title.length - a.title.length)[0].id;
+
+for (const size of [
+  { width: 1440, height: 900 },
+  { width: 390, height: 844 },
+]) {
+  test(`the buttons are in view without scrolling at ${size.width}x${size.height}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(size);
+    for (const id of ["gpt2-cpp", "deadknight", longestWithRow]) {
+      await openProjects(page, `&item=${id}`);
+      await settle(panel(page));
+      const buttons = actions(page).getByRole("button");
+      await expect(buttons.first()).toBeVisible();
+      for (const found of await buttons.all()) {
+        // Not 1: on the scaled screen a button that is wholly in view can
+        // measure 0.9999998.
+        await expect(found).toBeInViewport({ ratio: 0.999 });
+      }
+    }
+  });
+}
 
 // The demo window (#118). It reuses the fixture manifest above, so no demo file
 // has to exist: the fixture's source type is one the browser rejects without a
