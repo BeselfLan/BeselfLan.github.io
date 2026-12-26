@@ -231,7 +231,7 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml -f deploy/doc
 BUILDX_NO_DEFAULT_ATTESTATIONS=1 docker compose --env-file deploy/.env -f deploy/docker-compose.yml -f deploy/docker-compose.local.yml -f deploy/docker-compose.web.yml build api web
 ```
 
-`BUILDX_NO_DEFAULT_ATTESTATIONS=1` leaves out the provenance attestation, which an image that no registry holds does not need, and saves a little time.
+`BUILDX_NO_DEFAULT_ATTESTATIONS=1` leaves out the provenance attestation, which an image that no registry holds does not need. It takes a few tenths of a second off writing the image.
 
 **The compiler's cache.** The site's build keeps `apps/web/.next/cache` in a BuildKit cache mount on the machine that builds, so a later build compiles only what changed. There is one cache for each API origin, and a changed `package-lock.json` empties it. `--no-cache` does **not** empty it. To build with an empty one:
 
