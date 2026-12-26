@@ -35,3 +35,6 @@ needs are already installed there.
   an image. Nothing in the build stops it.
 - The types packages and TypeScript stay under `dependencies` of `apps/web`:
   Next asks for them even when it does not check.
+- With the other changes of #216, build plus container swap after a source
+  change takes about 7 to 8 s, as the median of repeated deploys. The first
+  one after a pause took 9 to 13 s, and why is not established.

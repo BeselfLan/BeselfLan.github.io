@@ -241,6 +241,8 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml -f deploy/doc
 
 That empties this site's cache only, while `docker builder prune` would hit every project on the host. BuildKit may delete a cache that was unused for two days: one build is then slow, and nothing else changes.
 
+**How long it takes.** On the host where this was measured, build plus container swap after a source change took about 7 to 8 s, as the median of repeated deploys (7.2 and 7.7 s in two measurements). The first one after a pause took 9 to 13 s, and why is not established.
+
 **Workstation:** tag each image with the commit, and copy it across. Use one tag per commit, so a rollback is the previous tag.
 
 ```sh
@@ -462,6 +464,8 @@ Run these from the workstation, and read each answer.
    ```sh
    curl -sI https://example.com/
    ```
+
+   An error under `/_next/static/` answers `no-cache`, not `immutable`: a cache that kept a "missing" for a year would not see the file come back with a deploy or a rollback.
 
 5. **(b): Brotli.** A script arrives ready compressed. Take the path of any large script from the browser's network panel, under `/_next/static/`, and the output has a `content-encoding: br` line:
 
