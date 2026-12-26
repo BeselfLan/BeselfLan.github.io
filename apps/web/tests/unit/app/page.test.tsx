@@ -93,15 +93,26 @@ describe("the page", () => {
     unmount();
   });
 
-  it("asks for an idle moment on the desktop only", () => {
+  it("asks for an idle moment on the desktop only", async () => {
     const { unmount } = render(<Home />);
     expect(requestIdle).not.toHaveBeenCalled();
     toDesktop();
+    // The installer is its own chunk.
+    await act(() => vi.dynamicImportSettled());
     expect(requestIdle).toHaveBeenCalledTimes(1);
     expect(cancelIdle).not.toHaveBeenCalled();
 
     act(() => os.boot.restart());
     expect(cancelIdle).toHaveBeenCalledWith(7);
+    unmount();
+  });
+
+  it("installs nothing when the desktop goes before the installer lands", async () => {
+    const { unmount } = render(<Home />);
+    toDesktop();
+    act(() => os.boot.restart());
+    await act(() => vi.dynamicImportSettled());
+    expect(requestIdle).not.toHaveBeenCalled();
     unmount();
   });
 

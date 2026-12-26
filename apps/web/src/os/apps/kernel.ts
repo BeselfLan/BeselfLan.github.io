@@ -6,12 +6,30 @@ import { installFramePresses } from "../input/frames";
 import { installShortcuts } from "../input/shortcuts";
 import { os, useOS } from "../store";
 import { applyDeepLink, startUrlSync } from "./deepLink";
-import { installPreloads, preloadLinkedApp } from "./preload";
-import { appLookup } from "./registry";
+import { preloadLinkedApp } from "./preload";
+import { appLookup, apps } from "./registry";
 
 // At module level, so a link's app starts downloading when this script runs,
 // before React hydrates and opens its window.
 if (typeof window !== "undefined") preloadLinkedApp(window.location.search);
+
+/**
+ * `installPreloads`, whose code comes with the desktop and not with the first
+ * load. If that fetch fails there are no early fetches, and an open still works.
+ */
+function installPreloadsLater(): () => void {
+  let gone = false;
+  let uninstall: (() => void) | undefined;
+  void import("./preloadDesktop")
+    .then(({ installPreloads }) => {
+      if (!gone) uninstall = installPreloads(apps);
+    })
+    .catch(() => {});
+  return () => {
+    gone = true;
+    uninstall?.();
+  };
+}
 
 /**
  * What the page runs once so the OS works: the app lookup, the deep link in
@@ -40,7 +58,7 @@ export function useKernel(): void {
     const uninstall = [
       installShortcuts(),
       installFramePresses(),
-      installPreloads(),
+      installPreloadsLater(),
     ];
     return () => uninstall.forEach((off) => off());
   }, [desktop]);

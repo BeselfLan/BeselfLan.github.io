@@ -36,7 +36,8 @@ chunk that did not load showed the crash again.
    is forgotten. The error is state of the one mounted window: an early fetch
    that failed never crashes a later open, and a closed window hears nothing.
    Reload downloads again.
-3. **When code is fetched early** (`os/apps/preload.ts`):
+3. **When code is fetched early** (`os/apps/preload.ts` for the link,
+   `os/apps/preloadDesktop.ts` for the other two):
 
    | what               | when                                           | with saveData |
    | ------------------ | ---------------------------------------------- | ------------- |
@@ -65,7 +66,14 @@ chunk that did not load showed the crash again.
    GPT-2 Speed Test 3.2, About 2.1, Browser 2.1, Video Player 1.3, Hello 1.1.
    Leaving out the three least likely would save 5.6 KB and leave phones, which
    have no hover, with a skeleton. Override: a list of ids to skip.
-6. **Loading an app's code starts nothing.** Early fetches run no app code
+6. **The desktop's two fetches are a chunk of their own**, imported by the
+   kernel when the desktop shows. With them in the first load it grew by about
+   0.57 KB gzip, over the 0.5 KB the issue allows; with them apart it grows by
+   about 0.42. The price is one request of under 1 KB on the desktop, and no
+   fetch on pointer or focus until it lands. The file imports types only and
+   takes the apps as an argument, because a value shared with the first load
+   costs that load an export. Override: import it statically in `kernel.ts`.
+7. **Loading an app's code starts nothing.** Early fetches run no app code
    beyond module start-up, never delay the first paint and never raise an
    unhandled rejection. `tests/unit/apps/moduleStart.test.ts` checks every
    registered app for a worker, a request, a frame, a timer loop or a listener

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { installPreloads, preloadLinkedApp } from "@/os/apps/preload";
+import { preloadLinkedApp } from "@/os/apps/preload";
+import { installPreloads } from "@/os/apps/preloadDesktop";
 import { apps, getApp } from "@/os/apps/registry";
 import type { AnyAppDefinition } from "@/os/apps/types";
 
