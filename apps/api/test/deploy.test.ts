@@ -859,6 +859,18 @@ describe("the site image", () => {
     expect(
       build.findIndex((l) => l.startsWith("ARG CLEAR_NEXT_CACHE")),
     ).toBeGreaterThan(-1);
+    // Without any of these a build still passes, so nobody would notice: the
+    // cache is emptied on request and by a changed lockfile, which is then
+    // remembered, and answers to `fetch` are never kept.
+    for (const text of [
+      '[ -z "$CLEAR_NEXT_CACHE" ]',
+      "cmp -s /app/package-lock.json .next/cache/package-lock.json",
+      "rm -rf .next/cache/*",
+      "cp /app/package-lock.json .next/cache/",
+      "rm -rf .next/cache/fetch-cache",
+    ]) {
+      expect(run, text).toContain(text);
+    }
     expect(run.indexOf("precompress.mts out")).toBeGreaterThan(
       run.indexOf("next build"),
     );
