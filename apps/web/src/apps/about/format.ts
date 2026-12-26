@@ -25,9 +25,12 @@ export function handleOf(url: string): string {
   }
 }
 
-/** A link as it reads on a card: no protocol and no trailing slash. */
+/** A link as it reads on a card: no protocol, `www.` or trailing slash. */
 export function bareUrl(url: string): string {
-  return url.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").replace(/\/+$/, "");
+  return url
+    .replace(/^[a-z][a-z0-9+.-]*:\/\//i, "")
+    .replace(/^www\./i, "")
+    .replace(/\/+$/, "");
 }
 
 /**

@@ -37,7 +37,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 function ExternalLink({ href }: { href: string }) {
   return (
     <a href={href} target="_blank" rel="noopener noreferrer" className={LINK}>
-      {bareUrl(href)}
+      {bareUrl(href)} <span className="sr-only">(opens in a new tab)</span>
     </a>
   );
 }
@@ -122,6 +122,11 @@ export function ProfileCard({
           <Row label="GitHub">
             <ExternalLink href={profile.github} />
           </Row>
+          {profile.linkedin && (
+            <Row label="LinkedIn">
+              <ExternalLink href={profile.linkedin} />
+            </Row>
+          )}
           <Row label="Site">
             <ExternalLink href={profile.site} />
           </Row>

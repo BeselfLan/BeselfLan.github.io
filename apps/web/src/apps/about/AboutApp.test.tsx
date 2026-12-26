@@ -20,6 +20,7 @@ const PROFILE: Profile = {
   location: "Testville",
   email: "ada@example.com",
   github: "https://github.com/ada-park",
+  linkedin: "https://www.linkedin.com/in/ada-park/",
   site: "https://ada.example.com",
   summary: ["Summary one", "Summary two"],
   spokenLanguages: [],
@@ -177,19 +178,37 @@ describe("the card follows the profile", () => {
     expect(q("[data-about-tile]")!.getAttribute("aria-hidden")).toBe("true");
   });
 
-  it("links the email, GitHub and the site", () => {
+  it("links the email, GitHub, LinkedIn and the site", () => {
     mount();
     const mail = screen.getByRole("link", { name: "ada@example.com" });
     expect(mail.getAttribute("href")).toBe("mailto:ada@example.com");
 
-    const github = screen.getByRole("link", { name: "github.com/ada-park" });
-    const site = screen.getByRole("link", { name: "ada.example.com" });
+    const [github, linkedin, site] = [
+      "github.com/ada-park",
+      "linkedin.com/in/ada-park",
+      "ada.example.com",
+    ].map((text) =>
+      screen.getByRole("link", { name: `${text} (opens in a new tab)` }),
+    );
     expect(github.getAttribute("href")).toBe("https://github.com/ada-park");
+    expect(linkedin.getAttribute("href")).toBe(
+      "https://www.linkedin.com/in/ada-park/",
+    );
     expect(site.getAttribute("href")).toBe("https://ada.example.com");
-    for (const link of [github, site]) {
+    for (const link of [github, linkedin, site]) {
       expect(link.getAttribute("target")).toBe("_blank");
-      expect(link.getAttribute("rel")).toContain("noopener");
+      expect(link.getAttribute("rel")).toBe("noopener noreferrer");
     }
+    const labels = [...q("[data-about-card] dl")!.querySelectorAll("dt")].map(
+      (dt) => dt.textContent,
+    );
+    expect(labels).toEqual(["Location", "Email", "GitHub", "LinkedIn", "Site"]);
+  });
+
+  it("has no LinkedIn row when the profile has no address", () => {
+    mount(fakeContent({ profile: { linkedin: undefined } }));
+    expect(screen.queryByText("LinkedIn")).toBeNull();
+    expect(screen.queryByRole("link", { name: /linkedin/ })).toBeNull();
   });
 
   it("follows a different profile", () => {
@@ -344,6 +363,25 @@ describe("the real content renders, with no phone number", () => {
   function mountReal() {
     return mount(staticContent);
   }
+
+  it("shows the LinkedIn address and the bouldering hobby", () => {
+    mountReal();
+    expect(
+      screen
+        .getByRole("link", { name: /^linkedin\.com\/in\/beselflan / })
+        .getAttribute("href"),
+    ).toBe("https://www.linkedin.com/in/beselflan/");
+    const hobby = q('[data-hobby="bouldering"]')!;
+    expect(within(hobby).getByText("Since 2026")).toBeTruthy();
+    expect(
+      within(hobby)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual([
+      "Started in August 2026 and climb at Basecamp's Queens Campus",
+      "Currently climbing green and blue tag problems",
+    ]);
+  });
 
   it("shows every record the content package has", () => {
     mountReal();
