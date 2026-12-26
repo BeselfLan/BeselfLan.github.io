@@ -5,8 +5,8 @@ import { defineApp } from "@/os/apps/types";
 // entries that have `embed`, never an address from the URL or the visitor.
 //
 // registry.ts imports this file into the page's first chunk, so it imports only
-// the app loader and the contract. `parse` therefore checks an id's shape and not
-// the list, which the component does, with the content.
+// the app loader and the contract. `parse` therefore checks an id's shape and
+// not the list, which the component does, with the content.
 
 /** `site` is the id of the entry whose site to show; unset is the start page. */
 export interface BrowserArgs {

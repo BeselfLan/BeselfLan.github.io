@@ -7,8 +7,8 @@ import { defineApp, type NoArgs } from "@/os/apps/types";
 // has no Minimise: there would be nothing to bring it back from.
 //
 // registry.ts imports this file into the page's first chunk, so it imports
-// only the app loader and the contract. The window, the loops and the worker stay in
-// the lazy chunk behind the import() below.
+// only the app loader and the contract. The window, the loops and the worker
+// stay in the lazy chunk behind the import() below.
 
 export default defineApp<NoArgs>({
   id: "gpt2-speed",

@@ -76,8 +76,8 @@ chunk that did not load showed the crash again.
 7. **Loading an app's code starts nothing.** Early fetches run no app code
    beyond module start-up, never delay the first paint and never raise an
    unhandled rejection. `tests/unit/apps/moduleStart.test.ts` checks every
-   registered app for a worker, a request, a frame, a timer loop or a listener
-   at import.
+   registered app for a worker, a request, a frame, a timer, a listener or a
+   storage write at import.
 
 ## Consequences
 

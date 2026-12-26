@@ -19,6 +19,8 @@ beforeEach(() => {
     fetch,
     requestAnimationFrame: vi.spyOn(window, "requestAnimationFrame"),
     setInterval: vi.spyOn(window, "setInterval"),
+    setTimeout: vi.spyOn(window, "setTimeout"),
+    "Storage.setItem": vi.spyOn(Storage.prototype, "setItem"),
     "window.addEventListener": vi.spyOn(window, "addEventListener"),
     "document.addEventListener": vi.spyOn(document, "addEventListener"),
   };

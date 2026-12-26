@@ -5,8 +5,8 @@ import { isFilterId, type FilterId } from "./filters";
 // The Projects definition (plan 5.1). It keeps the default export made with
 // defineApp and the id "projects", because os/apps/registry.ts depends on both.
 // registry.ts imports this file into the page's first chunk, so it imports
-// only the app loader, the contract and the type-only filters: the component stays
-// lazy, and the content package stays out.
+// only the app loader, the contract and the type-only filters: the component
+// stays lazy, and the content package stays out.
 //
 // The deep link (D16) carries both args: `?app=projects&item=<id>` opens the
 // panel of that entry, and `&filter=<chip>` starts on that chip. `parse` drops

@@ -49,9 +49,9 @@ export function useKernel(): void {
   }, []);
 
   // The keyboard (#64), presses in framed pages (#196) and the early fetches
-  // (#217) work while the desktop shows. One install each, with the uninstalls as the cleanup: Strict
-  // Mode's install, uninstall, install is fine, and two installs at once would
-  // handle every key twice.
+  // (#217) work while the desktop shows. One install each, with the uninstalls
+  // as the cleanup: Strict Mode's install, uninstall, install is fine, and two
+  // installs at once would handle every key twice.
   const desktop = useOS((s) => showsDesktop(s.boot.stage));
   useEffect(() => {
     if (!desktop) return undefined;

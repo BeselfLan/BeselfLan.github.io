@@ -4,10 +4,10 @@ import { defineApp } from "@/os/apps/types";
 // The Video Player definition (plan 5.5). It keeps the default export made
 // with defineApp and the id "video-player", because os/apps/registry.ts
 // depends on both. registry.ts imports this file into the page's first chunk,
-// so it imports only the app loader and the contract: the component stays lazy, and
-// the content package stays out. That is why the entry's title travels in the
-// args: the window store re-applies title(args) on every re-open, so a title
-// set later through api.setTitle would be overwritten.
+// so it imports only the app loader and the contract: the component stays lazy,
+// and the content package stays out. That is why the entry's title travels in
+// the args: the window store re-applies title(args) on every re-open, so a
+// title set later through api.setTitle would be overwritten.
 
 /** The projects entry whose demo plays. */
 export interface VideoPlayerArgs {

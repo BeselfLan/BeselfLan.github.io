@@ -7,8 +7,8 @@ import { defineApp, type NoArgs } from "@/os/apps/types";
 // export made with defineApp and the id "terminal", so keep both.
 //
 // registry.ts imports this file into the page's first chunk, so it imports
-// only the app loader and the contract. The panel, the command engine and the search
-// stay in the lazy chunk behind the import() below.
+// only the app loader and the contract. The panel, the command engine and the
+// search stay in the lazy chunk behind the import() below.
 
 export default defineApp<NoArgs>({
   id: "terminal",

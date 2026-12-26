@@ -130,8 +130,8 @@ export default function MusicPlayerApp({ windowId, args, api }: AppProps<MusicPl
 - The component's code is often downloaded before the app is opened: for a
   link to it, once the desktop is idle, and when the pointer or focus reaches
   a control that opens it. So loading the file starts nothing: no worker,
-  timer, listener or request at module level. `lazyApp` has no `Suspense`
-  around the app, so an app that suspends brings its own.
+  timer, listener, request or storage write at module level. `lazyApp` has no
+  `Suspense` around the app, so an app that suspends brings its own.
 
 ## 5. `AppApi`
 
@@ -254,7 +254,6 @@ The rules are in `apps/web/src/os/apps/deepLink.ts`.
   site's own address, which the live Content-Security-Policy allows. A worker
   from a `blob:` address is refused there, and `next dev` does not show it,
   because it sends no policy. GPT-2 Speed Test is the example.
-
 - Every visitor downloads an app's first chunk once the desktop is idle, so
   keep it under about 30 KB gzip and `import()` heavy parts from inside the
   component.
@@ -264,6 +263,7 @@ The rules are in `apps/web/src/os/apps/deepLink.ts`.
 This is the set that Hello uses and the other apps may use:
 
 - `@/os/apps/types`: `AppProps`, `AppDefinition`, `defineApp`.
+- `@/os/apps/lazyApp`: `lazyApp`, which makes the definition's `component`.
 - `@/os/ui/Button`: variants `default`, `primary` and `ghost`; `type` defaults
   to `"button"`.
 - `@/os/ui/Chip`: a label. `selected` makes it a toggle, and `onClick` makes it

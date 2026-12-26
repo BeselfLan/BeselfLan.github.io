@@ -1,3 +1,4 @@
+import { renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Importing the kernel is what the page's first script does, so each test
@@ -23,5 +24,31 @@ describe("importing the kernel", () => {
 
   it("fetches nothing without a link", async () => {
     expect(await importAt("/")).not.toHaveBeenCalled();
+  });
+});
+
+describe("the desktop's early fetches", () => {
+  it("are dropped quietly when their chunk does not load", async () => {
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    const chunk = vi.fn(() => {
+      throw new Error("offline");
+    });
+    vi.doMock("@/os/apps/preloadDesktop", chunk);
+    try {
+      const { useOS } = await import("@/os/store");
+      const { useKernel } = await import("@/os/apps/kernel");
+      useOS.setState((s) => ({ boot: { ...s.boot, stage: "desktop" } }));
+      const { unmount } = renderHook(() => useKernel());
+      await vi.dynamicImportSettled();
+      // Node reports after the microtasks drain, before the next timer.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(chunk).toHaveBeenCalled();
+      expect(unhandled).not.toHaveBeenCalled();
+      unmount();
+    } finally {
+      process.off("unhandledRejection", unhandled);
+      vi.doUnmock("@/os/apps/preloadDesktop");
+    }
   });
 });
