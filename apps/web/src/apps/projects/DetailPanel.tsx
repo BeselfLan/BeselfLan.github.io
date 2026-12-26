@@ -4,7 +4,7 @@ import type { Entry } from "@beself/content";
 import { motion, useReducedMotionConfig } from "motion/react";
 import { useId } from "react";
 import type { AppApi } from "@/os/apps/types";
-import { Button } from "@/os/ui/Button";
+import { Button, type ButtonVariant } from "@/os/ui/Button";
 import { Chip } from "@/os/ui/Chip";
 import { Icon } from "@/os/ui/Icon";
 import { Tooltip } from "@/os/ui/Tooltip";
@@ -12,17 +12,22 @@ import { entryLinks, KIND_LABELS, PANEL_WIDTH, periodLabel } from "./detail";
 import { EntryIcon } from "./EntryIcon";
 import { useMediaAvailability } from "./useMediaAvailability";
 
-// The detail panel of one entry (plan 5.4, D22): the icon, the title, the kind
-// and the years, the org and role, the summary, the tech chips (each opens
-// Skills at that skill), the bullets, the links and Play. It is a sibling of
-// the ring's stage in `ProjectsApp`, never inside it, and it carries none of
-// the ring's markers (`data-entry-id`, `data-selected`, `data-front`).
+// The detail panel of one entry (plan 5.4, D22): the icon, the title, the row
+// of buttons (#199), the kind and the years, the org and role, the summary, the
+// tech chips (each opens Skills at that skill), the bullets and the links. It is
+// a sibling of the ring's stage in `ProjectsApp`, never inside it, and it
+// carries none of the ring's markers (`data-entry-id`, `data-selected`,
+// `data-front`).
+//
+// The row sits under the title so that it is seen without scrolling. It holds
+// the entry's own app, its website in the Browser and Play, and an entry with
+// none of them has no row. The buttons open other apps through `api` only, with
+// plain args objects, because an app never imports another app's folder (plan
+// 3.4).
 //
 // It does not use `useScreen()`. Play's `Tooltip` is always there, and outside a
 // `Screen` it renders only its control and never shows (#145), so no test needs
-// a Screen just for Play. It reaches the OS through `api` only: Play opens the
-// video window with a plain args object, because an app never imports another
-// app's folder (plan 3.4).
+// a Screen just for Play.
 //
 // Each link ends in hidden text, "(opens in a new tab)", because it opens one
 // (WCAG G201). The visible text does not change. The space before it is in the
@@ -54,6 +59,7 @@ export function DetailPanel({ id, entry, api, onClose }: DetailPanelProps) {
   const whoAndWhere = [entry.role, entry.org].filter(Boolean).join(" · ");
   const links = entryLinks(entry.links);
   const video = entry.media?.video;
+  const launch = entry.launch;
 
   return (
     // The panel slides in when it mounts and goes at once when it closes:
@@ -90,6 +96,38 @@ export function DetailPanel({ id, entry, api, onClose }: DetailPanelProps) {
         >
           {entry.title}
         </h3>
+
+        {(launch !== undefined ||
+          entry.embed !== undefined ||
+          video !== undefined) && (
+          <div data-entry-actions="" className="flex flex-wrap gap-2">
+            {launch !== undefined && (
+              <Button variant="primary" onClick={() => api.openApp(launch.app)}>
+                {launch.label}
+              </Button>
+            )}
+            {entry.embed !== undefined && (
+              <Button
+                variant={launch === undefined ? "primary" : "default"}
+                onClick={() => api.openApp("browser", { site: entry.id })}
+              >
+                Open website
+              </Button>
+            )}
+            {video !== undefined && (
+              <PlayDemo
+                api={api}
+                entry={entry}
+                video={video}
+                variant={
+                  launch === undefined && entry.embed === undefined
+                    ? "primary"
+                    : "default"
+                }
+              />
+            )}
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <Chip>{KIND_LABELS[entry.kind]}</Chip>
@@ -159,10 +197,6 @@ export function DetailPanel({ id, entry, api, onClose }: DetailPanelProps) {
             </div>
           </div>
         )}
-
-        {video !== undefined && (
-          <PlayDemo api={api} entry={entry} video={video} />
-        )}
       </div>
     </motion.aside>
   );
@@ -185,29 +219,29 @@ function PlayDemo({
   api,
   entry,
   video,
+  variant,
 }: {
   api: DetailPanelProps["api"];
   entry: Entry;
   video: string;
+  variant: ButtonVariant;
 }) {
   const state = useMediaAvailability(api.media, video);
   return (
-    <div className="pt-1">
-      <Tooltip label="Demo offline" disabled={state !== "offline"}>
-        <Button
-          variant="primary"
-          data-media={state}
-          aria-disabled={state === "offline" ? true : undefined}
-          onClick={() =>
-            api.openApp("video-player", {
-              projectId: entry.id,
-              title: entry.title,
-            })
-          }
-        >
-          Play demo
-        </Button>
-      </Tooltip>
-    </div>
+    <Tooltip label="Demo offline" disabled={state !== "offline"}>
+      <Button
+        variant={variant}
+        data-media={state}
+        aria-disabled={state === "offline" ? true : undefined}
+        onClick={() =>
+          api.openApp("video-player", {
+            projectId: entry.id,
+            title: entry.title,
+          })
+        }
+      >
+        Play demo
+      </Button>
+    </Tooltip>
   );
 }

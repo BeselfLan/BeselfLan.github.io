@@ -449,6 +449,130 @@ describe("DetailPanel", () => {
     });
   });
 
+  describe("the buttons under the title", () => {
+    const row = () => document.querySelector("[data-entry-actions]");
+    const heading = () => screen.getByRole("heading", { level: 3 });
+    const buttons = () => [...row()!.querySelectorAll("button")];
+    const labels = () => buttons().map((b) => b.textContent);
+    const primary = () =>
+      buttons()
+        .filter((b) => b.classList.contains("bg-os-accent"))
+        .map((b) => b.textContent);
+    const launch = { app: "some-app", label: "Try it" };
+
+    const fixture = (extra: Partial<Entry>): Entry => ({
+      ...entryOf("deadknight"),
+      links: { site: "https://site.example/" },
+      embed: undefined,
+      launch: undefined,
+      media: undefined,
+      ...extra,
+    });
+
+    it("holds all three, in order, right under the title", async () => {
+      const { api, openApp } = makeApi();
+      render(
+        ui(fixture({ launch, embed: {}, media: { video: "deadknight" } }), api),
+      );
+      await flush();
+
+      expect(row()).toBe(heading().nextElementSibling);
+      expect(
+        row()!.compareDocumentPosition(screen.getByText("Project")) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(labels()).toEqual(["Try it", "Open website", "Play demo"]);
+      expect(primary()).toEqual(["Try it"]);
+
+      for (const button of buttons()) fireEvent.click(button);
+      expect(openApp.mock.calls).toStrictEqual([
+        ["some-app"],
+        ["browser", { site: "deadknight" }],
+        [
+          "video-player",
+          {
+            projectId: "deadknight",
+            title: "DeadKnight -- Roguelite Platformer",
+          },
+        ],
+      ]);
+    });
+
+    it.each<[string, Partial<Entry>, string]>([
+      [
+        "a website and a video",
+        { embed: {}, media: { video: "deadknight" } },
+        "Open website",
+      ],
+      ["a video alone", { media: { video: "deadknight" } }, "Play demo"],
+      [
+        "an app and a video",
+        { launch, media: { video: "deadknight" } },
+        "Try it",
+      ],
+    ])("makes the first button primary for %s", async (_name, extra, first) => {
+      const { api } = makeApi();
+      render(ui(fixture(extra), api));
+      await flush();
+      expect(labels()[0]).toBe(first);
+      expect(primary()).toEqual([first]);
+    });
+
+    it("runs GPT-2's speed test", () => {
+      const { api, openApp } = makeApi();
+      render(ui("gpt2-cpp", api));
+      expect(labels()).toEqual(["Run the speed test"]);
+      fireEvent.click(buttons()[0]);
+      expect(openApp.mock.calls).toStrictEqual([["gpt2-speed"]]);
+    });
+
+    it("opens Trivia's website in the Browser, and keeps the link", () => {
+      const { api, openApp } = makeApi();
+      render(ui("trivia-knockouts", api));
+      expect(labels()).toEqual(["Open website"]);
+      fireEvent.click(buttons()[0]);
+      expect(openApp.mock.calls).toStrictEqual([
+        ["browser", { site: "trivia-knockouts" }],
+      ]);
+
+      const link = screen.getByRole("link", {
+        name: "Website (opens in a new tab)",
+      });
+      expect(link.getAttribute("href")).toBe("https://knockouts.vercel.app/");
+      expect(link.getAttribute("target")).toBe("_blank");
+      expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+    });
+
+    it("holds only Play for DeadKnight", async () => {
+      const { api } = makeApi();
+      render(ui("deadknight", api));
+      await flush();
+      expect(labels()).toEqual(["Play demo"]);
+    });
+
+    it.each(["portfolio-site", "tetris-asm"])(
+      "is absent for %s",
+      (id: string) => {
+        const { api } = makeApi();
+        render(ui(id, api));
+        expect(row()).toBeNull();
+        expect(
+          within(heading().nextElementSibling as HTMLElement).getByText(
+            "Project",
+          ),
+        ).toBeTruthy();
+      },
+    );
+
+    it("leaves BeselfOS its Website link", () => {
+      const { api } = makeApi();
+      render(ui("portfolio-site", api));
+      expect(
+        screen.getByRole("link", { name: "Website (opens in a new tab)" }),
+      ).toBeTruthy();
+    });
+  });
+
   it("calls onClose from the X", async () => {
     const { api } = makeApi();
     const onClose = vi.fn();
