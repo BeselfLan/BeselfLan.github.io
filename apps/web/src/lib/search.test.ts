@@ -113,6 +113,10 @@ describe("real content: ranks", () => {
     expect(keys.slice(1, 1 + users.length)).toEqual(users);
   });
 
+  it('"browser" gives the Browser app first', () => {
+    expect(keysOf("browser")[0]).toBe("app:browser");
+  });
+
   it('"trivia" gives Trivia Game (knockouts) first', () => {
     expect(keysOf("trivia")[0]).toBe("entry:trivia-knockouts");
   });

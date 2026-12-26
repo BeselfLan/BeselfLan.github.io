@@ -82,13 +82,21 @@ describe("AppGrid", () => {
       "About",
       "Hello",
       "Terminal",
+      "Browser",
     ]);
   });
 
   it("draws one tile per app with its icon and its name", () => {
     mount();
     setOpen(true);
-    for (const id of ["projects", "skills", "about", "hello", "terminal"]) {
+    for (const id of [
+      "projects",
+      "skills",
+      "about",
+      "hello",
+      "terminal",
+      "browser",
+    ]) {
       const tile = dialog().querySelector<HTMLElement>(
         `[data-app-grid-tile="${id}"]`,
       )!;
@@ -225,6 +233,7 @@ describe("AppGrid", () => {
       "About",
       "Hello",
       "Terminal",
+      "Browser",
     ]);
   });
 
@@ -275,6 +284,7 @@ describe("AppGrid", () => {
       "About",
       "Hello",
       "Terminal",
+      "Browser",
     ]);
   });
 });
