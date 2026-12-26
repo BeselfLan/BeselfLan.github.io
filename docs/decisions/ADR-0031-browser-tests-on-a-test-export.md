@@ -42,21 +42,21 @@ and twelve tests sat through the real 15 s boot, plus one more in a
 
 ### The boot, test by test
 
-| Test | How | What it still proves |
-| --- | --- | --- |
-| reaches the desktop within 1.6 s of its schedule | real | all of it |
-| stages play in order with their durations | real | all of it |
-| `integration.spec.ts`, the journey (two full boots) | real | all of it, on the build that ships |
-| the log's font, wrapping, newest line, projects | clock | the same checks on the finished log |
-| boot screens animate, pointer passes through | two presses | the same checks; `desktop-enter` is reached by a press |
-| the lid opens and is flat after | two presses | the lid's whole second, `power-on`, flat at the end; fewer log frames |
-| a reload fast-boots | two presses | the flag is set and the reload is fast, by its marks |
-| `?boot=full` beats the flag and a link | clock | the same checks; `boot-log` length on the app's clock |
-| reduced motion | first half real, second clock | the fast boot by its marks; no lid or CRT motion in a full boot |
-| three hints, then a 1.5 s hold | clock to the first hint | the hints, and the hold in real time |
-| Power Off and the power button | clock from the second boot's log | shutdown, lid and button in real time; a full-length second boot on the app's clock |
-| Restart replays the full boot, lid open | clock from the log | the stages, the lid, a full-length log on the app's clock |
-| `desktop.spec.ts`, Restart replays the boot | two presses | Restart leaves the desktop, plays the log and returns |
+| Test                                                | How                              | What it still proves                                                                |
+| --------------------------------------------------- | -------------------------------- | ----------------------------------------------------------------------------------- |
+| reaches the desktop within 1.6 s of its schedule    | real                             | all of it                                                                           |
+| stages play in order with their durations           | real                             | all of it                                                                           |
+| `integration.spec.ts`, the journey (two full boots) | real                             | all of it, on the build that ships                                                  |
+| the log's font, wrapping, newest line, projects     | clock                            | the same checks on the finished log                                                 |
+| boot screens animate, pointer passes through        | two presses                      | the same checks; `desktop-enter` is reached by a press                              |
+| the lid opens and is flat after                     | two presses                      | the lid's whole second, `power-on`, flat at the end; fewer log frames               |
+| a reload fast-boots                                 | two presses                      | the flag is set and the reload is fast, by its marks                                |
+| `?boot=full` beats the flag and a link              | clock                            | the same checks; `boot-log` length on the app's clock                               |
+| reduced motion                                      | first half real, second clock    | the fast boot by its marks; no lid or CRT motion in a full boot                     |
+| three hints, then a 1.5 s hold                      | clock to the first hint          | the hints, and the hold in real time                                                |
+| Power Off and the power button                      | clock from the second boot's log | shutdown, lid and button in real time; a full-length second boot on the app's clock |
+| Restart replays the full boot, lid open             | clock from the log               | the stages, the lid, a full-length log on the app's clock                           |
+| `desktop.spec.ts`, Restart replays the boot         | two presses                      | Restart leaves the desktop, plays the log and returns                               |
 
 No test now plays Restart's full log in real time. It uses the same stage clock
 as the boots that stay real.
