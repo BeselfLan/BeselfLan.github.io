@@ -12,26 +12,30 @@ import { sitesOf, type Site } from "./sites";
 // site is open, so the deep link in the address bar follows by itself. A site
 // that is not in the list, for any reason, is the start page.
 
+// The button holds the title alone, so its name is what it shows, and its
+// ::after covers the card, so a press anywhere on the card is a press on it.
 function Card({ site, onOpen }: { site: Site; onOpen: () => void }) {
-  const id = useId();
+  const introId = useId();
   return (
-    <button
-      type="button"
-      aria-labelledby={`${id}-title`}
-      aria-describedby={`${id}-intro`}
-      onClick={onOpen}
-      className="flex items-start gap-3 rounded-os-md bg-white/5 p-4 text-left outline-offset-2 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-os-accent"
+    <div
+      data-browser-card=""
+      className="relative flex items-start gap-3 rounded-os-md bg-white/5 p-4 hover:bg-white/10"
     >
       <Icon src={site.icon} size={48} className="shrink-0" />
-      <span className="flex min-w-0 flex-col gap-1">
-        <span id={`${id}-title`} className="font-semibold">
+      <div className="flex min-w-0 flex-col items-start gap-1">
+        <button
+          type="button"
+          aria-describedby={introId}
+          onClick={onOpen}
+          className="text-left font-semibold outline-none after:absolute after:inset-0 after:rounded-os-md after:outline-offset-2 focus-visible:after:outline-2 focus-visible:after:outline-os-accent"
+        >
           {site.title}
-        </span>
-        <span id={`${id}-intro`} className="opacity-80">
+        </button>
+        <p id={introId} className="opacity-80">
           {site.intro}
-        </span>
-      </span>
-    </button>
+        </p>
+      </div>
+    </div>
   );
 }
 
