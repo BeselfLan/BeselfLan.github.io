@@ -31,7 +31,13 @@
 	header @static Cache-Control "public, max-age=31536000, immutable"
 	@other not path /_next/static/*
 	header @other Cache-Control "no-cache"
-	file_server
+	# The image holds a Brotli copy of each text file (precompress.mts). Who
+	# accepts `br` gets it as it is; `encode` above still serves the others. The
+	# copies are not pages of their own.
+	file_server {
+		hide *.br
+		precompressed br
+	}
 	handle_errors 404 {
 		rewrite * /404.html
 		file_server

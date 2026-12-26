@@ -973,6 +973,16 @@ describe("the site's headers", () => {
     }
   });
 
+  it("sends the ready-made Brotli copies, and never lists them as files", () => {
+    const [before, errors] = caddyfile.split("handle_errors 404");
+    expect(before).toMatch(
+      /file_server \{\s+hide \*\.br\s+precompressed br\s+\}/,
+    );
+    expect(before).toContain("encode zstd gzip");
+    expect(errors).not.toMatch(/precompressed|hide/);
+    expect(caddyfile.match(/precompressed/g)).toHaveLength(1);
+  });
+
   it("answers a missing page with 404.html, and caches only hashed names for good", () => {
     expect(caddyfile).toContain("handle_errors 404");
     expect(caddyfile).toContain("public, max-age=31536000, immutable");
