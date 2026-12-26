@@ -380,7 +380,7 @@ async function openHello(page: Page) {
   await page.getByRole("button", { name: "Open Hello" }).click();
   await expect(hello(page)).toBeVisible();
   await expect(
-    hello(page).getByRole("heading", { name: /Hello/ }),
+    hello(page).getByRole("heading", { name: "Hello, world" }),
   ).toBeVisible();
 }
 
@@ -514,7 +514,7 @@ test.describe("the screen portal (#156)", () => {
     await open(page, 1440, 900, 1, "/e2e-apps/");
     await page.getByRole("button", { name: "Open Hello" }).click();
     await expect(
-      frame(page, "hello").getByRole("heading", { name: /Hello/ }),
+      frame(page, "hello").getByRole("heading", { name: "Hello, world" }),
     ).toBeVisible();
     await expect(surface(page, "hello")).toHaveCSS("opacity", "1");
 
