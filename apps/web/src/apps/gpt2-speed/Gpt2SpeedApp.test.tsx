@@ -48,7 +48,8 @@ const done: RaceReport = { ...turn, kind: "done", difference: 0.000004 };
 const RESULT = "Swapped loops: 2.0x the work in the same time, on this device.";
 const ANSWER = "Same answer, to within 0.00001";
 const D5 =
-  "In the C++ program the same swap gave 4.2x (24.0 s to 5.7 s, on a server).";
+  "In the C++ program this step gave 4.2x (24.0 s to 5.7 s, on a server). Compiler settings, SIMD and threads did the rest.";
+const HINT = "The longer bar gets more math done in the same time.";
 const HIDDEN = "Stopped because the page was hidden. Run it again.";
 const FAILED = "The race could not run in this browser.";
 
@@ -95,13 +96,13 @@ describe("before a press", () => {
     ).toBeTruthy();
     expect(
       screen.getByText(
-        "A 64-token run went from 13.4 s to 0.65 s on my laptop. The step that unlocked the rest was swapping two loops. Race the two versions on your device.",
+        "A 64-token run went from 13.4 s to 0.65 s on my laptop. It took several steps, and the first and biggest was swapping two loops. Race that one step on your device.",
       ),
     ).toBeTruthy();
     expect(button().textContent).toBe("Race them");
     expect(screen.getByText("Takes about 5 seconds.")).toBeTruthy();
     expect(FakeWorker.made).toHaveLength(0);
-    expect(status().textContent).toBe("");
+    expect(status().textContent).toBe(HINT);
     expect(screen.queryByText(D5)).toBeNull();
   });
 
@@ -159,7 +160,7 @@ describe("a race", () => {
     expect(bar(container, "swapped").count).toBe("200 rows");
     expect(bar(container, "original").fill.style.width).toBe("25%");
     expect(bar(container, "swapped").fill.style.width).toBe("50%");
-    expect(status().textContent).toBe("");
+    expect(status().textContent).toBe(HINT);
     expect(worker.terminate).not.toHaveBeenCalled();
 
     worker.send(done);
@@ -174,7 +175,7 @@ describe("a race", () => {
     expect(button().textContent).toBe("Race again");
     press();
     expect(FakeWorker.made).toHaveLength(2);
-    expect(status().textContent).toBe("");
+    expect(status().textContent).toBe(HINT);
     expect(bar(container, "swapped").count).toBe("0 rows");
   });
 

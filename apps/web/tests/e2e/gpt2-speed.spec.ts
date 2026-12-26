@@ -20,12 +20,13 @@ test.afterEach(() => {
 
 const HEADING = "I made my GPT-2 program about 20x faster.";
 const INTRO =
-  "A 64-token run went from 13.4 s to 0.65 s on my laptop. The step that unlocked the rest was swapping two loops. Race the two versions on your device.";
+  "A 64-token run went from 13.4 s to 0.65 s on my laptop. It took several steps, and the first and biggest was swapping two loops. Race that one step on your device.";
+const HINT = "The longer bar gets more math done in the same time.";
 const RESULT =
   /^(Swapped loops: \d+\.\dx the work in the same time, on this device\.|About the same on this device\.|Swapped loops: \d+\.\dx slower on this device\.)$/;
 const ANSWER = /^Same answer, to within 0\.0000\d$/;
 const D5 =
-  "In the C++ program the same swap gave 4.2x (24.0 s to 5.7 s, on a server).";
+  "In the C++ program this step gave 4.2x (24.0 s to 5.7 s, on a server). Compiler settings, SIMD and threads did the rest.";
 const HIDDEN = "Stopped because the page was hidden. Run it again.";
 
 const appWindow = (page: Page) => page.locator('[data-window-id="gpt2-speed"]');
@@ -218,6 +219,34 @@ test.describe("on a phone", () => {
     expect(below.y).toBeGreaterThanOrEqual(above.y + above.height);
   });
 });
+
+for (const [width, height] of [
+  [1440, 900],
+  [390, 844],
+]) {
+  test.describe(`at ${width}x${height}`, () => {
+    test.use({ viewport: { width, height } });
+
+    test("a race moves nothing under the result", async ({ page }) => {
+      await open(page);
+      const top = async () =>
+        (await appWindow(page).locator("[data-cache]").boundingBox())!.y;
+      await expect(statusOf(page)).toHaveText(HINT);
+      const before = await top();
+
+      await raceButton(page).click();
+      await expect(
+        barOf(page, "swapped").locator("[data-bar-count]"),
+      ).not.toHaveText("0 rows");
+      await expect(statusOf(page)).toHaveText(HINT);
+      await expect(raceButton(page)).toHaveText("Racing...");
+      expect(await top()).toBeCloseTo(before, 0);
+
+      await expectResult(page);
+      expect(await top()).toBeCloseTo(before, 0);
+    });
+  });
+}
 
 test("has no serious axe finding before a press", async ({ page }) => {
   await open(page);

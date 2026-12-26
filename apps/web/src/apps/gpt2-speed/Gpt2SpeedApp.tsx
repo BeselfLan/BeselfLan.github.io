@@ -65,7 +65,10 @@ function Result({ state }: { state: RaceState }) {
   if (state.status === "failed") {
     return <p>The race could not run in this browser.</p>;
   }
-  if (state.status !== "done") return null;
+  // Idle and running: what the bars mean.
+  if (state.status !== "done") {
+    return <p>The longer bar gets more math done in the same time.</p>;
+  }
   const { original, swapped, difference } = state.report;
   return (
     <>
@@ -74,8 +77,8 @@ function Result({ state }: { state: RaceState }) {
       </p>
       <p>{answerSentence(difference)}</p>
       <p>
-        In the C++ program the same swap gave 4.2x (24.0 s to 5.7 s, on a
-        server).
+        In the C++ program this step gave 4.2x (24.0 s to 5.7 s, on a server).
+        Compiler settings, SIMD and threads did the rest.
       </p>
     </>
   );
@@ -124,9 +127,9 @@ export default function Gpt2SpeedApp({ api }: AppProps<NoArgs>) {
             I made my GPT-2 program about 20x faster.
           </h3>
           <p>
-            A 64-token run went from 13.4 s to 0.65 s on my laptop. The step
-            that unlocked the rest was swapping two loops. Race the two versions
-            on your device.
+            A 64-token run went from 13.4 s to 0.65 s on my laptop. It took
+            several steps, and the first and biggest was swapping two loops.
+            Race that one step on your device.
           </p>
         </div>
 
@@ -154,12 +157,15 @@ export default function Gpt2SpeedApp({ api }: AppProps<NoArgs>) {
         {/* Always there, with its room kept, so a result moves nothing. */}
         <div
           role="status"
-          className="flex min-h-[4rem] flex-col gap-1 max-sm:min-h-[6.5rem]"
+          className="flex min-h-[6rem] flex-col gap-1 max-sm:min-h-[9rem]"
         >
           <Result state={state} />
         </div>
 
-        <div className="flex flex-col gap-2 border-t border-white/10 pt-3">
+        <div
+          data-cache=""
+          className="flex flex-col gap-2 border-t border-white/10 pt-3"
+        >
           <p>
             A cache then made writing text 12x faster: 2.1 to 25.8 tokens a
             second (on a server).
