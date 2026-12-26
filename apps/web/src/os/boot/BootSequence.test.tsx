@@ -1,6 +1,12 @@
 import { StrictMode } from "react";
 import { renderToString } from "react-dom/server";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  createEvent,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { os, useOS } from "@/os/store";
 import {
@@ -18,6 +24,8 @@ import {
   bootLogDuration,
   buildBootScript,
   END_HOLD_MS,
+  HURRY_HOLD_MS,
+  hurryTimes,
   type BootGroup,
   type BootLine,
 } from "./bootScript";
@@ -64,6 +72,29 @@ function liveRegions(): Element[] {
   });
 }
 
+// The press filter reads each event's timeStamp, which jsdom takes from
+// Date.now() and the fake timers do not move. So every event here carries a
+// time of the test's own: by default a second after the one before, which makes
+// it a new press.
+let stamp = 0;
+const later = () => (stamp += 1000);
+
+function send(target: Element | Window, event: Event, at: number): Event {
+  Object.defineProperty(event, "timeStamp", { value: at });
+  fireEvent(target as Element, event);
+  return event;
+}
+
+/** A key press, a pointer press and the button's click, as they are heard. */
+const press = {
+  key: (at = later(), repeat = false) =>
+    send(window, createEvent.keyDown(window, { key: " ", repeat }), at),
+  pointer: (at = later()) =>
+    send(document.body, createEvent.pointerDown(document.body), at),
+  button: (at = later()) =>
+    send(skipButton()!, createEvent.click(skipButton()!), at),
+};
+
 const STAGES_BEFORE_LOG = [
   ["lid-opening", 1000],
   ["power-on", 300],
@@ -94,6 +125,7 @@ beforeEach(() => {
   window.history.replaceState(null, "", "/");
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   vi.mocked(buildBootScript).mockClear();
+  stamp = 0;
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -233,7 +265,10 @@ describe("BootSequence", () => {
     expect(printed).toBeGreaterThanOrEqual(5);
     expect(printed).toBeLessThan(built().length);
 
-    fireEvent.click(skipButton()!);
+    // The first press speeds up, and the second skips (ADR-0029).
+    press.button();
+    expect(stage()).toBe("boot-log");
+    press.button();
     expect(stage()).toBe("desktop-enter");
     expect(skipButton()).toBeNull();
 
@@ -269,7 +304,8 @@ describe("BootSequence", () => {
     walk(1000);
     walk(300);
     expect(stage()).toBe("firmware");
-    fireEvent.click(skipButton()!);
+    press.button();
+    press.button();
     expect(stage()).toBe("desktop-enter");
     expect(lineEls()).toHaveLength(0);
     walk(400);
@@ -445,12 +481,6 @@ describe("BootSequence", () => {
   });
 });
 
-/** A key press and a pointer press, as the listeners hear them. */
-const press = {
-  key: () => fireEvent.keyDown(window, { key: " " }),
-  pointer: () => fireEvent.pointerDown(document.body),
-};
-
 /** Mount, then walk lid-opening and power-on: each walk moves one stage. */
 function toFirmware(): void {
   walk(1000);
@@ -480,6 +510,9 @@ describe("skipping by any key or press", () => {
     }
     expect(stage()).toBe(at);
     doPress();
+    expect(stage()).toBe(at);
+    expect(boot().hurried).toBe(true);
+    doPress();
     expect(stage()).toBe("desktop-enter");
     walk(400);
     expect(stage()).toBe("desktop");
@@ -492,17 +525,20 @@ describe("skipping by any key or press", () => {
     const printed = lineEls().length;
     expect(printed).toBeGreaterThan(0);
     press.key();
+    press.key();
     walk(300);
     expect(lineEls()).toHaveLength(printed);
   });
 
   it("nothing else is listening", () => {
     const skip = vi.spyOn(os.boot, "skip");
+    const hurry = vi.spyOn(os.boot, "hurry");
     const { unmount } = render(<BootSequence />);
     const heard = (name: string) => {
       press.key();
       press.pointer();
       expect(skip, `at ${name}`).not.toHaveBeenCalled();
+      expect(hurry, `at ${name}`).not.toHaveBeenCalled();
     };
     heard("lid-opening");
     walk(1000);
@@ -520,47 +556,283 @@ describe("skipping by any key or press", () => {
     unmount();
     heard("unmount");
     skip.mockRestore();
+    hurry.mockRestore();
   });
 
   it("stops listening once the skip has happened", () => {
     const skip = vi.spyOn(os.boot, "skip");
+    const hurry = vi.spyOn(os.boot, "hurry");
     render(<BootSequence />);
     toFirmware();
     press.key();
+    press.key();
     expect(skip).toHaveBeenCalledTimes(1);
     expect(stage()).toBe("desktop-enter");
-    // The listener went with the stage: a second press is not heard.
+    // The listener went with the stage: a further press is not heard.
     press.key();
     press.pointer();
     expect(skip).toHaveBeenCalledTimes(1);
+    expect(hurry).toHaveBeenCalledTimes(1);
     skip.mockRestore();
+    hurry.mockRestore();
   });
 
   it("does not stop a key's default action", () => {
     render(<BootSequence />);
     toFirmware();
-    const event = new KeyboardEvent("keydown", {
-      key: "r",
-      ctrlKey: true,
-      bubbles: true,
-      cancelable: true,
-    });
-    window.dispatchEvent(event);
-    expect(event.defaultPrevented).toBe(false);
-    expect(stage()).toBe("desktop-enter");
+    const reload = () =>
+      new KeyboardEvent("keydown", {
+        key: "r",
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+    // Both presses: the one that speeds up and the one that skips.
+    for (const expected of ["firmware", "desktop-enter"]) {
+      const event = send(window, reload(), later());
+      expect(event.defaultPrevented).toBe(false);
+      expect(stage()).toBe(expected);
+    }
   });
 
   it("the firmware screen promises the key", () => {
     render(<BootSequence />);
     walk(1000);
     expect(stage()).toBe("power-on");
-    expect(screen.queryByText("Press any key to skip")).toBeNull();
+    expect(screen.queryByText("Press any key to speed up")).toBeNull();
     walk(300);
     expect(stage()).toBe("firmware");
-    expect(screen.getByText("Press any key to skip")).toBeTruthy();
+    expect(screen.getByText("Press any key to speed up")).toBeTruthy();
     walk(500);
     expect(stage()).toBe("boot-log");
-    expect(screen.queryByText("Press any key to skip")).toBeNull();
+    expect(screen.queryByText("Press any key to speed up")).toBeNull();
+  });
+});
+
+describe("the first press speeds the boot up (ADR-0029)", () => {
+  /** To boot-log with 5 lines printed. */
+  function toLineFive(): number[] {
+    render(<BootSequence />);
+    toBootLog();
+    const at = cumulative(built());
+    walk(at[4]);
+    expect(lineEls()).toHaveLength(5);
+    return at;
+  }
+
+  /**
+   * Walks a hurried log from `from` printed lines, checking that each line left
+   * prints at its own time and not 1 ms before. Fake timers, like a browser,
+   * drop the fraction of a delay.
+   */
+  function walkHurried(from: number): void {
+    let now = 0;
+    hurryTimes(built().length - from).forEach((time, i) => {
+      const due = Math.floor(time);
+      walk(due - now - 1);
+      expect(lineEls(), `before line ${from + i + 1}`).toHaveLength(from + i);
+      walk(1);
+      expect(lineEls(), `at line ${from + i + 1}`).toHaveLength(from + i + 1);
+      now = due;
+    });
+  }
+
+  it("the lines left come one at a time, then a short hold and the fade", () => {
+    toLineFive();
+    press.key();
+    expect(lineEls()).toHaveLength(5);
+    walkHurried(5);
+    walk(HURRY_HOLD_MS - 1);
+    expect(stage()).toBe("boot-log");
+    walk(1);
+    expect(stage()).toBe("desktop-enter");
+    expect(lineEls()).toHaveLength(built().length);
+    walk(399);
+    expect(stage()).toBe("desktop-enter");
+    walk(1);
+    expect(stage()).toBe("desktop");
+  });
+
+  it("a line about to print is not made to wait", () => {
+    render(<BootSequence />);
+    toBootLog();
+    const at = cumulative(built());
+    walk(at[5] - 10);
+    expect(lineEls()).toHaveLength(5);
+    press.key();
+    walk(9);
+    expect(lineEls()).toHaveLength(5);
+    walk(1);
+    expect(lineEls()).toHaveLength(6);
+  });
+
+  /** To the hold on the finished log, `into` ms after the last line. */
+  function toHold(into: number): void {
+    render(<BootSequence />);
+    toBootLog();
+    walk(cumulative(built()).at(-1)!);
+    walk(into);
+    expect(lineEls()).toHaveLength(built().length);
+    expect(stage()).toBe("boot-log");
+  }
+
+  it("a press late in the hold does not make it longer", () => {
+    toHold(END_HOLD_MS - 100);
+    press.key();
+    walk(99);
+    expect(stage()).toBe("boot-log");
+    walk(1);
+    expect(stage()).toBe("desktop-enter");
+  });
+
+  // Both end timers come due in one act, so React clears neither in between. A
+  // second advance() would cut the fade.
+  it.each([
+    ["the fast end comes first", 0, END_HOLD_MS],
+    ["the stage's own end comes first", END_HOLD_MS - 100, 300],
+  ])("advances once when %s", (_, into, ms) => {
+    toHold(into);
+    press.key();
+    walk(ms);
+    expect(stage()).toBe("desktop-enter");
+  });
+
+  it("a press on the logo finishes the logo, then the log is fast", () => {
+    render(<BootSequence />);
+    toFirmware();
+    press.key();
+    expect(screen.getByText("Press again to skip")).toBeTruthy();
+    walk(499);
+    expect(stage()).toBe("firmware");
+    walk(1);
+    expect(stage()).toBe("boot-log");
+    expect(lineEls()).toHaveLength(0);
+    walkHurried(0);
+    walk(HURRY_HOLD_MS);
+    expect(stage()).toBe("desktop-enter");
+  });
+
+  it("a lone click on the button speeds the boot up", () => {
+    toLineFive();
+    press.button();
+    expect(stage()).toBe("boot-log");
+    expect(boot().hurried).toBe(true);
+    walk(100);
+    expect(lineEls().length).toBeGreaterThan(6);
+  });
+
+  it.each([
+    ["a click", 0],
+    ["a slow click", 600],
+  ])("%s is one press, not two", (_, heldMs) => {
+    toLineFive();
+    const button = skipButton()!;
+    send(button, createEvent.pointerDown(button), 5000);
+    send(button, createEvent.pointerUp(button), 5000 + heldMs);
+    press.button(5000 + heldMs);
+    expect(stage()).toBe("boot-log");
+    expect(boot().hurried).toBe(true);
+  });
+
+  it("a held key is one press", () => {
+    toLineFive();
+    press.key(5000);
+    press.key(6000, true);
+    press.key(7000, true);
+    expect(stage()).toBe("boot-log");
+    expect(boot().hurried).toBe(true);
+  });
+
+  it("the live region says only the last header, once", () => {
+    render(<BootSequence />);
+    toBootLog();
+    const script = built();
+    walk(cumulative(script)[script.findIndex((l) => l.group === "projects")]);
+    const region = liveRegions()[0];
+    const said = [region.textContent];
+    const listen = () => {
+      if (region.textContent !== said.at(-1)) said.push(region.textContent);
+    };
+    press.key();
+    listen();
+    for (let t = 0; t < 600; t += 10) {
+      walk(10);
+      listen();
+    }
+    press.key();
+    listen();
+    expect(stage()).toBe("desktop-enter");
+    expect(lineEls().length).toBeLessThan(script.length);
+    expect(said).toEqual(["Loading my projects...", "Loading hobbies..."]);
+  });
+
+  it("with reduced motion one press goes to the desktop", () => {
+    os.settings.update({ reducedMotion: "on" });
+    window.history.replaceState(null, "", "/?boot=full");
+    render(<BootSequence />);
+    toFirmware();
+    expect(screen.getByText("Press any key to skip")).toBeTruthy();
+    walk(500);
+    walk(700);
+    press.key();
+    expect(stage()).toBe("desktop-enter");
+    expect(boot().hurried).toBe(false);
+  });
+
+  it("a Restart after a hurried boot is not hurried", () => {
+    toLineFive();
+    press.key();
+    toDesktop();
+    act(() => os.boot.restart());
+    walk(600);
+    walk(300);
+    walk(500);
+    expect(stage()).toBe("boot-log");
+    const at = cumulative(built());
+    walk(at[4]);
+    expect(lineEls()).toHaveLength(5);
+    walk(boot().bootLogMs - at[4] - 1);
+    expect(stage()).toBe("boot-log");
+    walk(1);
+    expect(stage()).toBe("desktop-enter");
+  });
+
+  it("a hurried log still stops at the login card", () => {
+    os.settings.update({ showLogin: true });
+    toLineFive();
+    press.key();
+    walk(1200 + HURRY_HOLD_MS);
+    expect(stage()).toBe("login");
+    walk(60_000);
+    expect(stage()).toBe("login");
+  });
+
+  it("a press in a fast boot draws no line", () => {
+    window.history.replaceState(null, "", "/?boot=fast");
+    render(<BootSequence />);
+    walkZero("firmware");
+    press.key();
+    expect(boot().hurried).toBe(true);
+    walkZero("desktop-enter");
+    expect(lineEls()).toHaveLength(0);
+    walk(399);
+    expect(lineEls()).toHaveLength(0);
+    walk(1);
+    expect(stage()).toBe("desktop");
+  });
+
+  it("stops every timer when a hurried boot unmounts", () => {
+    const { unmount } = render(<BootSequence />);
+    toBootLog();
+    press.key();
+    walk(100);
+    const printed = boot().lineIndex;
+    expect(printed).toBeGreaterThan(0);
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+    walk(10_000);
+    expect(stage()).toBe("boot-log");
+    expect(boot().lineIndex).toBe(printed);
   });
 });
 
@@ -955,6 +1227,25 @@ describe("boot marks (#124)", () => {
     expect(scheduled).toBeGreaterThanOrEqual(14_700);
     expect(scheduled).toBeLessThanOrEqual(17_700);
   });
+
+  it.each(["firmware", "boot-log"] as const)(
+    "a boot hurried in %s marks each stage once",
+    (at) => {
+      render(<BootSequence />);
+      toFirmware();
+      if (at === "boot-log") walk(500);
+      press.key();
+      toDesktop();
+      expect(marks().map((m) => m.stage)).toEqual([
+        "lid-opening",
+        "power-on",
+        "firmware",
+        "boot-log",
+        "desktop-enter",
+        "desktop",
+      ]);
+    },
+  );
 
   it("a fast boot marks 0 for every boot stage and 400 for desktop-enter", () => {
     window.history.replaceState(null, "", "/?boot=fast");
