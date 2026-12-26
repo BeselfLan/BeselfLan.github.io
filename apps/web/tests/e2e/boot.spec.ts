@@ -611,6 +611,215 @@ test("fullscreen is the viewport", async ({ page }) => {
   await expect(page.locator("[data-laptop-deck]")).toBeHidden();
 });
 
+// The closed laptop and the base's body (#193). The hit test stands in for a
+// screenshot: what `elementFromPoint` returns is what is painted on top.
+
+interface Look {
+  /** The part under the centre of the lid's cover. */
+  centre: string;
+  /** The parts under three vertical lines across the lid's front edge. */
+  front: string[];
+  /** The keyboard's computed visibility. */
+  deck: string;
+}
+
+/** Runs in the page, so it uses nothing from this file. It never throws. */
+function closedLook(): Look {
+  const PARTS = [
+    "lid-back",
+    "lid-edge",
+    "base-front",
+    "deck",
+    "base",
+    "lip",
+    "webcam",
+    "screen",
+    "bezel",
+  ];
+  const selector = PARTS.map((p) => `[data-laptop-${p}]`).join(",");
+  const partAt = (x: number, y: number) => {
+    const el = document.elementFromPoint(x, y)?.closest(selector);
+    return PARTS.find((p) => el?.hasAttribute(`data-laptop-${p}`)) ?? "other";
+  };
+  const cover = document
+    .querySelector("[data-laptop-lid-back]")!
+    .getBoundingClientRect();
+  const front = new Set<string>();
+  for (const at of [0.25, 0.5, 0.75]) {
+    for (let dy = -1; dy <= 12; dy += 0.5) {
+      front.add(partAt(cover.left + cover.width * at, cover.bottom + dy));
+    }
+  }
+  const deck = document.querySelector("[data-laptop-deck]");
+  return {
+    centre: partAt(cover.left + cover.width / 2, cover.top + cover.height / 2),
+    front: [...front],
+    deck: deck ? getComputedStyle(deck).visibility : "missing",
+  };
+}
+
+function expectClosedLook(look: Look) {
+  expect(look.centre).toBe("lid-back");
+  expect(look.front).toContain("lid-edge");
+  expect(look.front).toContain("base-front");
+  expect(look.front).not.toContain("deck");
+  expect(look.front).not.toContain("bezel");
+  // The screen is inside the bezel, so it counts as the lid's inside.
+  expect(look.front).not.toContain("screen");
+  expect(look.deck).toBe("hidden");
+}
+
+test.describe("the closed laptop on first load", () => {
+  // Without scripts the page stays at the server's `off`.
+  test.use({ javaScriptEnabled: false });
+
+  test("on first load the closed laptop shows its cover and no keyboard", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+    // The fallback for a visitor without scripts covers the laptop.
+    await page.evaluate(() =>
+      document.querySelector("[data-noscript-fallback]")?.remove(),
+    );
+    await expect(page.locator("[data-laptop]")).toHaveAttribute(
+      "data-lid",
+      "closed",
+    );
+    expectClosedLook(await page.evaluate(closedLook));
+  });
+});
+
+interface DeckFrame {
+  at: number;
+  stage: string;
+  /** The keyboard's computed visibility. */
+  deck: string;
+  /** The base's front edge: its height on screen and whether it is on top. */
+  front: number;
+  frontHit: boolean;
+  /** Whether it is turned to hang straight down from the top face. */
+  frontHangs: boolean;
+}
+type Decked = Window & { __deckTrace?: DeckFrame[] };
+
+/** One entry per frame until `power-on`. Separate from `record`, so the
+ * timing tests do no extra work. */
+function recordDeck(): void {
+  const trace: DeckFrame[] = ((window as unknown as Decked).__deckTrace = []);
+  const tick = () => {
+    const stage =
+      document
+        .querySelector("[data-boot-stage]")
+        ?.getAttribute("data-boot-stage") ?? null;
+    if (stage === "power-on") return;
+    const deck = document.querySelector("[data-laptop-deck]");
+    if (stage !== null && deck) {
+      const front = document.querySelector("[data-laptop-base-front]");
+      const box = front?.getBoundingClientRect();
+      // rotateX(-90deg). A front that lies flat in the base's plane still has
+      // a height on screen, because the camera looks down on it.
+      const turn = front
+        ? new DOMMatrixReadOnly(getComputedStyle(front).transform)
+        : null;
+      trace.push({
+        at: performance.now(),
+        stage,
+        deck: getComputedStyle(deck).visibility,
+        front: box?.height ?? 0,
+        frontHit:
+          !!box &&
+          document.elementFromPoint(
+            box.left + box.width / 2,
+            box.top + box.height / 2,
+          ) === front,
+        frontHangs: !!turn && Math.abs(turn.m22) < 0.01 && turn.m23 < -0.99,
+      });
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+const readDeck = (page: Page) =>
+  page.evaluate(() => (window as unknown as Decked).__deckTrace ?? []);
+
+test("after Power Off the closed laptop shows its cover and no keyboard", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/?boot=skip");
+  await inFrame(page, DESKTOP_UP);
+  await page.evaluate(recordDeck);
+
+  await choose(page, "Power Off");
+  await inFrame(page, () => {
+    const button = document.querySelector("[data-power-button]");
+    return button !== null && getComputedStyle(button).opacity === "1";
+  });
+  expectClosedLook(await page.evaluate(closedLook));
+  const button = await rect(powerButton(page));
+  const front = await rect(page.locator("[data-laptop-base-front]"));
+  expect(touching(button, front), "the button is over the base").toBe(false);
+
+  // The keyboard stays while the lid folds down, and goes only at the end.
+  const off = (await readDeck(page)).filter((f) => f.stage === "off");
+  expect(off.length).toBeGreaterThan(0);
+  expect(
+    off.some(
+      (f) =>
+        f.at >= off[0].at + 150 &&
+        f.at <= off[0].at + 600 &&
+        f.deck === "visible",
+    ),
+    "no keyboard while the lid was closing",
+  ).toBe(true);
+});
+
+test("the base has a front edge while the lid opens", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addInitScript(recordDeck);
+  await page.goto("/");
+  await inFrame(
+    page,
+    () => document.querySelector('[data-boot-stage="power-on"]') !== null,
+  );
+  const trace = await readDeck(page);
+  const opening = trace.filter((f) => f.stage === "lid-opening");
+  expect(opening.length).toBeGreaterThan(0);
+
+  expect(
+    opening.some(
+      (f) => f.front >= 3 && f.frontHit && f.frontHangs && f.deck === "visible",
+    ),
+    "no frame with the front edge on top",
+  ).toBe(true);
+  for (const f of trace.filter((f) => f.stage === "off")) {
+    expect(f.deck).toBe("hidden");
+  }
+  const later = opening.filter((f) => f.at >= opening[0].at + 300);
+  expect(later.length).toBeGreaterThan(0);
+  for (const f of later) expect(f.deck).toBe("visible");
+});
+
+test("once open, nothing around the screen is transformed", async ({
+  page,
+}) => {
+  await page.goto("/?boot=skip");
+  await inFrame(page, DESKTOP_UP);
+  const styles = await page.evaluate(() => {
+    const out: string[] = [];
+    let el = document.querySelector("[data-screen-box]")!.parentElement;
+    for (; el; el = el.parentElement) {
+      const css = getComputedStyle(el);
+      out.push(`${css.transform} ${css.perspective} ${css.transformStyle}`);
+    }
+    return out;
+  });
+  expect(styles.length).toBeGreaterThan(3);
+  for (const s of styles) expect(s).toBe("none none flat");
+});
+
 // Skip, fast boot, the power cycle and the login card (#14).
 //
 // One recorder, `record`, runs in the page and writes one entry per animation

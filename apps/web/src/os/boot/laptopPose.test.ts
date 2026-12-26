@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  DECK_SWITCH_MS,
   isShutDown,
   LID_CLOSE_MS,
   laptopPose,
@@ -102,9 +103,9 @@ describe("the opening lasts the lid-opening stage", () => {
   });
 
   // `off` is left out of the next two: it closes the lid, tested below.
-  it("eases out while opening and sets no ease elsewhere", () => {
+  it("eases in and out while opening and sets no ease elsewhere", () => {
     expect(laptopPose("lid-opening", ctx("full")).transition.ease).toBe(
-      "easeOut",
+      "easeInOut",
     );
     for (const stage of stages) {
       if (stage === "lid-opening" || stage === "off") continue;
@@ -137,6 +138,46 @@ describe("the lid closes at off", () => {
   });
 });
 
+describe("the keyboard and the lip", () => {
+  it("the keyboard is hidden only while the lid is closed", () => {
+    const shown = Object.fromEntries(
+      stages.map((s) => [s, laptopPose(s, ctx("full")).deck.visibility]),
+    );
+    expect(shown).toEqual({
+      off: "hidden",
+      "lid-opening": "visible",
+      "power-on": "visible",
+      firmware: "visible",
+      "boot-log": "visible",
+      login: "visible",
+      "desktop-enter": "visible",
+      desktop: "visible",
+      "shutting-down": "visible",
+      restarting: "visible",
+    });
+  });
+
+  it("the keyboard switches 40 ms after the lid starts and 40 ms before it lands", () => {
+    expect(DECK_SWITCH_MS).toBe(40);
+    expect(laptopPose("lid-opening", ctx("full")).deckDelay).toBe(0.04);
+    expect(laptopPose("off", ctx("full")).deckDelay).toBe(0.76);
+  });
+
+  it("a fast or skipped opening does not wait", () => {
+    expect(laptopPose("lid-opening", ctx("fast")).deckDelay).toBe(0);
+    expect(laptopPose("lid-opening", ctx("skip")).deckDelay).toBe(0);
+  });
+
+  it("the closed lip is inside the body", () => {
+    // The CSS makes the lip 106% of the body's width.
+    expect(
+      1.06 * laptopPose("off", ctx("full")).lip.scaleX,
+    ).toBeLessThanOrEqual(1);
+    expect(laptopPose("lid-opening", ctx("full")).lip.scaleX).toBe(1);
+    expect(laptopPose("desktop", ctx("full")).lip.scaleX).toBe(1);
+  });
+});
+
 describe("reduced motion snaps every pose", () => {
   const modes = ["full", "fast", "skip"] as const;
   it.each(stages)("%s has no transition time", (stage) => {
@@ -148,6 +189,9 @@ describe("reduced motion snaps every pose", () => {
       expect(reduced.state).toBe(plain.state);
       expect(reduced.camera).toEqual(plain.camera);
       expect(reduced.lid).toEqual(plain.lid);
+      expect(reduced.lip).toEqual(plain.lip);
+      expect(reduced.deck).toEqual(plain.deck);
+      expect(reduced.deckDelay).toBe(0);
     }
   });
 
