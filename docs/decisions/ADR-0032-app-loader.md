@@ -86,10 +86,11 @@ runs on the test export (ADR-0031): no skeleton once the early fetches are
 done, an app within 100 ms of its code, and a Reload that downloads again.
 
 - **The time is the smallest of four apps**, each opened on an empty desktop
-  500 ms after the last one closed. Measured without the hold it is under
-  20 ms, and with it about 300. With other windows left open `React.lazy`
-  passed, because their updates revealed a held app early. The test is tagged
-  `@timing` and may retry once, as the boot's timing tests do.
+  500 ms after the last one closed. Without the hold the smallest is under
+  20 ms (single opens reached 66 with four workers), and with it about 300.
+  With other windows left open `React.lazy` passed, because their updates
+  revealed a held app early. The test is tagged `@timing` and may retry once,
+  as the boot's timing tests do, so `--grep @timing` runs it with them.
 - **Nothing in it is tagged `@dev`.** It adds no surface: `dev.spec.ts` opens
   every app on `next dev`, and the desktop's tagged tests run with the fetches
   installed. What it checks exists only in a build.
