@@ -1,4 +1,3 @@
-import { expect, test } from "@playwright/test";
 import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
 import http from "node:http";
 import { tmpdir } from "node:os";
@@ -9,6 +8,7 @@ import {
   startExportServer,
   TEST_EXPORT,
 } from "./exportServer";
+import { expect, test } from "./fixtures";
 
 // The tools the specs stand on: the export server and the shared fixtures. A
 // fault in one would let every other spec pass for the wrong reason.
@@ -168,4 +168,39 @@ test("the export server answers like a static host", async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await rm(folder, { recursive: true, force: true });
   }
+});
+
+test("the guard hears a console error, an uncaught error and a failed load", async ({
+  page,
+  errors,
+}) => {
+  await page.goto("/e2e-css/");
+  await expect(page.locator("[data-css-module-probe]")).toBeVisible();
+  expect(errors).toEqual([]);
+
+  await page.evaluate(() => {
+    console.error("probe: console");
+    setTimeout(() => {
+      throw new Error("probe: uncaught");
+    });
+    const image = document.createElement("img");
+    image.src = "/no-such-image.png";
+    document.body.append(image);
+  });
+  await expect
+    .poll(() => [...errors].sort())
+    .toEqual([
+      expect.stringContaining("404"),
+      "probe: console",
+      "probe: uncaught",
+    ]);
+  errors.length = 0;
+});
+
+test("an error left in the list fails its test", async ({ page, errors }) => {
+  // Expected to fail: with the guard's last check gone it passes, and
+  // Playwright reports that as the failure.
+  test.fail();
+  await page.evaluate(() => console.error("probe: left behind"));
+  await expect.poll(() => errors.length).toBe(1);
 });

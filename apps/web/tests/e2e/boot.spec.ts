@@ -1,5 +1,5 @@
 import { bootGroups, content } from "@beself/content";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, rect, startSession, test, type Page } from "./fixtures";
 
 // The full boot on `/` (plan 3.2, 3.3). #75's laptop tests join this file, so
 // the helpers stay local and nothing is exported.
@@ -17,18 +17,6 @@ const HOLD_MS = 1_500;
 const FIXED_MS = 2_200;
 // How long a wait for a full boot's frame or desktop may take.
 const FULL_BOOT_WAIT = 30_000;
-
-const errors: string[] = [];
-test.beforeEach(({ page }) => {
-  errors.length = 0;
-  page.on("console", (msg) => {
-    if (msg.type() === "error") errors.push(msg.text());
-  });
-  page.on("pageerror", (err) => errors.push(err.message));
-});
-test.afterEach(() => {
-  expect(errors).toEqual([]);
-});
 
 // An opt-in CPU throttle (#124): BOOT_CPU_THROTTLE=4 slows the page's main
 // thread four times through the DevTools protocol, as a stand-in for a slow
@@ -416,12 +404,6 @@ test("one polite live region", async ({ page }) => {
 });
 
 // The laptop (#75). These share the helpers above.
-
-async function rect(locator: Locator) {
-  const box = await locator.boundingBox();
-  if (!box) throw new Error("element has no bounding box");
-  return box;
-}
 
 test("the server HTML is the closed laptop", async ({ page }) => {
   const html = await (await page.request.get("/")).text();
@@ -1045,7 +1027,6 @@ async function choose(page: Page, item: string) {
 const { profile } = content;
 
 const BOOTED = "beselfos:booted";
-const setBooted = () => window.sessionStorage.setItem("beselfos:booted", "1");
 const hello = (page: Page) => page.locator('[data-window-id="hello"]');
 const powerButton = (page: Page) =>
   page.getByRole("button", { name: "Power on" });
@@ -1234,7 +1215,7 @@ test.describe("fast boot", () => {
   test("?boot=full beats the session flag and a deep link", async ({
     page,
   }) => {
-    await page.addInitScript(setBooted);
+    await startSession(page, { welcomed: false });
     await page.addInitScript(record);
     await page.goto("/?app=hello&boot=full");
     await afterBoot(page);
@@ -1444,7 +1425,7 @@ test.describe("the power cycle", () => {
 
   test("Restart replays the full boot with the lid open", async ({ page }) => {
     // A fast boot first, so the mode before the restart is "fast".
-    await page.addInitScript(setBooted);
+    await startSession(page, { welcomed: false });
     await page.goto("/");
     await inFrame(page, DESKTOP_UP);
     await page.evaluate(record);

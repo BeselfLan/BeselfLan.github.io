@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, fadedIn, test, type Locator, type Page } from "./fixtures";
 import { expectNoSeriousAxe } from "./axe";
 
 // The Browser app in Chromium (#197): a window on the deployed project sites.
@@ -18,19 +18,12 @@ type Stub = keyof typeof STUBS;
 const BASE =
   "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox";
 
-const errors: string[] = [];
 const strays: string[] = [];
 let loads: Record<Stub, number>;
 
 test.beforeEach(async ({ page, baseURL }) => {
-  errors.length = 0;
   strays.length = 0;
   loads = { trivia: 0, todo: 0, invoice: 0 };
-  page.on("console", (msg) => {
-    if (msg.type() === "error") errors.push(msg.text());
-  });
-  page.on("pageerror", (err) => errors.push(err.message));
-
   // First, so that the stubs, registered later, run before it.
   const own = new URL(baseURL!).origin;
   await page.route(
@@ -52,7 +45,6 @@ test.beforeEach(async ({ page, baseURL }) => {
 });
 test.afterEach(() => {
   expect(strays).toEqual([]);
-  expect(errors).toEqual([]);
 });
 
 const win = (page: Page) => page.locator('[data-window-id="browser"]');
@@ -81,10 +73,6 @@ async function openSite(page: Page, id: string, name: Stub) {
   await open(page, `&site=${id}`);
   await expect(stub(page, name)).toBeVisible({ timeout: 15_000 });
 }
-
-/** The window's enter fade is over. axe reads a fading element at its current opacity. */
-const faded = (page: Page) =>
-  expect(win(page).locator(":scope > div")).toHaveCSS("opacity", "1");
 
 test("shows a site with its address, sandbox and link", async ({ page }) => {
   await openSite(page, "trivia-knockouts", "trivia");
@@ -157,7 +145,7 @@ test("Home, a card and Reload add no history entry", async ({ page }) => {
 
 test("a press anywhere on a card opens its site", async ({ page }) => {
   await open(page);
-  await faded(page);
+  await fadedIn(win(page));
   const card = await box(cards(page).first());
   await page.mouse.click(card.x + 8, card.bottom - 8);
   await expect(frameEl(page)).toHaveCount(1);
@@ -193,6 +181,7 @@ test("a blocked link is explained, and Reload brings the site back", async ({
 
 test("a site that our policy blocks is said to be unshowable", async ({
   page,
+  errors,
 }) => {
   await open(page);
   // A real policy, so the browser sends its own events in its own order.
@@ -284,7 +273,7 @@ for (const viewport of [
     test(`fits a ${viewport.width} px phone with ${id}`, async ({ page }) => {
       await page.setViewportSize(viewport);
       await openSite(page, id, name);
-      await faded(page);
+      await fadedIn(win(page));
       const inside = (b: Awaited<ReturnType<typeof box>>) => {
         expect(b.x).toBeGreaterThanOrEqual(0);
         expect(b.y).toBeGreaterThanOrEqual(0);
@@ -341,7 +330,7 @@ test("on a phone, a press in the site closes the search sheet", async ({
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openSite(page, "trivia-knockouts", "trivia");
-  await faded(page);
+  await fadedIn(win(page));
   const search = page.getByRole("button", { name: "Search", exact: true });
   await search.click();
   await expect(search).toHaveAttribute("aria-expanded", "true");
@@ -361,10 +350,10 @@ test("has no serious accessibility finding", async ({ page }) => {
     exclude: ["iframe"],
   };
   await open(page);
-  await faded(page);
+  await fadedIn(win(page));
   await expectNoSeriousAxe(page, "the start page", scope);
 
   await openSite(page, "todo-fullstack", "todo");
-  await faded(page);
+  await fadedIn(win(page));
   await expectNoSeriousAxe(page, "a site", scope);
 });

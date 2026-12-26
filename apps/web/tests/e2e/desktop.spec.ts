@@ -1,5 +1,12 @@
 import { content } from "@beself/content";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import {
+  expect,
+  openDesktop,
+  rect,
+  test,
+  type Locator,
+  type Page,
+} from "./fixtures";
 import { expectNoSeriousAxe } from "./axe";
 
 // The desktop: top bar, wallpaper, clock, popovers, the dock, the App Grid, the
@@ -14,62 +21,9 @@ const { profile } = content;
 
 test.setTimeout(60_000); // The first request compiles the route.
 
-const errors: string[] = [];
-test.beforeEach(({ page }) => {
-  errors.length = 0;
-  page.on("console", (msg) => {
-    if (msg.type() === "error") errors.push(msg.text());
-  });
-  page.on("pageerror", (err) => errors.push(err.message));
-});
-test.afterEach(() => {
-  // A missing wallpaper file logs a failed request, so it fails the test here.
-  expect(errors).toEqual([]);
-});
-
-async function rect(locator: Locator) {
-  const box = await locator.boundingBox();
-  if (!box) throw new Error("element has no bounding box");
-  return box;
-}
-
 const dock = (page: Page) => page.locator("[data-dock]");
 const dockIcon = (page: Page, id: string) =>
   page.locator(`[data-dock-app="${id}"]`);
-
-/**
- * Waits for the desktop to show, and then for the boot to finish. The desktop
- * is mounted during desktop-enter while the boot overlay fades for 400 ms, and
- * the stage table accepts Restart and Power Off only from desktop, the one
- * stage where BootSequence renders nothing.
- *
- * The session starts out booted, so `/` fast-boots, as a reload in the same tab
- * does: a full boot takes about 16 s (ADR-0027) and boot.spec.ts plays it. The
- * welcome flag below is a separate key (#101).
- *
- * The welcome toast (#101) shows for 4 s at the top centre of the first empty
- * desktop of a session, and would cover what a test clicks there. So unless
- * `allowWelcome` is set, the session starts out welcomed, through an init
- * script that runs before the page's own scripts (and again on a reload).
- */
-async function openDesktop(
-  page: Page,
-  { path = "/", allowWelcome = false } = {},
-) {
-  await page.addInitScript(() =>
-    sessionStorage.setItem("beselfos:booted", "1"),
-  );
-  if (!allowWelcome) {
-    await page.addInitScript(() =>
-      sessionStorage.setItem("beselfos:welcomed", "1"),
-    );
-  }
-  await page.goto(path);
-  await expect(page.locator("[data-desktop]")).toBeVisible({ timeout: 15_000 });
-  await expect(page.locator("[data-boot-stage]")).toHaveCount(0, {
-    timeout: 5_000,
-  });
-}
 
 test("the top bar spans the top of the screen", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });

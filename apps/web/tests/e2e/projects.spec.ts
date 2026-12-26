@@ -1,5 +1,5 @@
 import { content } from "@beself/content";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "./fixtures";
 import { expectNoSeriousAxe } from "./axe";
 
 // The Projects window in Chromium: the chips, the count, the selection and the
@@ -12,22 +12,13 @@ test.use({ viewport: { width: 1440, height: 900 } });
 
 // A missing icon file is a 404 on /icons/, which the browser also logs as a
 // console error. Recording the response names the file.
-const errors: string[] = [];
-test.beforeEach(({ page }) => {
-  errors.length = 0;
-  page.on("console", (msg) => {
-    if (msg.type() === "error") errors.push(msg.text());
-  });
-  page.on("pageerror", (err) => errors.push(err.message));
+test.beforeEach(({ page, errors }) => {
   page.on("response", (res) => {
     const { pathname } = new URL(res.url());
     if (pathname.startsWith("/icons/") && res.status() >= 400) {
       errors.push(`${res.status()} ${res.url()}`);
     }
   });
-});
-test.afterEach(() => {
-  expect(errors).toEqual([]);
 });
 
 const win = (page: Page) => page.locator('[data-window-id="projects"]');
@@ -85,7 +76,7 @@ test("every icon loads", async ({ page }) => {
       ),
     )
     .toBe(true);
-  // The afterEach fails on a console error or an /icons/ response of 400 or
+  // The error guard fails on a console error or an /icons/ response of 400 or
   // more, so a file that is missing fails twice.
 });
 
@@ -447,7 +438,7 @@ test("the keys step the ring and move focus", async ({ page }) => {
 // The detail panel and Play (#117). No demo file has to exist: a test that
 // opens an entry with a video routes the manifest to a fixture first. Without
 // a route the manifest is a 404, which Chromium also logs as a console error,
-// and the afterEach above fails. Keep these helpers after the tests above and
+// and the error guard fails. Keep these helpers after the tests above and
 // reuse them in the video player's tests (#118).
 
 // Routes only the manifest, by exact path. A glob such as **/media/** would
