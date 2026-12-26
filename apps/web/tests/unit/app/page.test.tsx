@@ -36,8 +36,18 @@ function altF4(): void {
   );
 }
 
+// The desktop fetches the apps when the browser is idle. Stubbed, or the fake
+// setTimeout would run the fallback and leave real imports in flight when this
+// file ends.
+const requestIdle = vi.fn<(run: () => void) => number>(() => 7);
+const cancelIdle = vi.fn<(id: number) => void>();
+
 beforeEach(() => {
   setupBrowser();
+  requestIdle.mockClear();
+  cancelIdle.mockClear();
+  vi.stubGlobal("requestIdleCallback", requestIdle);
+  vi.stubGlobal("cancelIdleCallback", cancelIdle);
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   window.history.replaceState(null, "", "/");
 });
@@ -80,6 +90,18 @@ describe("the page", () => {
     // The restart plays a full boot and the desktop comes back.
     toDesktop();
     expect(desktop()).not.toBeNull();
+    unmount();
+  });
+
+  it("asks for an idle moment on the desktop only", () => {
+    const { unmount } = render(<Home />);
+    expect(requestIdle).not.toHaveBeenCalled();
+    toDesktop();
+    expect(requestIdle).toHaveBeenCalledTimes(1);
+    expect(cancelIdle).not.toHaveBeenCalled();
+
+    act(() => os.boot.restart());
+    expect(cancelIdle).toHaveBeenCalledWith(7);
     unmount();
   });
 
