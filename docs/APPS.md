@@ -13,7 +13,7 @@ marked "not yet" with its number.
   `index.ts` holds the definition: its default export is made with `defineApp`
   from `@/os/apps/types`.
 - `apps/web/src/os/apps/registry.ts` lists every app. Projects, Skills, Video
-  Player, About, Hello and Terminal are registered already.
+  Player, About, Hello, Terminal and Browser are registered already.
 - Under `npm run dev`, `/?app=hello` opens the Hello app. It shows its args and
   has one button per `AppApi` call, so it is the quickest way to see each one.
 
@@ -56,7 +56,8 @@ still Hello's values:
 - `window.width` and `window.height`, in screen units. The laptop work area is
   1376 x 868, starting at (64, 32).
 - `dock`: `null` (not in the dock), or `{ pinned, order }`. Orders 1 to 4
-  belong to Projects, Skills, About and Terminal.
+  belong to Projects, Skills, About and Terminal, and 5 to Browser, which is
+  not pinned.
 - `showInAppGrid`: `true` lists the app in the App Grid.
 - `singleton` (and `instanceKey` if it is not a singleton), `defaultArgs`,
   `deepLink` (the copy reads `name`), the component and the comments.
@@ -183,7 +184,7 @@ useEffect(() => api.registerShortcut({ combo: "Alt+Shift+H", handler }), [api]);
   (`apps/web/src/os/input/frames.ts`). Keys typed in it go to the site, so OS
   and app shortcuts do not run. The desktop never moves the keyboard into it;
   only a press or Tab does. Moving straight from one frame to another is not
-  noticed.
+  noticed. The Browser app is the example.
 
 ## 7. Visibility, minimise and close
 

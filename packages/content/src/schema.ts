@@ -54,6 +54,14 @@ export const ProfileSchema = z.strictObject({
 });
 export type Profile = z.infer<typeof ProfileSchema>;
 
+// A deployed site that the Browser app may show in a window (#197). Allowed
+// only with `links.site`. `sandbox` adds to the app's base sandbox.
+export const EmbedSchema = z.strictObject({
+  note: Str.optional(),
+  sandbox: z.array(z.enum(["allow-downloads", "allow-modals"])).optional(),
+});
+export type Embed = z.infer<typeof EmbedSchema>;
+
 export const EntrySchema = z
   .strictObject({
     id: IdSchema,
@@ -77,8 +85,16 @@ export const EntrySchema = z
     featured: z.boolean(),
     order: z.number().int(),
     bootLabel: Str.optional(),
+    embed: EmbedSchema.optional(),
   })
   .superRefine((entry, ctx) => {
+    if (entry.embed && !entry.links.site) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["embed"],
+        message: "embed needs links.site",
+      });
+    }
     if (!entry.featured) return;
     if (entry.period.start === "unknown") {
       ctx.addIssue({

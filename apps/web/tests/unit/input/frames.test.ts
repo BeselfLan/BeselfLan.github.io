@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { installFramePresses } from "@/os/input/frames";
+import { installFramePresses, onFramePress } from "@/os/input/frames";
 import { focusedWindow, os, useOS } from "@/os/store";
 import type { WindowApp } from "@/os/store/windows";
 
@@ -173,6 +173,41 @@ describe("a press in a framed page", () => {
     vi.runAllTimers();
     expect(changed).not.toHaveBeenCalled();
     stop();
+  });
+});
+
+describe("onFramePress", () => {
+  it("is called once for a press, with the window in front and nothing open", () => {
+    os.windows.openApp("a");
+    const heard = vi.fn();
+    const stop = onFramePress(heard);
+    put("iframe", "a").focus();
+    blur();
+    vi.runAllTimers();
+    expect(heard).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  it("is not called when the visitor leaves the tab", () => {
+    os.windows.openApp("a");
+    const heard = vi.fn();
+    const stop = onFramePress(heard);
+    hasFocus.mockReturnValue(false);
+    put("iframe", "a").focus();
+    blur();
+    vi.runAllTimers();
+    expect(heard).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it("is not called after its unsubscribe", () => {
+    os.windows.openApp("a");
+    const heard = vi.fn();
+    onFramePress(heard)();
+    put("iframe", "a").focus();
+    blur();
+    vi.runAllTimers();
+    expect(heard).not.toHaveBeenCalled();
   });
 });
 

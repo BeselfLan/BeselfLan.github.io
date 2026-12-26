@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { staticContent } from "@/content/static";
 import * as search from "@/lib/search";
 import { appLookup } from "@/os/apps/registry";
+import { installFramePresses } from "@/os/input/frames";
 import { installShortcuts } from "@/os/input/shortcuts";
 import { os, useOS } from "@/os/store";
 import {
@@ -477,5 +478,50 @@ describe("the height cap", () => {
     expect(scroller.classList.contains("overflow-y-auto")).toBe(true);
     expect(scroller.classList.contains("min-h-0")).toBe(true);
     expect(sheet().contains(scroller)).toBe(true);
+  });
+});
+
+describe("a press in a framed page (#197)", () => {
+  let uninstall: () => void;
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    uninstall = installFramePresses();
+  });
+  afterEach(() => {
+    uninstall();
+    document.querySelector("[data-window-id]")?.remove();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  /** What the page sees of a press in a frame: its own blur, the frame active. */
+  async function pressInFrame(pageHasFocus: boolean) {
+    mount();
+    await openSheet();
+    // The field blurs to nothing first, so its own blur rule keeps the sheet:
+    // jsdom would report focus moving from the field to the frame.
+    act(() => combobox().blur());
+    const stand = document.createElement("div");
+    stand.dataset.windowId = "browser";
+    const frame = document.createElement("iframe");
+    stand.append(frame);
+    document.body.append(stand);
+    act(() => frame.focus());
+    expect(expanded()).toBe("true");
+    vi.spyOn(document, "hasFocus").mockReturnValue(pageHasFocus);
+    act(() => {
+      window.dispatchEvent(new window.FocusEvent("blur"));
+      vi.runAllTimers();
+    });
+  }
+
+  it("closes the sheet", async () => {
+    await pressInFrame(true);
+    expect(expanded()).toBe("false");
+  });
+
+  it("keeps the sheet when the visitor leaves the tab", async () => {
+    await pressInFrame(false);
+    expect(expanded()).toBe("true");
   });
 });

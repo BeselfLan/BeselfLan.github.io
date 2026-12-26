@@ -46,6 +46,7 @@ describe("the registry", () => {
       "skills",
       "about",
       "terminal",
+      "browser",
     ]);
   });
 

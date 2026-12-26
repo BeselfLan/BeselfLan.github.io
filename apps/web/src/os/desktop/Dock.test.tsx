@@ -55,10 +55,11 @@ describe("Dock", () => {
 
     const names = dockButtons().map((b) => b.getAttribute("aria-label"));
     expect(names).toEqual(["Projects", "Skills", "About", "Terminal"]);
+    const pinned = dockApps.filter((a) => a.dock?.pinned);
     expect(dockButtons().map((b) => b.dataset.dockApp)).toEqual(
-      dockApps.map((a) => a.id),
+      pinned.map((a) => a.id),
     );
-    for (const app of dockApps) {
+    for (const app of pinned) {
       const img = icon(app.id).querySelector("img");
       expect(img?.getAttribute("src"), app.id).toBe(app.icon);
       expect(icon(app.id).tagName).toBe("BUTTON");
@@ -266,6 +267,24 @@ describe("Dock", () => {
       expect(buttons[buttons.length - 1]).toBe(
         screen.getByRole("button", { name: "Show Applications" }),
       );
+    });
+  });
+
+  describe("the Browser, which is not pinned", () => {
+    it("has an icon only while it has a window, before Show Applications", async () => {
+      mount();
+      const names = () =>
+        screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"));
+      const without = names();
+      const withIt = [...without.slice(0, -1), "Browser", "Show Applications"];
+      expect(without).not.toContain("Browser");
+
+      open("browser");
+      expect(names()).toEqual(withIt);
+      act(() => os.windows.minimizeWindow("browser"));
+      expect(names()).toEqual(withIt);
+      await act(() => os.windows.closeWindow("browser"));
+      expect(names()).toEqual(without);
     });
   });
 

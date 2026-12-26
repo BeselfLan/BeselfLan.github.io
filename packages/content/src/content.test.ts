@@ -124,6 +124,33 @@ const shortTitle = (title: string): string =>
   title.split(/ --| \(| in | for | with /)[0].toLowerCase();
 const FIRST_PERSON = /\b(I|my)\b/;
 
+// The sites the Browser app may frame (#197): id, note and extra sandbox tokens.
+const EMBEDS = {
+  "trivia-knockouts": {},
+  "todo-fullstack": { note: "To sign in, open it in a new tab." },
+  "invoice-creator": { sandbox: ["allow-downloads", "allow-modals"] },
+};
+
+describe("framed sites", () => {
+  const framed = content.entries.filter((e) => e.embed);
+
+  it("are exactly the listed entries, with their note and tokens", () => {
+    expect(
+      Object.fromEntries(framed.map((e) => [e.id, e.embed])),
+    ).toStrictEqual(EMBEDS);
+  });
+
+  it("are featured, use https and are not this site", () => {
+    const own = new URL(content.profile.site).origin;
+    for (const entry of framed) {
+      const site = new URL(entry.links.site!);
+      expect(entry.featured, entry.id).toBe(true);
+      expect(site.protocol, entry.id).toBe("https:");
+      expect(site.origin, entry.id).not.toBe(own);
+    }
+  });
+});
+
 describe("skills", () => {
   const usage = skillsWithUsage();
 
