@@ -13,7 +13,8 @@ marked "not yet" with its number.
   `index.ts` holds the definition: its default export is made with `defineApp`
   from `@/os/apps/types`.
 - `apps/web/src/os/apps/registry.ts` lists every app. Projects, Skills, Video
-  Player, About, Hello, Terminal and Browser are registered already.
+  Player, About, Hello, Terminal, Browser and GPT-2 Speed Test are registered
+  already.
 - Under `npm run dev`, `/?app=hello` opens the Hello app. It shows its args and
   has one button per `AppApi` call, so it is the quickest way to see each one.
 
@@ -239,6 +240,12 @@ The rules are in `apps/web/src/os/apps/deepLink.ts`.
 - The folder is self-contained: its definition, components, styles and tests
   live in it, and nothing outside it imports its internals. Another app is
   opened with `api.openApp`, not imported.
+- Heavy work runs in a worker:
+  `new Worker(new URL("./race.worker.ts", import.meta.url))`, written exactly
+  like this, because the build looks for it. The worker then loads from the
+  site's own address, which the live Content-Security-Policy allows. A worker
+  from a `blob:` address is refused there, and `next dev` does not show it,
+  because it sends no policy. GPT-2 Speed Test is the example.
 
 ## 11. What an app may import from the OS
 

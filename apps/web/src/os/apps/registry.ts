@@ -8,6 +8,7 @@ import { createRenderContent, type AppLookup } from "./AppHost";
 import type { AnyAppDefinition } from "./types";
 import terminal from "@/apps/terminal";
 import browser from "@/apps/browser";
+import gpt2Speed from "@/apps/gpt2-speed";
 // new-app: imports
 
 // Every app of the OS (plan 2.7). A feature agent replaces the files inside
@@ -24,6 +25,7 @@ export const apps: readonly AnyAppDefinition[] = [
   hello,
   terminal,
   browser,
+  gpt2Speed,
   // new-app: entries
 ];
 

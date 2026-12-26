@@ -118,6 +118,23 @@ describe("EntrySchema embed (#197)", () => {
   });
 });
 
+describe("EntrySchema launch (#198)", () => {
+  const launch = { app: "gpt2-speed", label: "Run the speed test" };
+
+  it("accepts an app id with a label", () => {
+    expect(ok(EntrySchema, withEntry({ launch }))).toBe(true);
+  });
+
+  it.each([
+    ["a missing label", { app: "gpt2-speed" }],
+    ["an empty label", { ...launch, label: "" }],
+    ["an id that is not kebab-case", { ...launch, app: "GPT2_Speed" }],
+    ["an unknown key", { ...launch, args: {} }],
+  ])("rejects %s", (_n, launch) => {
+    expect(ok(EntrySchema, withEntry({ launch }))).toBe(false);
+  });
+});
+
 describe("IdSchema", () => {
   it.each(["3d-engine", "c", "utmist-ai2"])("accepts %s", (id) => {
     expect(ok(IdSchema, id)).toBe(true);
