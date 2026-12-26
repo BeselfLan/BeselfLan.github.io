@@ -1,3 +1,4 @@
+import type { Profile } from "@beself/content";
 import { useSyncExternalStore } from "react";
 import type { ProjectsArgs } from "@/apps/projects";
 import { os } from "../store";
@@ -5,7 +6,7 @@ import { os } from "../store";
 // The "Start here" card's copy and state (#165, D1-D3). The desktop's only
 // pointer to the apps was the welcome toast, which leaves after 4 s and never
 // mentions Experience, a chip inside Projects. Its rows are Projects, Skills,
-// Experience and About (#195). The card stays on the wallpaper
+// Experience and About (#195), and three links sit under them. The card stays on the wallpaper
 // until the visitor hides it, and each row opens one app.
 //
 // Hiding lasts for the browser session (D3): the flag is in sessionStorage, so
@@ -74,6 +75,42 @@ export const START_HERE_ROWS: readonly StartHereRow[] = [
 export function openStartHereRow(row: StartHereRow): void {
   if (row.args) os.windows.openApp(row.appId, row.args());
   else os.windows.openApp(row.appId);
+}
+
+export interface StartHereLink {
+  id: "github" | "linkedin" | "email";
+  label: string;
+  href: string;
+  /** A web page opens a new tab; the mail link does not. */
+  newTab: boolean;
+}
+
+/**
+ * The links under the rows (#195, D2). The addresses come from the profile and
+ * are never typed here. LinkedIn is left out when the profile has none.
+ */
+export function startHereLinks(
+  profile: Pick<Profile, "github" | "linkedin" | "email">,
+): StartHereLink[] {
+  const { github, linkedin, email } = profile;
+  const links: StartHereLink[] = [
+    { id: "github", label: "GitHub", href: github, newTab: true },
+  ];
+  if (linkedin) {
+    links.push({
+      id: "linkedin",
+      label: "LinkedIn",
+      href: linkedin,
+      newTab: true,
+    });
+  }
+  links.push({
+    id: "email",
+    label: "Email",
+    href: `mailto:${email}`,
+    newTab: false,
+  });
+  return links;
 }
 
 // Used only when storage throws.

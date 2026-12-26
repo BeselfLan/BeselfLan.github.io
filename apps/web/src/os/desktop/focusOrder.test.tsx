@@ -337,18 +337,21 @@ describe("useFocusOrder", () => {
       nameOf(document.activeElement);
 
     // Forward from Show Applications, the last control of the dock: the four
-    // rows, Hide, then the first control of B, the window in front.
+    // rows, the three links, Hide, then the first control of B, the window in front.
     focusButton("Show Applications");
     const forward: string[] = [];
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 9; i++) {
       tab();
       forward.push(stop());
     }
-    expect(forward.slice(0, 5)).toEqual([
+    expect(forward.slice(0, 8)).toEqual([
       "projects",
       "skills",
       "experience",
       "about",
+      "GitHub (opens in a new tab)",
+      "LinkedIn (opens in a new tab)",
+      "Email",
       "Hide Start here",
     ]);
     expect(groupOf(document.activeElement)).toBe("b");

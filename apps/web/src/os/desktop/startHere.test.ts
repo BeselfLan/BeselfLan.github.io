@@ -11,6 +11,7 @@ import {
   START_HERE_HIDDEN_KEY,
   START_HERE_ROWS,
   START_HERE_TITLE,
+  startHereLinks,
   subscribeStartHere,
 } from "./startHere";
 
@@ -82,6 +83,32 @@ describe("opening a row", () => {
     openStartHereRow(byId("skills"));
     openStartHereRow(byId("about"));
     expect(spy.mock.calls.map((call) => call.length)).toEqual([1, 1]);
+  });
+});
+
+describe("the links", () => {
+  const made = {
+    github: "https://github.example/someone",
+    linkedin: "https://linkedin.example/in/someone",
+    email: "someone@mail.example",
+  };
+
+  it("are GitHub, LinkedIn and Email, with the profile's addresses", () => {
+    expect(startHereLinks(made)).toEqual([
+      { id: "github", label: "GitHub", href: made.github, newTab: true },
+      { id: "linkedin", label: "LinkedIn", href: made.linkedin, newTab: true },
+      {
+        id: "email",
+        label: "Email",
+        href: "mailto:someone@mail.example",
+        newTab: false,
+      },
+    ]);
+  });
+
+  it("leave LinkedIn out when the profile has none", () => {
+    const links = startHereLinks({ github: made.github, email: made.email });
+    expect(links.map((l) => l.id)).toEqual(["github", "email"]);
   });
 });
 

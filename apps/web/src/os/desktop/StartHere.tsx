@@ -1,5 +1,6 @@
 "use client";
 
+import { staticContent } from "@/content/static";
 import { getApp } from "../apps/registry";
 import { useOS } from "../store";
 import { Button } from "../ui/Button";
@@ -10,11 +11,13 @@ import {
   openStartHereRow,
   START_HERE_ROWS,
   START_HERE_TITLE,
+  startHereLinks,
   useStartHereHidden,
 } from "./startHere";
 
 // The "Start here" card (#165): a panel on the wallpaper layer that points a
-// visitor to Projects, Skills, Experience and About. It is not a window: it has no title
+// visitor to Projects, Skills, Experience and About, and links to GitHub,
+// LinkedIn and email (#195), whose addresses come from the content package. It is not a window: it has no title
 // bar, no dock icon, nothing in it drags, and Alt+Tab and the App Grid do not
 // know it. Desktop renders it before the window layer, so every window and
 // every later layer paints over it.
@@ -38,6 +41,11 @@ const FULLSCREEN =
   "absolute inset-x-4 bottom-[192px] max-h-[calc(100%-240px)] overflow-y-auto rounded-os-md bg-os-panel/95 p-3 text-os-panel-fg shadow-os-popover";
 const ROW =
   "flex w-full items-center gap-3 rounded-os-md p-2 text-left outline-offset-2 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-os-accent";
+// The panel's own text colour with an underline: the orange accent is close to
+// 4.5:1 on this panel.
+const LINKS = "mt-1 flex gap-1 border-t border-white/10 pt-1";
+const LINK =
+  "flex flex-1 items-center justify-center rounded-os-sm px-2 py-1.5 text-sm font-medium underline underline-offset-2 outline-offset-2 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-os-accent";
 
 export function StartHere() {
   const hidden = useStartHereHidden();
@@ -50,8 +58,11 @@ export function StartHere() {
       data-mode={mode}
       aria-label={START_HERE_TITLE}
       // Like the dock's background: the browser's menu never shows here, and the
-      // desktop's own menu does not open over the card.
-      onContextMenu={(e) => e.preventDefault()}
+      // desktop's own menu does not open over the card. A link keeps the
+      // browser's menu, so a visitor can copy the address.
+      onContextMenu={(e) => {
+        if (!(e.target as Element).closest("a")) e.preventDefault();
+      }}
       className={mode === "fullscreen" ? FULLSCREEN : LAPTOP}
     >
       <h2 className="px-2 pb-1 pr-10 text-sm font-semibold">
@@ -74,6 +85,25 @@ export function StartHere() {
           </span>
         </button>
       ))}
+      <div role="group" aria-label="Links" className={LINKS}>
+        {startHereLinks(staticContent.profile()).map((link) => (
+          <a
+            key={link.id}
+            href={link.href}
+            target={link.newTab ? "_blank" : undefined}
+            rel={link.newTab ? "noopener noreferrer" : undefined}
+            className={LINK}
+          >
+            {link.label}
+            {link.newTab && (
+              <>
+                {" "}
+                <span className="sr-only">(opens in a new tab)</span>
+              </>
+            )}
+          </a>
+        ))}
+      </div>
       <Button
         variant="ghost"
         aria-label={`Hide ${START_HERE_TITLE}`}
