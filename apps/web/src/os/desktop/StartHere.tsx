@@ -89,6 +89,7 @@ export function StartHere() {
           key={row.id}
           type="button"
           data-start-here-row={row.id}
+          data-opens-app={row.appId}
           onClick={() => openStartHereRow(row)}
           className={parts.row}
         >

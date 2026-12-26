@@ -71,6 +71,13 @@ describe("Dock", () => {
     expect(screen.queryByRole("button", { name: /^Open / })).toBeNull();
   });
 
+  it("marks each icon with the app it opens, for the early fetch", () => {
+    mount();
+    for (const button of dockButtons()) {
+      expect(button.dataset.opensApp).toBe(button.dataset.dockApp);
+    }
+  });
+
   it("gives no icon to an app that is not in the dock, even while it runs", () => {
     mount();
     open("hello");

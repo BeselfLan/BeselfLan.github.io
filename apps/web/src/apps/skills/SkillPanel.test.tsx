@@ -59,6 +59,17 @@ describe("SkillPanel", () => {
     expect(openApp).toHaveBeenCalledWith("projects", { item: "gpt2-cpp" });
   });
 
+  it("marks the Used in chips as opening Projects, for the early fetch", () => {
+    const { el } = setup();
+    render(el());
+    const [chip] = within(
+      h4("Used in").nextElementSibling as HTMLElement,
+    ).getAllByRole("button");
+    expect(
+      chip.closest("[data-opens-app]")?.getAttribute("data-opens-app"),
+    ).toBe("projects");
+  });
+
   it("is a labelled aside with the id its opener names", () => {
     const { el } = setup();
     const { container } = render(el());

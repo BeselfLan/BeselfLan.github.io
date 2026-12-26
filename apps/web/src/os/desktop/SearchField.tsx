@@ -366,6 +366,7 @@ export function SearchPanel({
             role="option"
             id={optionId(listId, row.key)}
             data-search-key={row.key}
+            data-opens-app={row.result.target.appId}
             aria-selected={i === active}
             onMouseMove={() => hover(i)}
             onClick={() => box.choose(i, close)}

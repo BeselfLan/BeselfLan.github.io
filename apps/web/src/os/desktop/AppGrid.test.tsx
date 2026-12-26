@@ -109,6 +109,14 @@ describe("AppGrid", () => {
     expect(screen.queryByRole("button", { name: "Video Player" })).toBeNull();
   });
 
+  it("marks each tile with the app it opens, for the early fetch", () => {
+    mount();
+    setOpen(true);
+    for (const t of tiles()) {
+      expect(t.dataset.opensApp).toBe(t.dataset.appGridTile);
+    }
+  });
+
   it("moves between the tiles with the arrow keys, Home and End", () => {
     mount();
     setOpen(true);

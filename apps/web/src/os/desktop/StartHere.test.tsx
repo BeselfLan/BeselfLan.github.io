@@ -124,6 +124,15 @@ describe("the Start here card", () => {
     }
   });
 
+  it("marks each row with the app it opens, not with the row's id", () => {
+    mount();
+    expect(
+      ["projects", "skills", "experience", "about"].map(
+        (id) => rowButton(id).dataset.opensApp,
+      ),
+    ).toEqual(["projects", "skills", "projects", "about"]);
+  });
+
   it("has no button named Open, so the dock's tests still hold", () => {
     mount();
     expect(screen.queryAllByRole("button", { name: /^Open / })).toHaveLength(0);
