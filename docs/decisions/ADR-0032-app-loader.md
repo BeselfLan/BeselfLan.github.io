@@ -79,6 +79,21 @@ chunk that did not load showed the crash again.
    registered app for a worker, a request, a frame, a timer, a listener or a
    storage write at import.
 
+## How it is tested
+
+Unit tests pin the factory and the fetches. `tests/e2e/app-loading.spec.ts`
+runs on the test export (ADR-0031): no skeleton once the early fetches are
+done, an app within 100 ms of its code, and a Reload that downloads again.
+
+- **The time is the smallest of four apps**, each opened on an empty desktop
+  500 ms after the last one closed. Measured without the hold it is under
+  20 ms, and with it about 300. With other windows left open `React.lazy`
+  passed, because their updates revealed a held app early. The test is tagged
+  `@timing` and may retry once, as the boot's timing tests do.
+- **Nothing in it is tagged `@dev`.** It adds no surface: `dev.spec.ts` opens
+  every app on `next dev`, and the desktop's tagged tests run with the fetches
+  installed. What it checks exists only in a build.
+
 ## Consequences
 
 - An app now mounts in the same commit as its window, during the enter
