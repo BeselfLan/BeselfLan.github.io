@@ -80,6 +80,8 @@ function PopoverBody({
     const el = ref.current;
     if (el && !el.contains(document.activeElement)) el.focus();
     return () => {
+      // A press in a framed page closed it: the keyboard stays there (#196).
+      if (document.activeElement instanceof HTMLIFrameElement) return;
       if (previous instanceof HTMLElement) previous.focus();
     };
   }, [previous]);
@@ -101,7 +103,8 @@ function PopoverBody({
 
 /**
  * A floating panel inside the screen, placed in screen units and closed by
- * Esc or a press outside. Focus moves in and returns to where it was.
+ * Esc or a press outside. Focus moves in and returns to where it was, unless a
+ * framed page has it by then.
  */
 export function Popover({ open, ...body }: PopoverProps) {
   const { portalTarget } = useScreen();
