@@ -21,6 +21,8 @@ export interface ViewProps {
   lines: readonly BootLine[];
   /** Reduced motion (plan 3.4): no scanlines, and a backlight that only sits. */
   reduced: boolean;
+  /** A press has sped this boot up (ADR-0029). */
+  hurried: boolean;
 }
 
 const inMs = (ms: number) => ({ animationDuration: `${ms}ms` });
@@ -51,7 +53,14 @@ function powerOn({ durationMs, reduced }: ViewProps): ReactNode {
   );
 }
 
-function firmware({ durationMs }: ViewProps): ReactNode {
+/** What a press does on the logo screen right now (ADR-0029). */
+function pressHint({ reduced, hurried }: ViewProps): string {
+  if (reduced) return "Press any key to skip";
+  return hurried ? "Press again to skip" : "Press any key to speed up";
+}
+
+function firmware(props: ViewProps): ReactNode {
+  const { durationMs } = props;
   return (
     <div
       aria-hidden="true"
@@ -68,7 +77,7 @@ function firmware({ durationMs }: ViewProps): ReactNode {
         />
       </div>
       {/* BootSequence listens for any key or press in this stage. */}
-      <p className="text-sm text-os-panel-fg/70">Press any key to skip</p>
+      <p className="text-sm text-os-panel-fg/70">{pressHint(props)}</p>
     </div>
   );
 }

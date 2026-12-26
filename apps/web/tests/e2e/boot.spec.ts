@@ -44,7 +44,9 @@ test.beforeEach(async ({ page }) => {
 // timings below.
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(120_000);
-  const context = await browser.newContext();
+  // Stated, or a worker that starts with the no-script test would inherit its
+  // setting here and never reach the desktop.
+  const context = await browser.newContext({ javaScriptEnabled: true });
   const page = await context.newPage();
   await page.goto("/");
   await page.waitForSelector("[data-desktop]", { timeout: 90_000 });
@@ -384,20 +386,6 @@ test("the boot screens animate and desktop-enter lets the pointer through", asyn
   // The desktop beneath gets the pointer while the log fades.
   expect(seen?.leaving?.pointerEvents).toBe("none");
   expect(seen?.leaving?.underIsDesktop).toBe(true);
-});
-
-test("Skip lands on the desktop", async ({ page }) => {
-  await page.goto("/");
-  await inFrame(
-    page,
-    () => document.querySelector('[data-boot-stage="boot-log"]') !== null,
-  );
-  const t0 = await page.evaluate(() => performance.now());
-  await page.getByRole("button", { name: "Skip" }).click();
-  const t1 = await inFrame(page, DESKTOP_UP, 5000);
-  expect(t1).toBeLessThan(t0 + 1000);
-  await expect(page.locator("[data-desktop]")).toBeVisible();
-  await expect(page.locator("[data-boot-stage]")).toHaveCount(0);
 });
 
 test("one polite live region", async ({ page }) => {
@@ -838,6 +826,8 @@ interface Frame {
   camT: string;
   /** Printed boot log lines. */
   lines: number;
+  /** Whether the log's last line is its final one. */
+  full: boolean;
   /** Shutdown lines whose computed opacity is "1", and the last one's text. */
   shown: number;
   lastShown: string;
@@ -876,6 +866,10 @@ function record(): void {
         lidT: lid ? getComputedStyle(lid).transform : "",
         camT: camera ? getComputedStyle(camera).transform : "",
         lines: document.querySelectorAll("[data-boot-line]").length,
+        full:
+          [...document.querySelectorAll("[data-boot-line]")]
+            .at(-1)
+            ?.textContent?.endsWith("Reached target BeselfOS Desktop") ?? false,
         shown: shown.length,
         lastShown: shown.at(-1)?.textContent ?? "",
         scan: document.querySelector(".boot-scanlines") !== null,
@@ -958,6 +952,79 @@ async function expectFastBoot(page: Page) {
   expect(frames.filter((f) => f.lines > 0)).toHaveLength(0);
 }
 
+// A press during the boot (ADR-0029).
+
+type Pressed = Window & { __presses?: number[] };
+
+/**
+ * Notes when each press reaches the page. Times are measured from this, not
+ * from before Playwright's click, which can take 100 ms to arrive.
+ */
+function notePresses(): void {
+  const presses: number[] = ((window as unknown as Pressed).__presses = []);
+  for (const type of ["pointerdown", "keydown"]) {
+    window.addEventListener(type, () => presses.push(performance.now()), true);
+  }
+}
+
+const readPresses = (page: Page) =>
+  page.evaluate(() => (window as unknown as Pressed).__presses ?? []);
+
+/** Loads `url` with the recorders on. */
+async function openWatched(page: Page, url = "/") {
+  await page.addInitScript(record);
+  await page.addInitScript(notePresses);
+  await page.goto(url);
+}
+
+/** When the first frame in `stage` was, or a failure if there is none. */
+function firstFrameOf(frames: Frame[], stage: string): number {
+  const found = frames.find((f) => f.stage === stage);
+  expect(found, `no ${stage} frame`).toBeDefined();
+  return found!.at;
+}
+
+/** The log raced past rather than jumping to its end, and it finished. */
+function expectRacing(frames: Frame[], from: number) {
+  const log = frames.filter((f) => f.stage === "boot-log" && f.at >= from);
+  const counts = new Set(log.filter((f) => !f.full).map((f) => f.lines));
+  expect(
+    counts.size,
+    `line counts seen: ${[...counts]}`,
+  ).toBeGreaterThanOrEqual(4);
+  expect(
+    log.some((f) => f.full),
+    "no frame with the whole log",
+  ).toBe(true);
+}
+
+const STAGES = [
+  "lid-opening",
+  "power-on",
+  "firmware",
+  "boot-log",
+  "desktop-enter",
+  "desktop",
+];
+
+/** One press early in the log: it speeds up, and does not cut off. */
+async function expectHurried(page: Page) {
+  await afterBoot(page);
+  const [press] = await readPresses(page);
+  const frames = await readFrames(page);
+  // 1,450 ms is scheduled: the lines' 1,200 and the 250 ms hold.
+  const enter = firstFrameOf(frames, "desktop-enter") - press;
+  expect(enter, "press to desktop-enter").toBeGreaterThanOrEqual(1_200);
+  const gone = firstFrameOf(frames, "gone") - press;
+  expect(gone, "press to desktop").toBeLessThan(2_600);
+  expectRacing(frames, press);
+  expect((await bootMarks(page)).map((m) => m.stage)).toEqual(STAGES);
+  await expect(page.locator("[data-desktop]")).toBeVisible();
+  await expect(page.locator("[data-boot-stage]")).toHaveCount(0);
+}
+
+const skipButton = (page: Page) => page.getByRole("button", { name: "Skip" });
+
 const touching = (a: Rect, b: Rect) =>
   a.x < b.x + b.width &&
   b.x < a.x + a.width &&
@@ -985,54 +1052,168 @@ const powerButton = (page: Page) =>
 const AT_BOOT_LOG = () =>
   document.querySelector('[data-boot-stage="boot-log"]') !== null;
 
-test.describe("skipping the boot", () => {
-  test("Space during the boot lands on the desktop in under 1 s", async ({
-    page,
-  }) => {
-    await page.goto("/");
+test.describe("a press during the boot", () => {
+  test("Skip speeds the log up, then the desktop comes", async ({ page }) => {
+    await openWatched(page);
     await inFrame(page, AT_BOOT_LOG);
-    const t0 = await page.evaluate(() => performance.now());
-    await page.keyboard.press("Space");
-    const t1 = await inFrame(page, DESKTOP_UP, 5000);
-    expect(t1).toBeLessThan(t0 + 1000);
-    await expect(page.locator("[data-desktop]")).toBeVisible();
-    await expect(page.locator("[data-boot-stage]")).toHaveCount(0);
+    await skipButton(page).click();
+    // Not there 300 ms later.
+    await inFrame(page, () => {
+      const [press] = (window as unknown as Pressed).__presses ?? [];
+      return performance.now() - press >= 300;
+    });
+    await expect(page.locator('[data-boot-stage="boot-log"]')).toHaveCount(1);
+    await expectHurried(page);
   });
 
-  test("a press on the screen skips", async ({ page }) => {
-    await page.goto("/");
+  test("Space speeds the boot up", async ({ page }) => {
+    await openWatched(page);
+    await inFrame(page, AT_BOOT_LOG);
+    await page.keyboard.press("Space");
+    await expectHurried(page);
+  });
+
+  test("a press on the screen speeds the boot up", async ({ page }) => {
+    await openWatched(page);
     await inFrame(page, AT_BOOT_LOG);
     const box = await rect(page.locator("[data-screen-box]"));
-    const t0 = await page.evaluate(() => performance.now());
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-    const t1 = await inFrame(page, DESKTOP_UP, 5000);
-    expect(t1).toBeLessThan(t0 + 1000);
-    await expect(page.locator("[data-boot-stage]")).toHaveCount(0);
+    await expectHurried(page);
   });
 
   test.describe("on a touch screen", () => {
     test.use({ hasTouch: true });
 
-    test("a tap skips", async ({ page }) => {
+    test("a tap speeds the boot up", async ({ page }) => {
       // The viewport is landscape, so this is still a full boot.
-      await page.goto("/");
+      await openWatched(page);
       await inFrame(page, AT_BOOT_LOG);
       const box = await rect(page.locator("[data-screen-box]"));
-      const t0 = await page.evaluate(() => performance.now());
       await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
-      const t1 = await inFrame(page, DESKTOP_UP, 5000);
-      expect(t1).toBeLessThan(t0 + 1000);
-      await expect(page.locator("[data-boot-stage]")).toHaveCount(0);
+      await expectHurried(page);
     });
   });
 
-  test("the firmware screen says which key", async ({ page }) => {
+  test("a second click goes straight to the desktop", async ({ page }) => {
+    await openWatched(page);
+    await inFrame(page, AT_BOOT_LOG);
+    // Found once, so the second click is not late.
+    const box = await rect(skipButton(page));
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.click(x, y);
+    await inFrame(page, () => {
+      const [press] = (window as unknown as Pressed).__presses ?? [];
+      return performance.now() - press >= 500;
+    });
+    await page.mouse.click(x, y);
+    await afterBoot(page);
+    const [first, second] = await readPresses(page);
+    expect(second - first).toBeGreaterThanOrEqual(500);
+    const frames = await readFrames(page);
+    expect(firstFrameOf(frames, "gone") - second).toBeLessThan(1_000);
+    expect(frames.filter((f) => f.full)).toHaveLength(0);
+  });
+
+  test("a slow click is one press", async ({ page }) => {
+    await openWatched(page);
+    await inFrame(page, AT_BOOT_LOG);
+    await skipButton(page).hover();
+    await page.mouse.down();
+    await inFrame(page, () => {
+      const [press] = (window as unknown as Pressed).__presses ?? [];
+      return performance.now() - press >= 600;
+    });
+    await page.mouse.up();
+    await afterBoot(page);
+    const [press] = await readPresses(page);
+    const frames = await readFrames(page);
+    expect(
+      firstFrameOf(frames, "desktop-enter") - press,
+    ).toBeGreaterThanOrEqual(1_200);
+  });
+
+  test("a press on the logo shows the rest of it, then the fast log", async ({
+    page,
+  }) => {
+    // Sent from the page, one frame into the logo, so it cannot be late.
+    await page.addInitScript(() => {
+      const press = () =>
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: " " }));
+      const watch = () => {
+        if (document.querySelector('[data-boot-stage="firmware"]')) {
+          requestAnimationFrame(press);
+        } else requestAnimationFrame(watch);
+      };
+      requestAnimationFrame(watch);
+    });
+    await openWatched(page);
+    await afterBoot(page);
+    const frames = await readFrames(page);
+    const rs = runs(frames);
+    expect(lastedOf(rs, "firmware")).toBeGreaterThanOrEqual(450);
+    const log = lastedOf(rs, "boot-log");
+    expect(log).toBeGreaterThanOrEqual(1_200);
+    expect(log).toBeLessThanOrEqual(2_000);
+    expectRacing(frames, 0);
+  });
+
+  test("with reduced motion one press goes to the desktop", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await openWatched(page, "/?boot=full");
+    await inFrame(page, AT_BOOT_LOG);
+    await page.keyboard.press("Space");
+    await afterBoot(page);
+    const [press] = await readPresses(page);
+    const frames = await readFrames(page);
+    expect(firstFrameOf(frames, "gone") - press).toBeLessThan(1_000);
+    expect(frames.filter((f) => f.full)).toHaveLength(0);
+  });
+
+  test("the contact line names LinkedIn and fits a phone", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/?boot=full");
+    await inFrame(page, AT_BOOT_LOG);
+    await page.keyboard.press("Space");
+    const contact = await inFrame(page, () => {
+      const lines = [
+        ...document.querySelectorAll<HTMLElement>("[data-boot-line]"),
+      ];
+      const last = lines.at(-1)?.textContent;
+      if (!last?.endsWith("Reached target BeselfOS Desktop")) return null;
+      const line = lines.find((l) => l.textContent?.includes("Contact:"))!;
+      const at = line.getBoundingClientRect();
+      const log = document
+        .querySelector("[data-boot-log]")!
+        .getBoundingClientRect();
+      return {
+        text: line.textContent,
+        overflow: line.scrollWidth - line.clientWidth,
+        inside:
+          at.left >= log.left - 1 &&
+          at.top >= log.top - 1 &&
+          at.right <= log.right + 1 &&
+          at.bottom <= log.bottom + 1,
+      };
+    });
+    expect(profile.linkedin).toBeDefined();
+    const address = profile
+      .linkedin!.replace(/^https?:\/\/(www\.)?/, "")
+      .replace(/\/$/, "");
+    expect(contact?.text?.endsWith(`  ${address}`)).toBe(true);
+    expect(contact?.overflow).toBeLessThanOrEqual(1);
+    expect(contact?.inside).toBe(true);
+  });
+
+  test("the firmware screen says what a press does", async ({ page }) => {
     await page.goto("/");
     await inFrame(
       page,
       () => document.querySelector('[data-boot-stage="firmware"]') !== null,
     );
-    await expect(page.getByText("Press any key to skip")).toBeVisible();
+    await expect(page.getByText("Press any key to speed up")).toBeVisible();
   });
 });
 

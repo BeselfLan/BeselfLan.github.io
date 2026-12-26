@@ -68,12 +68,14 @@ describe("shape", () => {
       startedAt: null,
       lineIndex: 0,
       bootLogMs: 0,
+      hurried: false,
     });
   });
 
   it("action list", () => {
     expect(Object.keys(os.boot).sort()).toEqual([
       "advance",
+      "hurry",
       "powerOn",
       "restart",
       "send",
@@ -188,6 +190,51 @@ describe("no per-stage branches", () => {
       expect(boot().mode).toBe("fast");
     },
   );
+});
+
+describe("hurry (ADR-0029)", () => {
+  it.each(["firmware", "boot-log"] as const)(
+    "from %s sets the flag and moves nothing",
+    (from) => {
+      os.boot.start("full");
+      walkTo(from);
+      os.boot.setLineIndex(3);
+      const before = boot();
+      os.boot.hurry();
+      expect(boot()).toEqual({ ...before, hurried: true });
+    },
+  );
+
+  it.each([
+    "off",
+    "lid-opening",
+    "power-on",
+    "login",
+    "desktop-enter",
+    "desktop",
+    "shutting-down",
+    "restarting",
+  ] as const)("changes nothing in %s", (stage) => {
+    useOS.setState((s) => {
+      s.boot.stage = stage;
+    });
+    const before = boot();
+    os.boot.hurry();
+    expect(boot()).toEqual(before);
+  });
+
+  it.each([
+    ["start", "off", () => os.boot.start("full")],
+    ["restart", "desktop", () => os.boot.restart()],
+    ["powerOn", "off", () => os.boot.powerOn()],
+  ] as const)("%s clears the flag", (_, from, run) => {
+    useOS.setState((s) => {
+      s.boot.stage = from;
+      s.boot.hurried = true;
+    });
+    run();
+    expect(boot().hurried).toBe(false);
+  });
 });
 
 describe("hand-offs from the stage table", () => {

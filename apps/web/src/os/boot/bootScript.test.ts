@@ -8,6 +8,11 @@ import {
   buildBootScript,
   END_HOLD_MS,
   HEADER_PAUSE_MS,
+  HURRY_HOLD_MS,
+  HURRY_LINE_MS,
+  HURRY_MAX_MS,
+  HURRY_RAMP,
+  hurryTimes,
   JITTER,
   LINE_BASE_MS,
   LINE_MAX_MS,
@@ -332,7 +337,10 @@ describe("boot script lines", () => {
         "info",
         "Certifications: Emergency First Aid with CPR-B, Bronze Cross, Bronze Medallion, Bronze Star",
       ],
-      ["info", "Contact: beselflan@gmail.com  github.com/BeselfLan"],
+      [
+        "info",
+        "Contact: beselflan@gmail.com  github.com/BeselfLan  linkedin.com/in/beselflan",
+      ],
       ["info", "Hint: open Skills for the languages and tools I use"],
       ["info", "Hint: open Projects > Experience for the roles I've held"],
       ["info", "Hint: open About for my education and how to reach me"],
@@ -351,6 +359,26 @@ describe("boot script lines", () => {
       "Hint: open Projects > Experience for the roles I've held",
       "Hint: open About for my education and how to reach me",
       "Reached target BeselfOS Desktop",
+    ]);
+  });
+
+  it.each([
+    ["https://www.linkedin.com/in/ada-park/", "  linkedin.com/in/ada-park"],
+    [undefined, ""],
+  ])("names LinkedIn on the contact line when it is %s", (linkedin, tail) => {
+    const profile = {
+      ...staticContent.profile(),
+      email: "ada@example.com",
+      github: "https://github.com/ada",
+      linkedin,
+    };
+    const script = buildBootScript(
+      { ...staticContent, profile: () => profile },
+      OPTIONS,
+    );
+    const contact = script.filter((l) => l.text.startsWith("Contact:"));
+    expect(contact.map((l) => l.text)).toEqual([
+      `Contact: ada@example.com  github.com/ada${tail}`,
     ]);
   });
 
@@ -591,6 +619,41 @@ describe("boot script timing", () => {
       LOG_MAX_MS: 15000,
       END_HOLD_MS: 1500,
     });
+  });
+
+  it("uses the ADR-0029 constants", () => {
+    expect({
+      HURRY_MAX_MS,
+      HURRY_LINE_MS,
+      HURRY_RAMP,
+      HURRY_HOLD_MS,
+    }).toEqual({
+      HURRY_MAX_MS: 1200,
+      HURRY_LINE_MS: 40,
+      HURRY_RAMP: 4,
+      HURRY_HOLD_MS: 250,
+    });
+  });
+
+  it.each([1, 5, 29, 30, 31, 56, 300])(
+    "hurries %i lines through, faster and faster",
+    (count) => {
+      const times = hurryTimes(count);
+      expect(times).toHaveLength(count);
+      // The first line waits too: nothing prints in the frame of the press.
+      const gaps = times.map((t, i) => t - (i === 0 ? 0 : times[i - 1]));
+      for (const gap of gaps) expect(gap).toBeGreaterThan(0);
+      for (let i = 1; i < gaps.length; i++) {
+        expect(gaps[i], `gap ${i}`).toBeLessThanOrEqual(gaps[i - 1] + 1e-9);
+      }
+      expect(times.at(-1)).toBeCloseTo(Math.min(1200, 40 * count), 9);
+    },
+  );
+
+  it("starts 4 times as slow as it ends, and has no times for no lines", () => {
+    const times = hurryTimes(56);
+    expect(times[0] / (times[55] - times[54])).toBeCloseTo(4, 9);
+    expect(hurryTimes(0)).toEqual([]);
   });
 
   it("lasts 11 to 14 s for today's content, then holds 1.5 s", () => {

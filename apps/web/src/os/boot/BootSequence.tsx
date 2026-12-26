@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  useCallback,
   useEffect,
   useState,
   useSyncExternalStore,
@@ -12,8 +13,14 @@ import { bootContext } from "../store/boot";
 import { Button } from "../ui/Button";
 import { newestHeader } from "./BootLog";
 import { BootScreen } from "./BootScreens";
-import { bootLogDuration, buildBootScript } from "./bootScript";
+import {
+  bootLogDuration,
+  buildBootScript,
+  HURRY_HOLD_MS,
+  hurryTimes,
+} from "./bootScript";
 import { initialMode, markBooted } from "./mode";
+import { createPressFilter, type PressEvent } from "./press";
 import { useBootReducedMotion } from "./reducedMotion";
 import { createScriptStore, NO_LINES } from "./scriptStore";
 import { bootMachine, type BootStage } from "./stages";
@@ -29,9 +36,11 @@ import { markBootStage } from "./trace";
 // #14 (plan 3.4 to 3.6):
 // - The mount effect starts the boot in the mode initialMode() picks from
 //   `?boot=`, deep links, the session flag, reduced motion and the screen.
-// - Any key or press skips during `firmware` and `boot-log`, the two stages
+// - Any key or press is heard during `firmware` and `boot-log`, the two stages
 //   where the Skip button shows. Both come from one table check, so they never
 //   disagree.
+// - The first press speeds the boot up and the second goes to the desktop
+//   (ADR-0029). With reduced motion the first one goes there.
 // - Reaching the desktop writes the session flag, so a reload fast-boots.
 // - A fast boot fades from black: it never draws the log it skipped.
 // Nothing in render reads the URL, storage, the clock or `Math.random`: the
@@ -57,9 +66,18 @@ export function DesktopStage({ children }: { children: ReactNode }) {
 const isFirstStage = (stage: BootStage) =>
   stage === "lid-opening" || stage === "restarting";
 
+/** Prints the log up to `count` lines: only forward, and only in boot-log. */
+function printTo(count: number): void {
+  const { boot } = useOS.getState();
+  if (boot.stage === "boot-log" && boot.lineIndex < count) {
+    os.boot.setLineIndex(count);
+  }
+}
+
 export function BootSequence() {
   const stage = useOS((s) => s.boot.stage);
   const lineIndex = useOS((s) => s.boot.lineIndex);
+  const hurried = useOS((s) => s.boot.hurried);
   const durationMs = useOS((s) =>
     bootMachine.durationFor(s.boot.stage, bootContext(s)),
   );
@@ -92,19 +110,31 @@ export function BootSequence() {
     os.boot.setBootLogMs(bootLogDuration(lines));
   }, [stage, scripts]);
 
-  // Any key, or a press of a mouse, pen or finger, skips. Pointer events cover
-  // all three, so a tap never skips twice. Nothing is prevented, so browser
-  // shortcuts keep working; the page is fixed and has nothing to scroll.
+  // Every press comes through here: the window's key and pointer events and the
+  // button's click. The filter lives as long as the component, so a press that
+  // crosses from the logo to the log keeps its history.
+  const [isPress] = useState(createPressFilter);
+  const press = useCallback(
+    (e: PressEvent) => {
+      if (!isPress(e)) return;
+      if (reduced || useOS.getState().boot.hurried) os.boot.skip();
+      else os.boot.hurry();
+    },
+    [isPress, reduced],
+  );
+
+  // Any key, or a press of a mouse, pen or finger. Pointer events cover all
+  // three. The releases are heard so that a late click is not a second press.
+  // Nothing is prevented, so browser shortcuts keep working; the page is fixed
+  // and has nothing to scroll.
   useEffect(() => {
     if (!canSkip) return;
-    const skip = () => os.boot.skip();
-    window.addEventListener("keydown", skip);
-    window.addEventListener("pointerdown", skip);
+    const types = ["keydown", "keyup", "pointerdown", "pointerup"] as const;
+    types.forEach((type) => window.addEventListener(type, press));
     return () => {
-      window.removeEventListener("keydown", skip);
-      window.removeEventListener("pointerdown", skip);
+      types.forEach((type) => window.removeEventListener(type, press));
     };
-  }, [canSkip]);
+  }, [canSkip, press]);
 
   // Every kind of boot marks the session, so a reload in this tab fast-boots.
   useEffect(() => {
@@ -121,6 +151,9 @@ export function BootSequence() {
     markBootStage({ stage, mode: state.boot.mode, ms });
     if (ms === null) return;
     const timer = setTimeout(() => {
+      // A hurried log may have left this stage already, before React cleared
+      // this timer. A second advance() would cut the fade.
+      if (useOS.getState().boot.stage !== stage) return;
       // The last line printed END_HOLD_MS ago (ADR-0027); if its timer has not
       // run, draw it before leaving. A boot-log that lasts 0 ms is a fast boot,
       // which fades from black.
@@ -139,17 +172,38 @@ export function BootSequence() {
     let at = 0;
     const timers = scripts.get().map((line, i) => {
       at += line.delayMs;
-      return setTimeout(() => {
-        // Only forward, and only in boot-log: the last line shares its instant
-        // with the stage timer, and the order of the two must not matter.
-        const { boot } = useOS.getState();
-        if (boot.stage === "boot-log" && boot.lineIndex < i + 1) {
-          os.boot.setLineIndex(i + 1);
-        }
-      }, at);
+      // The last line shares its instant with the stage timer, and the order
+      // of the two must not matter: printTo() looks at the stage.
+      return setTimeout(() => printTo(i + 1), at);
     });
     return () => timers.forEach((timer) => clearTimeout(timer));
   }, [stage, scripts]);
+
+  // After a press, the lines left race past (ADR-0029). The two effects above
+  // are not restarted: their timers stay, these are added, and every line and
+  // the end come at the earlier of the two times. So a press late in the log
+  // never makes it slower, and each stage is still marked once. After a press
+  // on the logo this runs when boot-log starts.
+  useEffect(() => {
+    if (stage !== "boot-log" || !hurried) return;
+    const count = scripts.get().length;
+    const from = useOS.getState().boot.lineIndex;
+    const times = hurryTimes(count - from);
+    const timers = times.map((at, i) =>
+      setTimeout(() => printTo(from + i + 1), at),
+    );
+    timers.push(
+      setTimeout(
+        () => {
+          if (useOS.getState().boot.stage !== "boot-log") return;
+          printTo(count);
+          os.boot.advance();
+        },
+        (times.at(-1) ?? 0) + HURRY_HOLD_MS,
+      ),
+    );
+    return () => timers.forEach((timer) => clearTimeout(timer));
+  }, [stage, hurried, scripts]);
 
   if (stage === "desktop") return null;
 
@@ -177,17 +231,19 @@ export function BootSequence() {
         durationMs={durationMs ?? 0}
         lines={printed}
         reduced={reduced}
+        hurried={hurried}
       />
       {/* The log is aria-hidden. This one polite region repeats the newest
           header, and it exists from the first render, because a live region
-          must be in the page before its text changes. */}
+          must be in the page before its text changes. A hurried log would read
+          seven headers in a second, so it says only the last one. */}
       <p aria-live="polite" aria-atomic="true" className="sr-only">
-        {newestHeader(printed)}
+        {newestHeader(hurried && lineIndex > 0 ? script : printed)}
       </p>
       {canSkip && (
         <Button
           className="absolute right-6 bottom-6"
-          onClick={() => os.boot.skip()}
+          onClick={(e) => press(e.nativeEvent)}
         >
           Skip
         </Button>

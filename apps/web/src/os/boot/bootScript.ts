@@ -17,7 +17,7 @@ import type { ContentProvider } from "@/content/provider";
 
 // Timing (ADR-0027, which amends plan 3.3 and #73). A line's time grows with
 // its words, so a long line stays on screen long enough to read. The header
-// pauses count inside the total. Today's 56 lines take 12,032 ms;
+// pauses count inside the total. Today's 56 lines take 12,054 ms;
 // the band for today's content is 11-14 s, and bootScript.test.ts fails outside
 // it, which is the cue to retune. Override: change the constants here, the one
 // place they live, and update the ADR.
@@ -38,6 +38,18 @@ export const JITTER = 0.15;
 export const LOG_MAX_MS = 15000;
 /** How long the finished log stays on screen before the desktop fades in. */
 export const END_HOLD_MS = 1500;
+
+// A press during the boot makes the rest of it race past (ADR-0029). Override:
+// change the constants here and update the ADR.
+
+/** The remaining lines take this long together, at most. */
+export const HURRY_MAX_MS = 1200;
+/** Time per line when so few are left that the total above is no speed-up. */
+export const HURRY_LINE_MS = 40;
+/** The first fast line takes this many times as long as the last. */
+export const HURRY_RAMP = 4;
+/** How long a hurried log holds once it is finished. */
+export const HURRY_HOLD_MS = 250;
 
 export type BootStatus = "ok" | "info" | "warn" | "header" | "text";
 
@@ -245,6 +257,31 @@ function timeLines(lines: readonly Timed[], random: () => number): number[] {
 }
 
 /**
+ * When each of the `count` lines left prints, in ms from the press (ADR-0029).
+ * The time a line takes falls in a straight line, from HURRY_RAMP parts for the
+ * first to one part for the last, so the log speeds up. The times are not
+ * rounded: rounding would make some gaps grow by a millisecond.
+ */
+export function hurryTimes(count: number): number[] {
+  const total = Math.min(HURRY_MAX_MS, count * HURRY_LINE_MS);
+  const weights = Array.from(
+    { length: count },
+    (_, i) => HURRY_RAMP - ((HURRY_RAMP - 1) * i) / Math.max(1, count - 1),
+  );
+  const sum = weights.reduce((a, w) => a + w, 0);
+  let elapsed = 0;
+  return weights.map((w) => {
+    elapsed += w;
+    return (total * elapsed) / sum;
+  });
+}
+
+/** An address as the log prints it: no protocol, "www." or trailing slash. */
+function shortUrl(url: string): string {
+  return url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
+}
+
+/**
  * Builds the boot log. `options.random` and `options.year` exist for tests;
  * the defaults are `Math.random` and the current year, read inside the call.
  * It never changes what the provider returns: `bootGroups()` is one shared
@@ -357,7 +394,10 @@ export function buildBootScript(
       status: "info",
       group: "summary",
       ids: [],
-      text: `Contact: ${profile.email}  ${profile.github.replace(/^https?:\/\//, "")}`,
+      // Two spaces between. No LinkedIn part when the profile has none.
+      text: `Contact: ${[profile.email, profile.github, profile.linkedin]
+        .flatMap((part) => (part === undefined ? [] : [shortUrl(part)]))
+        .join("  ")}`,
     },
     ...HINTS.map((text): Draft => ({
       status: "info",
