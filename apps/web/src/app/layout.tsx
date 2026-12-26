@@ -58,6 +58,16 @@ function NoscriptFallback() {
               {profile.github.replace(/^https?:\/\//, "")}
             </a>
           </p>
+          {profile.linkedin && (
+            <p>
+              LinkedIn:{" "}
+              <a className={LINK} href={profile.linkedin}>
+                {profile.linkedin
+                  .replace(/^https?:\/\/(www\.)?/, "")
+                  .replace(/\/$/, "")}
+              </a>
+            </p>
+          )}
           <h3 id="noscript-projects" className="text-xl font-bold">
             Projects
           </h3>
