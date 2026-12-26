@@ -73,7 +73,7 @@ describe("the eager chunk", () => {
     "utf8",
   ).replace(COMMENTS, "");
 
-  it("stays small: index.ts imports react and the contract", () => {
+  it("stays small: index.ts imports the loader and the contract", () => {
     const lines = [...text.matchAll(/^\s*import\b.*$/gm)];
     expect(lines).toHaveLength(2);
     const values = [
@@ -81,7 +81,7 @@ describe("the eager chunk", () => {
         /^\s*import\s+(?!type\b)[^;]*?\bfrom\s*["']([^"']+)["']/gm,
       ),
     ].map((m) => m[1]);
-    expect(values.sort()).toEqual(["@/os/apps/types", "react"]);
+    expect(values.sort()).toEqual(["@/os/apps/lazyApp", "@/os/apps/types"]);
     const dynamic = [
       ...text.matchAll(/\bimport\(\s*["']([^"']+)["']\s*\)/g),
     ].map((m) => m[1]);

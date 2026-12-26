@@ -1,12 +1,12 @@
-import { lazy } from "react";
+import { lazyApp } from "@/os/apps/lazyApp";
 import { defineApp } from "@/os/apps/types";
 import { isTabId, type TabId } from "./tabs";
 
 // The Skills definition (plan 6.1). It keeps the values of the placeholder,
 // the default export made with defineApp and the id "skills", because
 // os/apps/registry.ts depends on both. registry.ts imports this file into the
-// page's first chunk, so it imports only react, the app contract and the
-// type-only tabs: the component stays lazy, and the content package and the
+// page's first chunk, so it imports only the app loader, the contract and
+// the type-only tabs: the component stays lazy, and the content package and the
 // pointer maths stay out.
 //
 // The deep link (D16) carries both args: `?app=skills&item=<id>` opens the
@@ -43,7 +43,7 @@ export default defineApp<SkillsArgs>({
   dock: { pinned: true, order: 2 },
   showInAppGrid: true,
   defaultArgs: {},
-  component: lazy(() => import("./SkillsApp")),
+  component: lazyApp(() => import("./SkillsApp")),
   deepLink: {
     parse: (params) => {
       const args: SkillsArgs = {};

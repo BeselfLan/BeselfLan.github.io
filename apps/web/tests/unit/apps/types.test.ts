@@ -1,4 +1,4 @@
-import { lazy, type ComponentType } from "react";
+import { lazy } from "react";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import {
   defineApp,
@@ -7,6 +7,7 @@ import {
   type AppDefinition,
   type AppProps,
 } from "@/os/apps/types";
+import { lazyApp } from "@/os/apps/lazyApp";
 import type { WindowApp } from "@/os/store/windows";
 
 // Most of this file is checked by `npm run typecheck`: a missing or renamed
@@ -15,7 +16,7 @@ import type { WindowApp } from "@/os/store/windows";
 type ProjectArgs = { projectId: string };
 type NoteArgs = { note: number };
 
-const component = lazy<ComponentType<AppProps<ProjectArgs>>>(() =>
+const component = lazyApp<ProjectArgs>(() =>
   Promise.resolve({ default: () => null }),
 );
 
@@ -65,9 +66,7 @@ const note: AppDefinition<NoteArgs> = {
   singleton: true,
   dock: null,
   showInAppGrid: false,
-  component: lazy<ComponentType<AppProps<NoteArgs>>>(() =>
-    Promise.resolve({ default: () => null }),
-  ),
+  component: lazyApp<NoteArgs>(() => Promise.resolve({ default: () => null })),
 };
 
 describe("the app contract", () => {
@@ -96,6 +95,15 @@ describe("the app contract", () => {
     >();
     // The literal `false` of v1: a resizable window is a compile error.
     expectTypeOf<AppDefinition["window"]["resizable"]>().toEqualTypeOf<false>();
+  });
+
+  it("takes a component from lazyApp only", () => {
+    const wrong: AppDefinition<NoteArgs> = {
+      ...note,
+      // @ts-expect-error a React.lazy has no preload()
+      component: lazy(() => Promise.resolve({ default: () => null })),
+    };
+    expect(wrong.id).toBe("notes");
   });
 
   it("a typed definition fits the window slice", () => {

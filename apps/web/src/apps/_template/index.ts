@@ -1,4 +1,4 @@
-import { lazy } from "react";
+import { lazyApp } from "@/os/apps/lazyApp";
 import { defineApp } from "@/os/apps/types";
 
 // The example app (plan 2.4). `npm run new-app <id>` copies this folder. It
@@ -27,8 +27,9 @@ export default defineApp<TemplateArgs>({
   dock: null,
   showInAppGrid: true,
   defaultArgs: {},
-  // Loaded on first open, behind a skeleton (AppHost).
-  component: lazy(() => import("./TemplateApp")),
+  // Downloaded on first use or earlier, with a skeleton until it is there
+  // (lazyApp.tsx).
+  component: lazyApp(() => import("./TemplateApp")),
   // `?app=hello&name=Ann` opens the app with { name: "Ann" } (D16). `parse`
   // reads the URL, `format` writes it back when this window is focused.
   deepLink: {

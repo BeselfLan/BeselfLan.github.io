@@ -1,4 +1,4 @@
-import { lazy } from "react";
+import { lazyApp } from "@/os/apps/lazyApp";
 import { defineApp, type NoArgs } from "@/os/apps/types";
 
 // The Terminal's definition. Its values are pinned by index.test.ts: the name,
@@ -7,7 +7,7 @@ import { defineApp, type NoArgs } from "@/os/apps/types";
 // export made with defineApp and the id "terminal", so keep both.
 //
 // registry.ts imports this file into the page's first chunk, so it imports
-// only react and the contract. The panel, the command engine and the search
+// only the app loader and the contract. The panel, the command engine and the search
 // stay in the lazy chunk behind the import() below.
 
 export default defineApp<NoArgs>({
@@ -20,7 +20,7 @@ export default defineApp<NoArgs>({
   dock: { pinned: true, order: 4 },
   showInAppGrid: true,
   defaultArgs: {},
-  component: lazy(() => import("./TerminalApp")),
+  component: lazyApp(() => import("./TerminalApp")),
   // No params: `?app=terminal` opens the app (D16).
   deepLink: { parse: () => ({}), format: () => ({}) },
 });
