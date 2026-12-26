@@ -183,6 +183,37 @@ async function playDemo(page: Page): Promise<void> {
   await nothingBlocked(page, "the demo");
 }
 
+// Every script of the export that is large enough to have a Brotli copy must
+// arrive as one in a real browser. Call before the page loads; the returned
+// function checks what has arrived since.
+function watchScripts(page: Page): () => Promise<void> {
+  const found: Promise<{ url: string; big: boolean; encoding?: string }>[] = [];
+  page.on("response", (response) => {
+    const url = response.url();
+    if (
+      !url.startsWith(`${siteOrigin}/_next/static/`) ||
+      !url.endsWith(".js")
+    ) {
+      return;
+    }
+    found.push(
+      response.body().then((body) => ({
+        url,
+        big: body.length > 512,
+        encoding: response.headers()["content-encoding"],
+      })),
+    );
+  });
+  return async () => {
+    const big = (await Promise.all(found)).filter((script) => script.big);
+    if (big.length === 0) fail("no script over 512 bytes arrived");
+    const plain = big.filter((script) => script.encoding !== "br");
+    if (plain.length > 0) {
+      fail(`not sent as br: ${plain.map((script) => script.url).join(" ")}`);
+    }
+  };
+}
+
 async function findOffline(page: Page): Promise<void> {
   const panel = page.locator('[data-window-id="projects"] [data-detail-panel]');
   const play = panel.getByRole("button", { name: "Play demo", exact: true });
@@ -203,9 +234,11 @@ async function main(): Promise<void> {
   });
   try {
     const page = await openPage(browser);
+    const scriptsAreBr = watchScripts(page);
     await page.goto(`${siteOrigin}/?app=projects&item=deadknight`);
     if (mode === "online") {
       await playDemo(page);
+      await scriptsAreBr();
       await page.close();
       await showSites(browser);
       await runRace(browser);

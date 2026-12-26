@@ -1,6 +1,7 @@
 import { execFile, spawnSync } from "node:child_process";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -10,7 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 const root = resolve(import.meta.dirname, "../../..");
 const base = join(root, "deploy/docker-compose.yml");
@@ -574,6 +575,72 @@ describe("the API image", () => {
     for (const install of installs) expect(install).toContain("--omit=dev");
   });
 
+  // npm marks a package as dev for the whole repo, not per workspace. So when
+  // the site lists one under `dependencies`, --omit=dev no longer drops it here,
+  // even if the API only reaches it through its devDependencies. The lockfile
+  // says which packages those are.
+  it("removes every package it installs only because the site needs it", () => {
+    interface Locked {
+      dev?: boolean;
+      link?: boolean;
+      dependencies?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+      optionalDependencies?: Record<string, string>;
+      peerDependencies?: Record<string, string>;
+    }
+    const { packages } = JSON.parse(read("package-lock.json")) as {
+      packages: Record<string, Locked>;
+    };
+    // Where Node would find `name` from the package at `from`.
+    const find = (from: string, name: string): string | undefined => {
+      for (let at = from; ; at = at.slice(0, at.lastIndexOf("/"))) {
+        const path = `${at}/node_modules/${name}`;
+        if (path in packages) return path;
+        if (!at.includes("/")) break;
+      }
+      const top = `node_modules/${name}`;
+      return top in packages ? top : undefined;
+    };
+    const reach = (roots: Record<string, string>): Set<string> => {
+      const seen = new Set<string>();
+      const walk = (from: string, names: Record<string, string>) => {
+        for (const name of Object.keys(names)) {
+          const path = find(from, name);
+          if (!path || seen.has(path) || packages[path].link) continue;
+          seen.add(path);
+          walk(path, {
+            ...packages[path].dependencies,
+            ...packages[path].optionalDependencies,
+            ...packages[path].peerDependencies,
+          });
+        }
+      };
+      walk("apps/api", roots);
+      return seen;
+    };
+    const api = packages["apps/api"];
+    const needed = reach(api.dependencies!);
+    const extra = [
+      ...reach({ ...api.dependencies, ...api.devDependencies }),
+    ].filter((path) => !needed.has(path) && !packages[path].dev);
+
+    const removed = last
+      .flatMap((l) => l.split("&&"))
+      .filter((c) => c.includes("rm -rf "))
+      .flatMap((c) => c.split(/\s+/))
+      .filter((w) => w.startsWith("node_modules/"));
+    // As the shell reads them: `*` stays within one name.
+    const covers = (word: string, path: string) =>
+      new RegExp(
+        `^${word.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*")}(/|$)`,
+      ).test(path);
+    const gone = (path: string) => removed.some((w) => covers(w, path));
+
+    expect(extra).toContain("node_modules/typescript");
+    expect(extra.filter((path) => !gone(path))).toEqual([]);
+    expect([...needed].filter(gone)).toEqual([]);
+  });
+
   it("installs only the API workspace", () => {
     for (const l of lines.filter((l) => l.includes("npm ci"))) {
       expect(l).toContain("--workspace api");
@@ -749,6 +816,117 @@ describe("the site image", () => {
     expect(arg).toBeGreaterThan(install);
   });
 
+  it("has what its build needs under dependencies", () => {
+    // The image installs with --omit=dev. Without one of these, `next build`
+    // downloads an unpinned copy, or fails.
+    const { dependencies, devDependencies } = JSON.parse(
+      read("apps/web/package.json"),
+    ) as {
+      dependencies: Record<string, string>;
+      devDependencies: Record<string, string>;
+    };
+    for (const name of [
+      "@tailwindcss/oxide",
+      "@tailwindcss/turbopack",
+      "tailwindcss",
+      "typescript",
+      "@types/node",
+      "@types/react",
+      "@types/react-dom",
+    ]) {
+      expect(Object.keys(dependencies), name).toContain(name);
+      expect(Object.keys(devDependencies), name).not.toContain(name);
+    }
+  });
+
+  it("installs no dev dependencies", () => {
+    const install = build.find((l) => l.includes("npm ci"));
+    expect(install).toContain("--omit=dev");
+  });
+
+  it("builds with a locked compiler cache of its own for each API origin", () => {
+    const at = build.findIndex((l) => l.includes("next build"));
+    const run = build[at];
+    expect(run).toMatch(/^RUN --mount=type=cache,\S+ /);
+    const mount = run.split(/\s+/)[1].split(",");
+    expect(mount).toContain("id=beselfos-next-${NEXT_PUBLIC_API_URL}");
+    expect(mount).toContain("target=/app/apps/web/.next/cache");
+    expect(mount).toContain("sharing=locked");
+    // An argument that is not declared yet expands to nothing in the id.
+    const arg = build.findIndex((l) => l.startsWith("ARG NEXT_PUBLIC_API_URL"));
+    expect(arg).toBeGreaterThan(-1);
+    expect(at).toBeGreaterThan(arg);
+    expect(
+      build.findIndex((l) => l.startsWith("ARG CLEAR_NEXT_CACHE")),
+    ).toBeGreaterThan(-1);
+    // Without any of these a build still passes, so nobody would notice: the
+    // cache is emptied on request and by a changed lockfile, which is then
+    // remembered, and answers to `fetch` are never kept.
+    for (const text of [
+      '[ -z "$CLEAR_NEXT_CACHE" ]',
+      "cmp -s /app/package-lock.json .next/cache/package-lock.json",
+      "rm -rf .next/cache/*",
+      "cp /app/package-lock.json .next/cache/",
+      "rm -rf .next/cache/fetch-cache",
+    ]) {
+      expect(run, text).toContain(text);
+    }
+    expect(run.indexOf("precompress.mts out")).toBeGreaterThan(
+      run.indexOf("next build"),
+    );
+  });
+
+  // The image calls `next build` itself. A step added to this script would not
+  // reach the image, so it has to be added in the Dockerfile too.
+  it("runs what the web workspace's build script runs", () => {
+    const { scripts } = JSON.parse(read("apps/web/package.json")) as {
+      scripts: Record<string, string>;
+    };
+    expect(scripts.build).toBe("next build");
+  });
+
+  it.each([
+    [undefined, false],
+    ["0", false],
+    ["true", false],
+    ["1", true],
+  ])("checks types unless SKIP_TYPECHECK is 1: %s", async (value, skips) => {
+    vi.stubEnv("SKIP_TYPECHECK", value);
+    vi.resetModules();
+    try {
+      const { default: config } = (await import(
+        /* @vite-ignore */ join(root, "apps/web/next.config.ts")
+      )) as {
+        default: (phase: string) => {
+          typescript?: { ignoreBuildErrors?: boolean };
+        };
+      };
+      expect(config("phase-production-build").typescript).toEqual({
+        ignoreBuildErrors: skips,
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("is the only place that turns the type check off", () => {
+    const run = spawnSync(
+      "git",
+      [
+        "grep",
+        "--untracked",
+        "-lE",
+        "SKIP_TYPECHECK[[:space:]]*[=:][[:space:]]*[\"']?1",
+        "--",
+        ".",
+        ":!docs",
+        ":!apps/api/test/deploy.test.ts",
+      ],
+      { cwd: root, encoding: "utf8" },
+    );
+    expect(run.stdout.trim().split("\n")).toEqual(["deploy/web/Dockerfile"]);
+  });
+
   it("copies only an allowlist out of the repo root", () => {
     const ignore = read("deploy/web/Dockerfile.dockerignore")
       .split("\n")
@@ -766,6 +944,7 @@ describe("the site image", () => {
       "!packages/content/package.json",
       "!packages/content/src",
       "!deploy/web/Caddyfile",
+      "!deploy/web/precompress.mts",
       "apps/web/src/**/*.test.*",
       "packages/content/src/**/*.test.*",
     ]);
@@ -838,11 +1017,193 @@ describe("the site's headers", () => {
     }
   });
 
+  it("sends the ready-made Brotli copies, and never lists them as files", () => {
+    const [before, errors] = caddyfile.split("handle_errors 404");
+    expect(before).toMatch(
+      /file_server \{\s+hide \*\.br\s+precompressed br\s+\}/,
+    );
+    expect(before).toContain("encode zstd gzip");
+    expect(errors).not.toMatch(/precompressed|hide/);
+    expect(caddyfile.match(/precompressed/g)).toHaveLength(1);
+  });
+
+  // The file server announces the copy's length before it refuses a request,
+  // and sends nothing. CI has no Caddy image, so the text is pinned here.
+  it("announces no length for a body that a refusal leaves out", () => {
+    expect(caddyfile).toMatch(
+      /header \{\s+match status 412\s+-Content-Length\s+-Content-Encoding\s+\}/,
+    );
+    expect(caddyfile).toMatch(
+      /handle_errors 405 \{\s+header -Content-Length\s+header -Content-Encoding\s+\}/,
+    );
+  });
+
+  it("gives a missing file the whole 404 page, whatever Range it asks for", () => {
+    expect(caddyfile).toMatch(
+      /handle_errors 404 \{\s+request_header -Range\s+rewrite \* \/404\.html\s+file_server\s+\}/,
+    );
+  });
+
+  // CI has no Caddy image and skips "the site's Caddy" below, so the text of
+  // the rule is pinned here too.
+  it("lets a cache keep a hashed name for good only when it was found", () => {
+    // no-cache is the default, so an answer nobody thought of is not kept.
+    expect(caddyfile).toMatch(/^\theader Cache-Control "no-cache"$/m);
+    expect(caddyfile).toContain("@static path /_next/static/*");
+    expect(caddyfile).toMatch(
+      /header @static \{\s+match status 200 206 304\s+Cache-Control "public, max-age=31536000, immutable"\s+\}/,
+    );
+    expect(caddyfile.match(/immutable/g)).toHaveLength(1);
+    // A 416 has its Cache-Control taken off by the server, so it is set late.
+    expect(caddyfile).toMatch(
+      /header \{\s+match status 416\s+Cache-Control "no-cache"\s+\}/,
+    );
+    const [, errors] = caddyfile.split("handle_errors 404");
+    expect(errors).not.toContain("Cache-Control");
+  });
+
   it("answers a missing page with 404.html, and caches only hashed names for good", () => {
     expect(caddyfile).toContain("handle_errors 404");
     expect(caddyfile).toContain("public, max-age=31536000, immutable");
     expect(caddyfile).toContain('"no-cache"');
   });
+});
+
+// Real answers from the site's Caddyfile: the status decides what a cache may
+// keep, and only the server knows it. Not concurrent, so tempDir() is safe.
+describe.skipIf(!caddyImage)("the site's Caddy", () => {
+  const good = "public, max-age=31536000, immutable";
+  const file = "/_next/static/a.js";
+  // Request line, one more header, then the status and Cache-Control expected.
+  const cases: [string, string, number, string][] = [
+    [`GET ${file}`, "", 200, good],
+    [`GET ${file}`, "Range: bytes=0-0", 206, good],
+    [`GET ${file}`, "If-None-Match: *", 304, good],
+    [`GET ${file}`, "Range: bytes=99-", 416, "no-cache"],
+    [`GET ${file}`, 'If-Match: "other"', 412, "no-cache"],
+    ["GET /_next/static/gone.js", "", 404, "no-cache"],
+    ["GET /_next/static/gone.js", "Range: bytes=99-", 404, "no-cache"],
+    ["GET /_next/static/gone.js", "Range: bytes=z", 404, "no-cache"],
+    [`POST ${file}`, "", 405, "no-cache"],
+    ["GET /_next/static/%00.js", "", 400, "no-cache"],
+    ["GET /_next/static/folder", "", 308, "no-cache"],
+    ["GET /404.html", "", 200, "no-cache"],
+    ["GET /gone", "", 404, "no-cache"],
+  ];
+
+  it("lets a cache keep a hashed file for good, and no error", () => {
+    const srv = tempDir();
+    mkdirSync(join(srv, "_next/static/folder"), { recursive: true });
+    writeFileSync(join(srv, file), "0123456789");
+    // Only a folder with an index is redirected to.
+    writeFileSync(join(srv, "_next/static/folder/index.html"), "folder");
+    writeFileSync(join(srv, "404.html"), "gone");
+    // Asked from inside the container: no published port and no network.
+    const ask = `caddy start --config /etc/caddy/Caddyfile >/dev/null 2>&1
+      while [ $# -gt 0 ]; do
+        { printf '%s HTTP/1.1\\r\\nHost: site\\r\\nConnection: close\\r\\n' "$1"
+          [ -z "$2" ] || printf '%s\\r\\n' "$2"
+          printf '\\r\\n'; } | nc 127.0.0.1 8080
+        echo
+        shift 2
+      done`;
+    const run = spawnSync(
+      "docker",
+      [
+        "run",
+        "--rm",
+        "--network",
+        "none",
+        "-v",
+        `${srv}:/srv:ro`,
+        "-v",
+        `${join(root, "deploy/web/Caddyfile")}:/etc/caddy/Caddyfile:ro`,
+        "caddy:2-alpine",
+        "sh",
+        "-c",
+        ask,
+        "sh",
+        ...cases.flatMap(([line, header]) => [line, header]),
+      ],
+      { encoding: "utf8" },
+    );
+    const answers = run.stdout.split(/^HTTP\/1\.1 /m).slice(1);
+    expect(
+      cases.map(([line, header], i) => [
+        line,
+        header,
+        Number(answers[i]?.slice(0, 3)),
+        /^cache-control: (.*?)\r?$/im.exec(answers[i] ?? "")?.[1],
+      ]),
+      run.stderr,
+    ).toEqual(cases);
+  }, 30_000);
+
+  // A proxy in front drops an answer that is shorter than it says, so each
+  // body is measured against its announced length.
+  it("sends as many bytes as it announces to a client that takes br", () => {
+    const srv = tempDir();
+    writeFileSync(join(srv, "a.js"), "0123456789");
+    writeFileSync(join(srv, "a.js.br"), "0123");
+    const old = "Thu, 01 Jan 1970 00:00:00 GMT";
+    // Request line, one more header, status, encoding, body length.
+    const refusals: [string, string, number, string | undefined, number][] = [
+      ["GET /a.js", "", 200, "br", 4],
+      ["POST /a.js", "", 405, undefined, 0],
+      ["PUT /a.js", "", 405, undefined, 0],
+      ["DELETE /a.js", "", 405, undefined, 0],
+      ["OPTIONS /a.js", "", 405, undefined, 0],
+      ["GET /a.js", 'If-Match: "other"', 412, undefined, 0],
+      ["GET /a.js", `If-Unmodified-Since: ${old}`, 412, undefined, 0],
+      ["GET /a.js", "Range: bytes=99-", 416, undefined, -1],
+    ];
+    const ask = `caddy start --config /etc/caddy/Caddyfile >/dev/null 2>&1
+      while [ $# -gt 0 ]; do
+        { printf '%s HTTP/1.1\\r\\nHost: site\\r\\nConnection: close\\r\\nAccept-Encoding: br\\r\\n' "$1"
+          [ -z "$2" ] || printf '%s\\r\\n' "$2"
+          printf '\\r\\n'; } | nc 127.0.0.1 8080
+        echo
+        shift 2
+      done`;
+    const run = spawnSync(
+      "docker",
+      [
+        "run",
+        "--rm",
+        "--network",
+        "none",
+        "-v",
+        `${srv}:/srv:ro`,
+        "-v",
+        `${join(root, "deploy/web/Caddyfile")}:/etc/caddy/Caddyfile:ro`,
+        "caddy:2-alpine",
+        "sh",
+        "-c",
+        ask,
+        "sh",
+        ...refusals.flatMap(([line, header]) => [line, header]),
+      ],
+      { encoding: "utf8" },
+    );
+    const answers = run.stdout.split(/^HTTP\/1\.1 /m).slice(1);
+    const got = refusals.map(([line, header], i) => {
+      const answer = answers[i] ?? "";
+      const [head, ...rest] = answer.split("\r\n\r\n");
+      // Without the newline that `echo` added.
+      const body = rest.join("\r\n\r\n").slice(0, -1);
+      const said = /^content-length: (\d+)/im.exec(head)?.[1];
+      expect(Number(said), `${line} ${header}`).toBe(body.length);
+      return [
+        line,
+        header,
+        Number(answer.slice(0, 3)),
+        /^content-encoding: (.*?)\r?$/im.exec(head)?.[1],
+        // The text of a 416 is the server's own.
+        refusals[i][4] < 0 ? -1 : body.length,
+      ];
+    });
+    expect(got, run.stderr).toEqual(refusals);
+  }, 30_000);
 });
 
 describe("no domain is hard-coded", () => {
