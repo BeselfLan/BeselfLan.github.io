@@ -17,7 +17,7 @@ import type { ContentProvider } from "@/content/provider";
 
 // Timing (ADR-0027, which amends plan 3.3 and #73). A line's time grows with
 // its words, so a long line stays on screen long enough to read. The header
-// pauses count inside the total. Today's 56 lines take 12,032 ms;
+// pauses count inside the total. Today's 56 lines take 12,054 ms;
 // the band for today's content is 11-14 s, and bootScript.test.ts fails outside
 // it, which is the cue to retune. Override: change the constants here, the one
 // place they live, and update the ADR.
@@ -276,6 +276,11 @@ export function hurryTimes(count: number): number[] {
   });
 }
 
+/** An address as the log prints it: no protocol, "www." or trailing slash. */
+function shortUrl(url: string): string {
+  return url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
+}
+
 /**
  * Builds the boot log. `options.random` and `options.year` exist for tests;
  * the defaults are `Math.random` and the current year, read inside the call.
@@ -389,7 +394,10 @@ export function buildBootScript(
       status: "info",
       group: "summary",
       ids: [],
-      text: `Contact: ${profile.email}  ${profile.github.replace(/^https?:\/\//, "")}`,
+      // Two spaces between. No LinkedIn part when the profile has none.
+      text: `Contact: ${[profile.email, profile.github, profile.linkedin]
+        .flatMap((part) => (part === undefined ? [] : [shortUrl(part)]))
+        .join("  ")}`,
     },
     ...HINTS.map((text): Draft => ({
       status: "info",

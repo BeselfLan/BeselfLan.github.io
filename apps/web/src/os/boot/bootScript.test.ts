@@ -337,7 +337,10 @@ describe("boot script lines", () => {
         "info",
         "Certifications: Emergency First Aid with CPR-B, Bronze Cross, Bronze Medallion, Bronze Star",
       ],
-      ["info", "Contact: beselflan@gmail.com  github.com/BeselfLan"],
+      [
+        "info",
+        "Contact: beselflan@gmail.com  github.com/BeselfLan  linkedin.com/in/beselflan",
+      ],
       ["info", "Hint: open Skills for the languages and tools I use"],
       ["info", "Hint: open Projects > Experience for the roles I've held"],
       ["info", "Hint: open About for my education and how to reach me"],
@@ -356,6 +359,26 @@ describe("boot script lines", () => {
       "Hint: open Projects > Experience for the roles I've held",
       "Hint: open About for my education and how to reach me",
       "Reached target BeselfOS Desktop",
+    ]);
+  });
+
+  it.each([
+    ["https://www.linkedin.com/in/ada-park/", "  linkedin.com/in/ada-park"],
+    [undefined, ""],
+  ])("names LinkedIn on the contact line when it is %s", (linkedin, tail) => {
+    const profile = {
+      ...staticContent.profile(),
+      email: "ada@example.com",
+      github: "https://github.com/ada",
+      linkedin,
+    };
+    const script = buildBootScript(
+      { ...staticContent, profile: () => profile },
+      OPTIONS,
+    );
+    const contact = script.filter((l) => l.text.startsWith("Contact:"));
+    expect(contact.map((l) => l.text)).toEqual([
+      `Contact: ada@example.com  github.com/ada${tail}`,
     ]);
   });
 
