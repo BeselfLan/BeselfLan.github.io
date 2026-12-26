@@ -1,5 +1,6 @@
 "use client";
 
+// eslint-disable-next-line no-restricted-imports -- the one place that loads features
 import { domMin, LazyMotion } from "motion/react";
 import type { ReactNode } from "react";
 

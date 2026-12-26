@@ -1,5 +1,6 @@
 import { featuredEntries } from "@beself/content";
 // Parses the content as the page is built: bad data stops `next build`.
+// eslint-disable-next-line no-restricted-imports -- server only, so it never ships
 import { validContent } from "@beself/content/validate";
 import type { Metadata } from "next";
 import { Ubuntu, Ubuntu_Mono } from "next/font/google";
