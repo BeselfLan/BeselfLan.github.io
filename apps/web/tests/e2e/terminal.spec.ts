@@ -339,8 +339,12 @@ test.describe("axe", () => {
     await runLine(page, "ls skills");
     await runLine(page, "cat python");
     await runLine(page, "contact");
-    // The buttons of the earlier output and the two links of `contact`.
-    await expect(newestOf(page).getByRole("link")).toHaveCount(2);
+    // The buttons of the earlier output and the three links of `contact`.
+    await expect(newestOf(page).getByRole("link")).toHaveCount(3);
+    await expect(newestOf(page).getByRole("link").nth(2)).toHaveAttribute(
+      "href",
+      "https://www.linkedin.com/in/beselflan/",
+    );
     await faded(page);
     await expectNoSeriousAxe(page, "terminal with output", {
       include: ['[data-window-id="terminal"]'],

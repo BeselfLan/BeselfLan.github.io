@@ -272,10 +272,13 @@ describe("links", () => {
     await entriesCount(2);
     const [, contact] = entries();
     const links = within(contact as HTMLElement).getAllByRole("link");
-    expect(links).toHaveLength(2);
+    expect(links).toHaveLength(3);
     const profile = staticContent.profile();
     expect(links[0].getAttribute("href")).toBe(`mailto:${profile.email}`);
     expect(links[1].getAttribute("href")).toBe(profile.github);
+    expect(links[2].getAttribute("href")).toBe(
+      "https://www.linkedin.com/in/beselflan/",
+    );
     for (const link of links) {
       expect(link.getAttribute("target")).toBe("_blank");
       expect(link.getAttribute("rel")).toBe("noopener noreferrer");

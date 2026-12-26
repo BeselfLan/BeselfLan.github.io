@@ -267,7 +267,7 @@ describe("help", () => {
     ["open <id or words>", "open the best match in its app"],
     ["search <words>", "list up to 8 matches"],
     ["whoami", "show who I am"],
-    ["contact", "show my email and GitHub"],
+    ["contact", "show my email, GitHub and LinkedIn"],
     ["neofetch", "show a summary with counts"],
     ["clear", "clear the screen"],
     ["exit", "close the terminal"],
@@ -343,29 +343,30 @@ describe("whoami", () => {
 });
 
 describe("contact", () => {
-  it("prints the email and the GitHub link", async () => {
+  it("prints the email, GitHub and LinkedIn links in one column", async () => {
     const { email, github } = staticContent.profile();
     const rows = linesOf(await execute("contact", real));
-    expect(rows).toHaveLength(2);
-    const [first, second] = rows;
-    expect(first[0]).toEqual({ type: "text", text: "Email:  " });
-    expect(first.slice(1)).toEqual([
-      { type: "link", label: email, href: `mailto:${email}` },
+    expect(rows.map(lineText)).toEqual([
+      `Email:    ${email}`,
+      "GitHub:   github.com/BeselfLan",
+      "LinkedIn: linkedin.com/in/beselflan",
     ]);
-    expect(second[0]).toEqual({ type: "text", text: "GitHub: " });
-    expect(second).toHaveLength(2);
-    const label = (second[1] as { label: string }).label;
-    expect(second[1]).toMatchObject({ type: "link", href: github });
-    // The bare URL: no protocol, no trailing slash.
-    expect(label).not.toContain("://");
-    expect(label).not.toMatch(/\/$/);
-    expect(github).toContain(label);
+    expect(rows.map((row) => row[1])).toEqual([
+      { type: "link", label: email, href: `mailto:${email}` },
+      { type: "link", label: "github.com/BeselfLan", href: github },
+      {
+        type: "link",
+        label: "linkedin.com/in/beselflan",
+        href: "https://www.linkedin.com/in/beselflan/",
+      },
+    ]);
   });
 
   it("strips a trailing slash from the label and leaves the href alone", async () => {
     const env = envWith({
       profile: {
         github: "https://github.com/someone/",
+        linkedin: undefined,
         email: "me@example.org",
       },
     });
@@ -1775,7 +1776,7 @@ describe("neofetch", () => {
     ]);
     expect(lineText(info[1])).toBe("-".repeat(15));
     expect(info[1]).toHaveLength(1);
-    expect(info).toHaveLength(7);
+    expect(info).toHaveLength(8);
   });
 
   it("prints a bold label and a count for each of five rows", async () => {
@@ -1784,21 +1785,21 @@ describe("neofetch", () => {
     const count = (...kinds: string[]) =>
       entries.filter((e) => kinds.includes(e.kind)).length;
     const skills = staticContent.skills();
-    expect(info.slice(2).map(lineText)).toEqual([
+    expect(info.slice(2, 7).map(lineText)).toEqual([
       `Projects: ${count("project", "competition")}`,
       `Hackathons: ${count("hackathon")}`,
       `Skills: ${skills.length}`,
       `Languages: ${skills.filter((s) => s.category === "language").length}`,
       `Certifications: ${staticContent.certifications().length}`,
     ]);
-    for (const row of info.slice(2)) {
+    for (const row of info.slice(2, 7)) {
       expect(row).toHaveLength(2);
       expect(row[0]).toMatchObject({ type: "text", tone: "bold" });
       expect(row[1]).toMatchObject({ type: "text" });
       expect(row[1]).not.toHaveProperty("tone");
     }
     expect(
-      info.slice(2).map((row) => (row[0] as { text: string }).text),
+      info.slice(2, 7).map((row) => (row[0] as { text: string }).text),
     ).toEqual([
       "Projects",
       "Hackathons",
@@ -1806,6 +1807,23 @@ describe("neofetch", () => {
       "Languages",
       "Certifications",
     ]);
+  });
+
+  it("ends with the LinkedIn link, when the profile has one", async () => {
+    const { info } = await block(real);
+    expect(info[7]).toEqual([
+      { type: "text", text: "LinkedIn", tone: "bold" },
+      { type: "text", text: ": " },
+      {
+        type: "link",
+        label: "linkedin.com/in/beselflan",
+        href: "https://www.linkedin.com/in/beselflan/",
+      },
+    ]);
+    const without = envWith({ profile: { linkedin: undefined } });
+    const short = (await block(without)).info;
+    expect(short).toHaveLength(7);
+    expect(short.map(lineText).join()).not.toContain("LinkedIn");
   });
 
   it("counts competitions as projects, and only the languages as languages", async () => {
@@ -1827,7 +1845,7 @@ describe("neofetch", () => {
         { name: "Two", issuer: "B", year: "2025" },
       ],
     });
-    expect((await block(env)).info.slice(2).map(lineText)).toEqual([
+    expect((await block(env)).info.slice(2, 7).map(lineText)).toEqual([
       "Projects: 3",
       "Hackathons: 1",
       "Skills: 3",
@@ -1838,7 +1856,7 @@ describe("neofetch", () => {
 
   it("counts zero for a kind with no entries", async () => {
     const env = envWith({ entries: [], skills: [], certifications: [] });
-    expect((await block(env)).info.slice(2).map(lineText)).toEqual([
+    expect((await block(env)).info.slice(2, 7).map(lineText)).toEqual([
       "Projects: 0",
       "Hackathons: 0",
       "Skills: 0",
@@ -1854,7 +1872,7 @@ describe("neofetch", () => {
     if (first.type !== "neofetch") throw new Error("expected a neofetch block");
     const text = blockText(first);
     expect(text.split("\n")).toEqual([...LOGO, ...first.info.map(lineText)]);
-    expect(text.split("\n")).toHaveLength(12);
+    expect(text.split("\n")).toHaveLength(13);
   });
 });
 

@@ -31,6 +31,11 @@ describe("handleOf and bareUrl", () => {
     expect(handleOf("https://github.com")).toBe("github.com");
   });
 
+  it("drops a leading www. and nothing that only starts like it", () => {
+    expect(bareUrl("https://www.linkedin.com/in/x/")).toBe("linkedin.com/in/x");
+    expect(bareUrl("https://wwwx.dev")).toBe("wwwx.dev");
+  });
+
   it("drops the protocol and a trailing slash", () => {
     expect(bareUrl("https://ada.example.com/")).toBe("ada.example.com");
     expect(bareUrl("http://x.dev")).toBe("x.dev");

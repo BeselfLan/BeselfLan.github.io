@@ -16,7 +16,7 @@ const SKILLS = staticContent.skills();
 
 describe("MONOGRAMS", () => {
   it("has one of 1 to 4 characters for every skill, and nothing else", () => {
-    expect(SKILLS).toHaveLength(49);
+    expect(SKILLS).toHaveLength(50);
     for (const s of SKILLS) {
       expect(Object.hasOwn(MONOGRAMS, s.id), s.id).toBe(true);
       const n = [...MONOGRAMS[s.id]].length;

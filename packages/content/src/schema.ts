@@ -46,6 +46,7 @@ export const ProfileSchema = z.strictObject({
   location: Str,
   email: z.email(),
   github: z.httpUrl(),
+  linkedin: z.httpUrl().optional(),
   site: z.httpUrl(),
   summary: z.array(Str),
   spokenLanguages: z.array(Str),

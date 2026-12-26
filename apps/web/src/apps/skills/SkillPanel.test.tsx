@@ -52,11 +52,11 @@ describe("SkillPanel", () => {
     expect(chips.map((c) => c.textContent)).toEqual(
       python.usedIn.map((e) => e.title),
     );
-    expect(chips[0].textContent).toBe("Bash Terminal Recreation in C");
+    expect(chips[0].textContent).toBe("GPT-2 Inference in C++");
 
     fireEvent.click(chips[0]);
     expect(openApp).toHaveBeenCalledTimes(1);
-    expect(openApp).toHaveBeenCalledWith("projects", { item: "bash-shell" });
+    expect(openApp).toHaveBeenCalledWith("projects", { item: "gpt2-cpp" });
   });
 
   it("is a labelled aside with the id its opener names", () => {

@@ -92,7 +92,7 @@ const plain = entries.filter((e) => !hasDrawnIcon(e));
 
 describe("entry icon files", () => {
   it("has a file for every entry that has a drawn icon", () => {
-    expect(drawn).toHaveLength(13);
+    expect(drawn).toHaveLength(14);
     for (const e of drawn) {
       expect(existsSync(`${publicDir}${e.icon}`), `${e.id}: ${e.icon}`).toBe(
         true,
@@ -117,7 +117,7 @@ describe("entry icon files", () => {
 
 describe("icon files are safe and small", () => {
   it("covers every file in the folder", () => {
-    expect(svgFiles.length).toBeGreaterThanOrEqual(13);
+    expect(svgFiles.length).toBeGreaterThanOrEqual(14);
   });
 
   it.each(svgFiles)("%s", (file) => {

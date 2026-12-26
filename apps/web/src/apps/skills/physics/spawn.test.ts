@@ -31,11 +31,11 @@ function closest(points: Vec[]): number {
 
 describe("spawnPositions", () => {
   it.each([
-    ["45 in the main bounds", 45, B, 28],
-    ["45 beside the panel", 45, { x: 0, y: 0, width: 660, height: 580 }, 28],
+    ["46 in the main bounds", 46, B, 28],
+    ["46 beside the panel", 46, { x: 0, y: 0, width: 660, height: 580 }, 28],
     [
-      "45 in the fullscreen mode",
-      45,
+      "46 in the fullscreen mode",
+      46,
       { x: 0, y: 0, width: 1440, height: 900 },
       24,
     ],
@@ -49,7 +49,7 @@ describe("spawnPositions", () => {
 
   it("never overlaps for any seed that fits", () => {
     for (let seed = 0; seed < 50; seed++) {
-      const points = spawnPositions(45, B, 28, createRng(seed));
+      const points = spawnPositions(46, B, 28, createRng(seed));
       expect(closest(points), `seed ${seed}`).toBeGreaterThanOrEqual(56 - 1e-9);
       expectInside(points, B, 28);
     }

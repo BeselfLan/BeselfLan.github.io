@@ -31,7 +31,22 @@ import { ringTheta, ringTransform } from "./carousel.math";
 // primary press does (`ev`), because a jsdom PointerEvent defaults `isPrimary`
 // to false.
 
-const ITEMS = staticContent.featuredEntries();
+// A fixed ring of 13, so a new project does not move this file's numbers.
+const ITEMS = [
+  "bash-shell",
+  "tetris-asm",
+  "trivia-knockouts",
+  "todo-fullstack",
+  "invoice-creator",
+  "painting-ml",
+  "deadknight",
+  "3d-engine",
+  "competitive-programming",
+  "portfolio-site",
+  "emberhacks",
+  "utmist-ai2",
+  "thornhill-cs-club",
+].map((id) => staticContent.entry(id)!);
 const THETA = ringTheta(13);
 
 const CAPTURE = [

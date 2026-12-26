@@ -8,8 +8,8 @@ import type { Skill } from "@beself/content";
 // Not even the three logos that their owners publish under an open licence
 // (Git, HTML5 and R) are vendored. First, `packages/content`'s "every skill
 // icon file exists" check is all-or-nothing: once one SVG sits directly in
-// `public/icons/skills/`, all 49 must exist. Second, three logos among 46
-// monograms would not read as one set. Override: vendor all 49 files in one
+// `public/icons/skills/`, all 50 must exist. Second, three logos among 47
+// monograms would not read as one set. Override: vendor all 50 files in one
 // commit with a `SOURCES.md` that names each source and licence, and draw
 // `<Icon src={skill.icon} />` inside the same disc and ring in `SkillIcon`.
 //
@@ -51,6 +51,7 @@ export const MONOGRAMS: Readonly<Record<string, string>> = Object.freeze({
   dexie: "Dx",
   "java-swing": "Sw",
   "gemini-api": "Gem",
+  openmp: "OMP",
   // Tools.
   git: "Git",
   github: "GH",

@@ -123,6 +123,14 @@ describe("ProfileSchema", () => {
   it("parses a valid profile", () => {
     expect(ok(ProfileSchema, profile)).toBe(true);
   });
+  it("takes an optional linkedin URL", () => {
+    const linkedin = "https://www.linkedin.com/in/x/";
+    expect(ok(ProfileSchema, { ...profile, linkedin })).toBe(true);
+    expect(ok(ProfileSchema, profile)).toBe(true);
+    expect(
+      ok(ProfileSchema, { ...profile, linkedin: "linkedin.com/in/x" }),
+    ).toBe(false);
+  });
   it("rejects an unknown key", () => {
     expect(ok(ProfileSchema, { ...profile, phone: "private" })).toBe(false);
   });

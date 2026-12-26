@@ -520,9 +520,22 @@ describe("the Contact record", () => {
     expect(found[0].key).toBe("contact:contact");
     expect(found[0].title).toBe("Contact");
     expect(found[0].kind).toBe("about");
-    expect(found[0].detail).toBe("Email and GitHub");
+    expect(found[0].detail).toBe("Email, GitHub and LinkedIn");
     expect(found[0].target).toEqual({ appId: "about" });
     expect("args" in found[0].target).toBe(false);
+  });
+
+  it('"linkedin" lists it first', () => {
+    const [first] = searchContent(index, "linkedin");
+    expect(first.key).toBe("contact:contact");
+    expect(first.detail).toBe("Email, GitHub and LinkedIn");
+  });
+
+  it("knows no LinkedIn when the profile has none", () => {
+    // PROFILE has no linkedin.
+    const idx = fixtureIndex([]);
+    expect(keysOf("linkedin", undefined, idx)).toEqual([]);
+    expect(searchContent(idx, "contact")[0].detail).toBe("Email and GitHub");
   });
 
   it("is found by the profile's email and GitHub handle", () => {
