@@ -41,6 +41,15 @@
 		match status 416
 		Cache-Control "no-cache"
 	}
+	# For a client that takes `br`, the file server states the copy's length and
+	# encoding before it refuses a request, and then sends no body. A proxy in
+	# front drops such an answer, so both headers are taken off a 412 here and
+	# off a 405 below.
+	header {
+		match status 412
+		-Content-Length
+		-Content-Encoding
+	}
 	# The image holds a Brotli copy of each text file (precompress.mts). Who
 	# accepts `br` gets it as it is; `encode` above still serves the others. The
 	# copies are not pages of their own.
@@ -48,8 +57,15 @@
 		hide *.br
 		precompressed br
 	}
+	# A Range would be applied to the 404 page: a piece of it, or a bare error
+	# from the server with no Cache-Control.
 	handle_errors 404 {
+		request_header -Range
 		rewrite * /404.html
 		file_server
+	}
+	handle_errors 405 {
+		header -Content-Length
+		header -Content-Encoding
 	}
 }

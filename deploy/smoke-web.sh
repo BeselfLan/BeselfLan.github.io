@@ -167,6 +167,15 @@ for path in "/$script.br" /_next/static/chunks/no-such-file.js /no-such-page; do
   cmp -s "$work/missing.body" "$work/plain-404.html" || fail "$path is not 404.html"
   has missing 'cache-control: no-cache' || fail "a cache may keep the 404 of $path"
 done
+# Nor does a Range on a missing file take the header, or a piece of the page.
+[[ $(get missing br /_next/static/chunks/no-such-file.js -H 'Range: bytes=999999999-') == 404 ]] || fail "a Range on a missing file is not answered with 404"
+has missing 'cache-control: no-cache' || fail "a cache may keep the 404 of a Range on a missing file"
+cmp -s "$work/missing.body" "$work/plain-404.html" || fail "a Range on a missing file does not get 404.html"
+
+# A refused request still gets its answer through the proxy in front: no length
+# is announced for a body that never comes.
+[[ $(get refused br / -X POST) == 405 ]] || fail "a POST that takes br is not answered with 405"
+[[ $(get refused br "/$script" -H 'If-Match: "other"') == 412 ]] || fail "a failed If-Match that takes br is not answered with 412"
 
 # A video has no copy, so a range of it stays byte for byte.
 [[ $(get video "$browser" /media/deadknight.mp4 -r 0-1023) == 206 ]] || fail "the site's video does not answer a Range with 206"

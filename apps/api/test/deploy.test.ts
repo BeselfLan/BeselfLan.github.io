@@ -1027,6 +1027,23 @@ describe("the site's headers", () => {
     expect(caddyfile.match(/precompressed/g)).toHaveLength(1);
   });
 
+  // The file server announces the copy's length before it refuses a request,
+  // and sends nothing. CI has no Caddy image, so the text is pinned here.
+  it("announces no length for a body that a refusal leaves out", () => {
+    expect(caddyfile).toMatch(
+      /header \{\s+match status 412\s+-Content-Length\s+-Content-Encoding\s+\}/,
+    );
+    expect(caddyfile).toMatch(
+      /handle_errors 405 \{\s+header -Content-Length\s+header -Content-Encoding\s+\}/,
+    );
+  });
+
+  it("gives a missing file the whole 404 page, whatever Range it asks for", () => {
+    expect(caddyfile).toMatch(
+      /handle_errors 404 \{\s+request_header -Range\s+rewrite \* \/404\.html\s+file_server\s+\}/,
+    );
+  });
+
   // CI has no Caddy image and skips "the site's Caddy" below, so the text of
   // the rule is pinned here too.
   it("lets a cache keep a hashed name for good only when it was found", () => {
@@ -1065,6 +1082,8 @@ describe.skipIf(!caddyImage)("the site's Caddy", () => {
     [`GET ${file}`, "Range: bytes=99-", 416, "no-cache"],
     [`GET ${file}`, 'If-Match: "other"', 412, "no-cache"],
     ["GET /_next/static/gone.js", "", 404, "no-cache"],
+    ["GET /_next/static/gone.js", "Range: bytes=99-", 404, "no-cache"],
+    ["GET /_next/static/gone.js", "Range: bytes=z", 404, "no-cache"],
     [`POST ${file}`, "", 405, "no-cache"],
     ["GET /_next/static/%00.js", "", 400, "no-cache"],
     ["GET /_next/static/folder", "", 308, "no-cache"],
@@ -1118,6 +1137,72 @@ describe.skipIf(!caddyImage)("the site's Caddy", () => {
       ]),
       run.stderr,
     ).toEqual(cases);
+  }, 30_000);
+
+  // A proxy in front drops an answer that is shorter than it says, so each
+  // body is measured against its announced length.
+  it("sends as many bytes as it announces to a client that takes br", () => {
+    const srv = tempDir();
+    writeFileSync(join(srv, "a.js"), "0123456789");
+    writeFileSync(join(srv, "a.js.br"), "0123");
+    const old = "Thu, 01 Jan 1970 00:00:00 GMT";
+    // Request line, one more header, status, encoding, body length.
+    const refusals: [string, string, number, string | undefined, number][] = [
+      ["GET /a.js", "", 200, "br", 4],
+      ["POST /a.js", "", 405, undefined, 0],
+      ["PUT /a.js", "", 405, undefined, 0],
+      ["DELETE /a.js", "", 405, undefined, 0],
+      ["OPTIONS /a.js", "", 405, undefined, 0],
+      ["GET /a.js", 'If-Match: "other"', 412, undefined, 0],
+      ["GET /a.js", `If-Unmodified-Since: ${old}`, 412, undefined, 0],
+      ["GET /a.js", "Range: bytes=99-", 416, undefined, -1],
+    ];
+    const ask = `caddy start --config /etc/caddy/Caddyfile >/dev/null 2>&1
+      while [ $# -gt 0 ]; do
+        { printf '%s HTTP/1.1\\r\\nHost: site\\r\\nConnection: close\\r\\nAccept-Encoding: br\\r\\n' "$1"
+          [ -z "$2" ] || printf '%s\\r\\n' "$2"
+          printf '\\r\\n'; } | nc 127.0.0.1 8080
+        echo
+        shift 2
+      done`;
+    const run = spawnSync(
+      "docker",
+      [
+        "run",
+        "--rm",
+        "--network",
+        "none",
+        "-v",
+        `${srv}:/srv:ro`,
+        "-v",
+        `${join(root, "deploy/web/Caddyfile")}:/etc/caddy/Caddyfile:ro`,
+        "caddy:2-alpine",
+        "sh",
+        "-c",
+        ask,
+        "sh",
+        ...refusals.flatMap(([line, header]) => [line, header]),
+      ],
+      { encoding: "utf8" },
+    );
+    const answers = run.stdout.split(/^HTTP\/1\.1 /m).slice(1);
+    const got = refusals.map(([line, header], i) => {
+      const answer = answers[i] ?? "";
+      const [head, ...rest] = answer.split("\r\n\r\n");
+      // Without the newline that `echo` added.
+      const body = rest.join("\r\n\r\n").slice(0, -1);
+      const said = /^content-length: (\d+)/im.exec(head)?.[1];
+      expect(Number(said), `${line} ${header}`).toBe(body.length);
+      return [
+        line,
+        header,
+        Number(answer.slice(0, 3)),
+        /^content-encoding: (.*?)\r?$/im.exec(head)?.[1],
+        // The text of a 416 is the server's own.
+        refusals[i][4] < 0 ? -1 : body.length,
+      ];
+    });
+    expect(got, run.stderr).toEqual(refusals);
   }, 30_000);
 });
 
