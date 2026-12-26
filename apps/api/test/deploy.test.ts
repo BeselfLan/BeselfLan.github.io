@@ -817,6 +817,34 @@ describe("the site's headers", () => {
     expect(caddyfile).not.toContain("unsafe-eval");
   });
 
+  it("frames exactly the sites of the entries with embed", async () => {
+    // A dynamic import: the content package's own imports have no file
+    // extensions, so a static one fails this workspace's type check.
+    const { content } = (await import(
+      /* @vite-ignore */ join(root, "packages/content/src/index.ts")
+    )) as {
+      content: { entries: { embed?: unknown; links: { site?: string } }[] };
+    };
+    const origins = content.entries
+      .filter((e) => e.embed)
+      .map((e) => new URL(e.links.site!).origin);
+    expect(origins.length).toBeGreaterThan(0);
+
+    const directives = [...caddyfile.matchAll(/\bframe-src ([^;"]*)/g)];
+    expect(directives).toHaveLength(1);
+    expect(directives[0][1].trim().split(/\s+/).sort()).toEqual(
+      [...new Set(origins)].sort(),
+    );
+  });
+
+  it("changes no other rule for frames and workers", () => {
+    expect(caddyfile).toContain('X-Frame-Options "DENY"');
+    expect(caddyfile).toContain('Cross-Origin-Opener-Policy "same-origin"');
+    for (const text of ["worker-src", "child-src", "blob:"]) {
+      expect(caddyfile, text).not.toContain(text);
+    }
+  });
+
   it("answers a missing page with 404.html, and caches only hashed names for good", () => {
     expect(caddyfile).toContain("handle_errors 404");
     expect(caddyfile).toContain("public, max-age=31536000, immutable");
@@ -830,6 +858,12 @@ describe("no domain is hard-coded", () => {
   // apt's package for Docker Engine, not a host.
   const allowed: Record<string, string[]> = {
     "deploy/vps-bootstrap.sh": ["docker.io"],
+    // The sites the Browser app may frame: the CSP has to name them.
+    "deploy/web/Caddyfile": [
+      "knockouts.vercel.app",
+      "2dolist.org",
+      "invoice-creator-hvac.vercel.app",
+    ],
   };
   // Every file under deploy/ but .env.example, which has its own tests below.
   const hosted = [

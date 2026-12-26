@@ -243,6 +243,14 @@ docker save "beselfos-web:$tag" | ssh deploy@vps.example.com docker load
 
 Then set `API_IMAGE=beselfos-api:<tag>` in `/srv/beselfos/.env`, and for (b) `WEB_IMAGE=beselfos-web:<tag>`. Do not run `docker compose pull` yet: there is no registry to pull from.
 
+### The sites in the Browser app
+
+The Browser app shows a project's own site in a frame when its entry has `embed` (`docs/CONTENT.md`). In (b), the site image's Content-Security-Policy allows only the origins after `frame-src` in `deploy/web/Caddyfile`. In (a), GitHub Pages sends no such policy.
+
+- **To add a site,** change three places: `embed` in its entry, its origin in `frame-src`, and its host in the list that the "no domain is hard-coded" test (`apps/api/test/deploy.test.ts`) allows for that file. `npm run check` fails while one is missing. Then build and deploy the site image again.
+- **List a site only while its owner controls its address.** Whoever holds the address decides what shows inside your site. This matters most for a project name on a hosting company's shared domain, as on Vercel, because someone else may be able to take the name later.
+- **Before such a project is deleted or renamed,** or a domain is given up, remove `embed` and the `frame-src` origin, and deploy that first.
+
 ## 7. Start
 
 **VPS:**
@@ -438,7 +446,7 @@ Run these from the workstation, and read each answer.
    curl -sI https://example.com/
    ```
 
-5. **In a browser,** open the site, open an entry in the Projects app that has a demo, and press "Play demo". The video requests go to `api.example.com`, and the tray's network icon shows online.
+5. **In a browser,** open the site, open an entry in the Projects app that has a demo, and press "Play demo". The video requests go to `api.example.com`, and the tray's network icon shows online. In (b), also open the Browser app and each of its sites. Each one shows in the window.
 6. **Offline.** On the VPS stop the API. Reload the site and open the same entry: "Play demo" is disabled with "Demo offline" in its tooltip, and within 5 seconds the tray shows offline. (The tray stays "unknown" until the site has asked the API once.) Then start the API again and reload the site.
 
    ```sh
@@ -474,5 +482,5 @@ deploy/bootstrap-check.sh
 ```
 
 - `deploy/smoke.sh` builds the API image and tests the stack with curl. It needs Docker, ffmpeg, curl and Node, and prints `SMOKE_OK`.
-- `deploy/smoke-web.sh` builds the API and site images and tests topology (b) with a browser. It also needs `npm ci` first (for Playwright's Chromium), and prints `SMOKE_WEB_OK`.
+- `deploy/smoke-web.sh` builds the API and site images and tests topology (b) with a browser. It opens every site in the Browser app as a stand-in page, so it contacts no real site, and runs the GPT-2 speed test. It fails if the policy blocks either. It also needs `npm ci` first (for Playwright's Chromium), and prints `SMOKE_WEB_OK`.
 - `deploy/bootstrap-check.sh` uses no Compose project and no port. It runs `deploy/vps-bootstrap.sh` in throwaway `ubuntu:24.04` containers (`docker run --rm`) with no network, pulls that image once, and prints `BOOTSTRAP_OK`. It builds none of your images.

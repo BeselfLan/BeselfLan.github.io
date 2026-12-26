@@ -2,6 +2,8 @@
 # on :8080, behind whichever Caddy is in front. The headers live here, so they
 # travel with the image. API_ORIGIN is the API's origin, set when the image is
 # built, and the only other origin the page may load from or talk to.
+# `frame-src` is the exception: the sites the Browser app may show, which are
+# the entries with `embed`. A test compares the two.
 {
 	admin off
 	auto_https off
@@ -14,7 +16,7 @@
 	# 'unsafe-inline' for scripts: the export inlines its RSC payload. No
 	# 'unsafe-eval': Zod tries it once, is blocked, and falls back.
 	header {
-		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: {$API_ORIGIN}; media-src 'self' {$API_ORIGIN}; connect-src 'self' {$API_ORIGIN}; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: {$API_ORIGIN}; media-src 'self' {$API_ORIGIN}; connect-src 'self' {$API_ORIGIN}; font-src 'self'; frame-src https://knockouts.vercel.app https://2dolist.org https://invoice-creator-hvac.vercel.app; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 		# No includeSubDomains: other hosts on the domain are not forced to HTTPS.
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options "nosniff"

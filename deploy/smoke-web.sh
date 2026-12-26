@@ -3,7 +3,9 @@
 # builds the API and the site image (one at a time, the host is short of
 # memory), brings the stack up, and proves with curl and a real browser that the
 # site carries its security headers and caching, that a demo plays through the
-# API, that the site stays up and shows "Demo offline" once the API is stopped,
+# API, that the policy lets the Browser app show its sites (stand-ins: no real
+# site is contacted) and nothing else, that the speed test's worker runs, that
+# the site stays up and shows "Demo offline" once the API is stopped,
 # and that tearing the project down leaves nothing of it behind. Prints
 # SMOKE_WEB_OK.
 # Needs docker (with compose), curl, node and `npm ci` (for Playwright's
@@ -94,6 +96,10 @@ for header in content-security-policy strict-transport-security x-content-type-o
 done
 grep -qi "^content-security-policy:.*connect-src 'self' ${api}[;[:space:]]" "$work/index.headers" \
   || fail "the CSP's connect-src does not name $api: $(grep -i '^content-security-policy' "$work/index.headers")"
+# The sites the Browser app may frame: the image sends the file's list.
+frames=$(sed -n 's/^[[:space:]]*Content-Security-Policy .*\(frame-src [^;]*\);.*/\1/p' "$root/deploy/web/Caddyfile")
+[[ -n $frames ]] || fail "deploy/web/Caddyfile has no frame-src"
+grep -qF -- "; $frames;" "$work/index.headers" || fail "the CSP does not have: $frames"
 
 # 4. Caching: hashed names for good, everything else revalidated.
 asset=$(grep -o '/_next/static/[^"]*\.js' "$work/index.html" | sed -n 1p) || true
@@ -120,7 +126,8 @@ docker run --rm --network none --entrypoint sh beselfos-web:local -c \
   '! command -v node && ! command -v npm && test -f /srv/index.html && test -f /srv/404.html && ! test -e /app' \
   || fail "the site image holds Node or the sources, or lacks the export"
 
-# 7. A real browser plays a demo through the API.
+# 7. A real browser plays a demo through the API, opens every site of the
+# Browser app, and runs the speed test.
 node "$root/deploy/smoke-browser.mts" online "$site" "$api" >"$work/browser-online.log" 2>&1 \
   || fail "$(cat "$work/browser-online.log")"
 [[ $(docker inspect -f '{{.State.OOMKilled}}' "$web") == false ]] || fail "the site was killed for memory: raise mem_limit"

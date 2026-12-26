@@ -1,10 +1,14 @@
 // The browser half of deploy/smoke-web.sh: a real Chromium opens the site in
-// topology (b) and plays a demo through the API, or finds the API gone. Node 24
-// runs this file as it is, so it uses only syntax that is erasable (no enum,
-// namespace or parameter property). Playwright's own waits do the waiting.
+// topology (b), or finds the API gone. With the API up it plays a demo through
+// it, opens every site of the Browser app and runs the GPT-2 speed test, and
+// the policy must block nothing but a link that leaves a site. Every https
+// request of the site check is answered here, so no real site is contacted and
+// this file names none. Node 24 runs this file as it is, so it uses only syntax
+// that is erasable (no enum, namespace or parameter property). Playwright's own
+// waits do the waiting, but for one that showSites explains.
 // Usage: node deploy/smoke-browser.mts <online|offline> <siteOrigin> <apiOrigin>
 // Exits 2 on a bad call and 1, with SMOKE BROWSER FAIL: <what>, on a failed check.
-import { chromium } from "@playwright/test";
+import { chromium, type Browser, type Page } from "@playwright/test";
 
 const [mode, siteOrigin, apiOrigin] = process.argv.slice(2);
 if ((mode !== "online" && mode !== "offline") || !siteOrigin || !apiOrigin) {
@@ -23,6 +27,174 @@ function fail(what: string): never {
   throw new Error(what);
 }
 
+async function openPage(browser: Browser): Promise<Page> {
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  });
+  page.setDefaultTimeout(15_000);
+  // Every Content-Security-Policy violation, kept for the checks below.
+  await page.addInitScript(() => {
+    const found: Violation[] = [];
+    Object.assign(window, { __violations: found });
+    document.addEventListener("securitypolicyviolation", (event) => {
+      found.push({
+        directive: event.effectiveDirective,
+        blockedURI: event.blockedURI,
+      });
+    });
+  });
+  return page;
+}
+
+// What the policy blocked. Zod tries `eval` once and falls back when the policy
+// blocks it. That one report is expected; anything else is a real block.
+async function blocked(page: Page): Promise<Violation[]> {
+  const violations = (await page.evaluate(
+    () => (window as unknown as { __violations: Violation[] }).__violations,
+  )) as Violation[];
+  return violations.filter((v) => v.blockedURI !== "eval");
+}
+
+async function nothingBlocked(page: Page, where: string): Promise<void> {
+  const found = await blocked(page);
+  if (found.length > 0) {
+    fail(`${where}: the policy blocked ${JSON.stringify(found)}`);
+  }
+}
+
+// A wait that runs out is told by name, with what the policy blocked, on one
+// line: the script prints only the first.
+async function waitOr(
+  wait: Promise<void>,
+  page: Page,
+  what: string,
+): Promise<void> {
+  try {
+    await wait;
+  } catch {
+    fail(`${what}; the policy blocked ${JSON.stringify(await blocked(page))}`);
+  }
+}
+
+// A link to here must be refused: no site lives under .invalid.
+const ELSEWHERE = "https://elsewhere.invalid";
+
+async function showSites(browser: Browser): Promise<void> {
+  const page = await openPage(browser);
+  await page.route(
+    (url) => url.protocol === "https:",
+    (route) => {
+      const host = new URL(route.request().url()).host;
+      return route.fulfill({
+        contentType: "text/html",
+        body: `<!doctype html><title>Stub</title><h1>Stub of ${host}</h1><a href="${ELSEWHERE}/">Leave</a>`,
+      });
+    },
+  );
+  await page.goto(`${siteOrigin}/?app=browser`);
+  const win = page.locator('[data-window-id="browser"]');
+  const cards = win.locator("[data-browser-card] button");
+  await cards.first().waitFor();
+  const count = await cards.count();
+  const frame = win.frameLocator("iframe");
+  for (let i = 0; i < count; i += 1) {
+    await cards.nth(i).click();
+    const host = (await win.locator("[data-browser-host]").innerText()).trim();
+    await waitOr(
+      frame.getByRole("heading", { name: `Stub of ${host}` }).waitFor(),
+      page,
+      `the site ${host} does not show`,
+    );
+    if ((await win.getByText("This site cannot be shown here").count()) > 0) {
+      fail(`the window says that ${host} cannot be shown`);
+    }
+    if (i < count - 1) {
+      await win.getByRole("button", { name: "Home", exact: true }).click();
+    }
+  }
+  await nothingBlocked(page, "the Browser app");
+
+  // The last site is still open: a link in it to any other origin. The window
+  // counts a site as loaded half a second after its first load (SiteFrame.tsx),
+  // and takes an earlier block for the site's own. Nothing on the page shows
+  // that moment, so this is the one fixed wait: the loading line goes, then
+  // twice that time passes.
+  await win.locator('[role="status"]:empty').waitFor({ state: "attached" });
+  await page.waitForTimeout(1_000);
+  await frame.getByRole("link", { name: "Leave" }).click();
+  await waitOr(
+    win.getByText("That link leaves").waitFor(),
+    page,
+    `a link to ${ELSEWHERE} is not refused`,
+  );
+  const reports = await blocked(page);
+  if (
+    reports.length === 0 ||
+    !reports.every(
+      (v) => v.directive === "frame-src" && v.blockedURI.startsWith(ELSEWHERE),
+    )
+  ) {
+    fail(
+      `after a link to ${ELSEWHERE} the reports are ${JSON.stringify(reports)}`,
+    );
+  }
+  await page.close();
+}
+
+async function runRace(browser: Browser): Promise<void> {
+  const page = await openPage(browser);
+  await page.goto(`${siteOrigin}/?app=gpt2-speed`);
+  const win = page.locator('[data-window-id="gpt2-speed"]');
+  await win.getByRole("button", { name: "Race them" }).click();
+  await waitOr(
+    win.getByText("Same answer, to within").waitFor({ timeout: 20_000 }),
+    page,
+    "the GPT-2 speed test did not finish a race",
+  );
+  await nothingBlocked(page, "the GPT-2 speed test");
+  await page.close();
+}
+
+async function playDemo(page: Page): Promise<void> {
+  const panel = page.locator('[data-window-id="projects"] [data-detail-panel]');
+  const play = panel.getByRole("button", { name: "Play demo", exact: true });
+  // "ready": the page asked the API for the manifest and found the demo.
+  await panel.locator('button[data-media="ready"]').waitFor();
+  await play.click();
+  const video = page.locator(
+    '[data-window-id="video-player:deadknight"] video',
+  );
+  await video.waitFor({ state: "attached" });
+  await page.waitForFunction(() => {
+    const element = document.querySelector(
+      '[data-window-id="video-player:deadknight"] video',
+    );
+    return element instanceof HTMLVideoElement && element.readyState >= 1;
+  });
+  // The file came from the API, and not from a copy on the site's own host.
+  const source = await video.evaluate((v: HTMLVideoElement) => v.currentSrc);
+  if (!source.startsWith(`${apiOrigin}/media/files/`)) {
+    fail(`the video plays from ${source}, not from ${apiOrigin}/media/files/`);
+  }
+  // The tray reports the API as reachable, so "offline" below means something.
+  await page
+    .locator('[data-network-status="online"]')
+    .waitFor({ timeout: 10_000 });
+  await nothingBlocked(page, "the demo");
+}
+
+async function findOffline(page: Page): Promise<void> {
+  const panel = page.locator('[data-window-id="projects"] [data-detail-panel]');
+  const play = panel.getByRole("button", { name: "Play demo", exact: true });
+  await panel.locator('button[data-media="offline"]').waitFor();
+  // A disabled button ignores the pointer, so its wrapper hears the hover.
+  await play.locator("xpath=..").hover();
+  await page.getByRole("tooltip").filter({ hasText: "Demo offline" }).waitFor();
+  await page
+    .locator('[data-network-status="offline"]')
+    .waitFor({ timeout: 10_000 });
+}
+
 async function main(): Promise<void> {
   // web.localhost is the site's host in the local env file; the stack listens
   // on loopback only.
@@ -30,75 +202,15 @@ async function main(): Promise<void> {
     args: ["--host-resolver-rules=MAP web.localhost 127.0.0.1"],
   });
   try {
-    const page = await browser.newPage({
-      viewport: { width: 1440, height: 900 },
-    });
-    page.setDefaultTimeout(15_000);
-    // Every Content-Security-Policy violation, kept for the checks below.
-    await page.addInitScript(() => {
-      const found: Violation[] = [];
-      Object.assign(window, { __violations: found });
-      document.addEventListener("securitypolicyviolation", (event) => {
-        found.push({
-          directive: event.effectiveDirective,
-          blockedURI: event.blockedURI,
-        });
-      });
-    });
-
+    const page = await openPage(browser);
     await page.goto(`${siteOrigin}/?app=projects&item=deadknight`);
-    const panel = page.locator(
-      '[data-window-id="projects"] [data-detail-panel]',
-    );
-    const play = panel.getByRole("button", { name: "Play demo", exact: true });
-
     if (mode === "online") {
-      // "ready": the page asked the API for the manifest and found the demo.
-      await panel.locator('button[data-media="ready"]').waitFor();
-      await play.click();
-      const video = page.locator(
-        '[data-window-id="video-player:deadknight"] video',
-      );
-      await video.waitFor({ state: "attached" });
-      await page.waitForFunction(() => {
-        const element = document.querySelector(
-          '[data-window-id="video-player:deadknight"] video',
-        );
-        return element instanceof HTMLVideoElement && element.readyState >= 1;
-      });
-      // The file came from the API, and not from a copy on the site's own host.
-      const source = await video.evaluate(
-        (v: HTMLVideoElement) => v.currentSrc,
-      );
-      if (!source.startsWith(`${apiOrigin}/media/files/`)) {
-        fail(
-          `the video plays from ${source}, not from ${apiOrigin}/media/files/`,
-        );
-      }
-      // The tray reports the API as reachable, so "offline" below means something.
-      await page
-        .locator('[data-network-status="online"]')
-        .waitFor({ timeout: 10_000 });
-      // Zod tries `eval` once and falls back when the policy blocks it. That
-      // one report is expected; anything else is a real block.
-      const violations = (await page.evaluate(
-        () => (window as unknown as { __violations: Violation[] }).__violations,
-      )) as Violation[];
-      const blocked = violations.filter((v) => v.blockedURI !== "eval");
-      if (blocked.length > 0) {
-        fail(`the policy blocked ${JSON.stringify(blocked)}`);
-      }
+      await playDemo(page);
+      await page.close();
+      await showSites(browser);
+      await runRace(browser);
     } else {
-      await panel.locator('button[data-media="offline"]').waitFor();
-      // A disabled button ignores the pointer, so its wrapper hears the hover.
-      await play.locator("xpath=..").hover();
-      await page
-        .getByRole("tooltip")
-        .filter({ hasText: "Demo offline" })
-        .waitFor();
-      await page
-        .locator('[data-network-status="offline"]')
-        .waitFor({ timeout: 10_000 });
+      await findOffline(page);
     }
   } finally {
     await browser.close();
