@@ -209,6 +209,26 @@ describe("Popover focus", () => {
     expect(document.activeElement).toBe(trigger());
   });
 
+  it("leaves focus in a framed page that has it at the close", () => {
+    const framed = (open: boolean) =>
+      ui(
+        { open },
+        <>
+          <button data-testid="trigger">open</button>
+          <iframe title="framed" />
+        </>,
+      );
+    const { rerender } = render(framed(false));
+    trigger().focus();
+    rerender(framed(true));
+    const frame = document.querySelector("iframe")!;
+    frame.focus();
+    expect(document.activeElement).toBe(frame);
+
+    rerender(framed(false));
+    expect(document.activeElement).toBe(frame);
+  });
+
   it("leaves focus alone when it is already inside", () => {
     render(
       <Popover open anchor={point()} onClose={() => {}}>

@@ -72,6 +72,18 @@ function content(id: string): ReactNode {
       </div>
     );
   }
+  if (id === "f") {
+    // A framed page after two controls (#196).
+    return (
+      <div>
+        <button>f-1</button>
+        <button>f-2</button>
+        <iframe title="framed" />
+      </div>
+    );
+  }
+  // A framed page and nothing else.
+  if (id === "g") return <iframe title="framed" />;
   return null;
 }
 
@@ -156,6 +168,8 @@ beforeEach(() => {
     { id: "x" },
     { id: "r" },
     { id: "v" },
+    { id: "f" },
+    { id: "g", chrome: "none" },
   );
 });
 afterEach(() => {
@@ -868,6 +882,31 @@ describe("focusInto", () => {
     expect(groupOf(document.activeElement)).toBe("a");
 
     act(() => focusInto("c"));
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("returns to the last control of a window, never to its framed page", () => {
+    mount();
+    open("a", "f");
+    focusButton("f-2");
+    expect(tab().defaultPrevented).toBe(true);
+    const framed = screen.getByTitle("framed");
+    expect(document.activeElement).toBe(framed);
+    // Chromium reports a frame that a script focused with a focusin; jsdom
+    // does not.
+    fireEvent.focusIn(framed);
+    focusButton("Activities");
+
+    act(() => focusInto("f"));
+    expect(nameOf(document.activeElement)).toBe("f-2");
+  });
+
+  it("does not take a framed page as a window's first control", () => {
+    mount();
+    open("a");
+    focusButton("a-1");
+    open("g");
+    expect(focusedWindow(useOS.getState())?.id).toBe("g");
     expect(document.activeElement).toBe(document.body);
   });
 

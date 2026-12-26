@@ -139,15 +139,15 @@ export async function mouseDrag(
 }
 
 // Playwright's touchscreen only taps, so send the touch events directly.
+// It starts at the handle's centre, or at `from` in client px.
 export async function touchDrag(
   page: Page,
   handle: Locator,
   dx: number,
   dy: number,
+  from?: { x: number; y: number },
 ) {
-  const box = await rect(handle);
-  const x = box.x + box.width / 2;
-  const y = box.y + box.height / 2;
+  const { x, y } = from ?? (await centre(handle));
   const cdp = await page.context().newCDPSession(page);
   const send = (
     type: "touchStart" | "touchMove" | "touchEnd",
@@ -567,5 +567,247 @@ test.describe("the screen portal (#156)", () => {
     });
     expect(report.passes).toContain("color-contrast");
     expect(report.findings).toEqual([]);
+  });
+});
+
+// A framed page on another origin (#196): the parent hears nothing of a press
+// inside it, which a frame on this origin would hide. No app has a frame yet,
+// so the test adds one to a window's content.
+
+const FRAMED = `<!doctype html>
+<title>framed</title>
+<body style="margin: 0">
+<input id="field" style="position: absolute; left: 0; top: 40px; width: 300px;
+  height: 60px; box-sizing: border-box">
+<script>
+  window.presses = 0;
+  addEventListener("pointerdown", () => window.presses++);
+</script>`;
+
+test.describe("a framed page (#196)", () => {
+  /** How often the framed document was fetched. */
+  let loads = 0;
+
+  test.beforeEach(async ({ page }) => {
+    loads = 0;
+    await page.route("https://framed.test/**", (route) => {
+      if (route.request().resourceType() === "document") loads++;
+      return route.fulfill({ contentType: "text/html", body: FRAMED });
+    });
+    await page.addInitScript(() => {
+      sessionStorage.setItem("beselfos:booted", "1");
+      sessionStorage.setItem("beselfos:welcomed", "1");
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+  });
+
+  const framed = (page: Page, id: string) =>
+    frame(page, id).frameLocator("iframe");
+  const field = (page: Page, id: string) => framed(page, id).locator("#field");
+
+  /** The window has faded in, so a press lands where it is aimed. */
+  const settled = (page: Page, id: string) =>
+    expect(surface(page, id)).toHaveCSS("opacity", "1");
+
+  async function addFrame(page: Page, id: string) {
+    await settled(page, id);
+    await frame(page, id)
+      .locator("[data-window-content]")
+      .evaluate((content: HTMLElement) => {
+        content.style.position = "relative";
+        const el = document.createElement("iframe");
+        el.src = "https://framed.test/";
+        el.style.cssText =
+          "position:absolute;left:0;top:0;width:100%;height:100%;border:0";
+        content.append(el);
+      });
+    await expect(field(page, id)).toBeVisible();
+  }
+
+  /** Screen units to client px: the box is scaled inside the laptop. */
+  async function at(page: Page, x: number, y: number) {
+    const box = await rect(page.locator("[data-screen-box]"));
+    const s = box.width / 1440;
+    return { x: box.x + x * s, y: box.y + y * s };
+  }
+  async function clickAt(page: Page, x: number, y: number) {
+    const p = await at(page, x, y);
+    await page.mouse.click(p.x, p.y);
+  }
+  async function moveTo(page: Page, x: number, y: number) {
+    const p = await at(page, x, y);
+    await page.mouse.move(p.x, p.y); // One step: see the drag test.
+  }
+
+  // Hello is at (96, 64), 480 x 360. About opens from the dock at (128, 96),
+  // 760 x 600, so a strip of Hello's frame stays visible left of it, and
+  // (110, 174) is in the framed page's field.
+  async function helloWithFrame(page: Page) {
+    await page.goto("/?app=hello");
+    await expect(page.locator("[data-desktop]")).toBeVisible({
+      timeout: 15_000,
+    });
+    // The app loads lazily. The frame goes after its content, so Tab leaves
+    // the frame for the next window, not for a control of this one.
+    await expect(
+      frame(page, "hello").getByRole("button", { name: /Pressed/ }),
+    ).toBeVisible();
+    await addFrame(page, "hello");
+  }
+  async function openAbout(page: Page) {
+    await page.locator('[data-dock-app="about"]').click();
+    await settled(page, "about");
+    await expect(frame(page, "about")).toHaveAttribute("data-focused");
+  }
+  const inFocus = (page: Page, id: string) =>
+    expect(frame(page, id)).toHaveAttribute("data-focused");
+
+  test("a press raises the window and still reaches the page", async ({
+    page,
+  }) => {
+    await helloWithFrame(page);
+    await openAbout(page);
+    await clickAt(page, 110, 174);
+    await inFocus(page, "hello");
+    expect(
+      await framed(page, "hello")
+        .locator("body")
+        .evaluate(() => (window as unknown as { presses: number }).presses),
+    ).toBe(1);
+    await page.keyboard.type("a");
+    await expect(field(page, "hello")).toHaveValue("a");
+  });
+
+  test("a press closes the calendar and the page keeps the keyboard", async ({
+    page,
+  }) => {
+    await helloWithFrame(page);
+    await page.locator("[data-clock]").click();
+    await expect(page.locator("[data-popover]")).toBeVisible();
+    await clickAt(page, 110, 174);
+    await expect(page.locator("[data-popover]")).toHaveCount(0);
+    await page.keyboard.type("k");
+    await expect(field(page, "hello")).toHaveValue("k");
+  });
+
+  test("Alt+Tab back to the window leaves focus outside the page", async ({
+    page,
+  }) => {
+    await helloWithFrame(page);
+    await openAbout(page);
+    // Hello's title bar, in the strip left of About.
+    await clickAt(page, 110, 84);
+    await inFocus(page, "hello");
+
+    const active = () =>
+      page.evaluate(() => document.activeElement?.tagName ?? null);
+    for (let i = 0; i < 40 && (await active()) !== "IFRAME"; i++) {
+      await page.keyboard.press("Tab");
+    }
+    expect(await active()).toBe("IFRAME");
+    for (let i = 0; i < 10 && (await active()) === "IFRAME"; i++) {
+      await page.keyboard.press("Tab");
+    }
+    expect(await active()).not.toBe("IFRAME");
+    // Were it left on a control of Hello, that would be what Alt+Tab returns to.
+    expect(
+      await page.evaluate(() =>
+        document.activeElement
+          ?.closest("[data-window-id]")
+          ?.getAttribute("data-window-id"),
+      ),
+    ).not.toBe("hello");
+
+    await page.keyboard.press("Alt+Tab");
+    await inFocus(page, "about");
+    await page.keyboard.press("Alt+Tab");
+    await inFocus(page, "hello");
+    expect(
+      await page.evaluate(() => {
+        const el = document.activeElement;
+        return {
+          window: el
+            ?.closest("[data-window-id]")
+            ?.getAttribute("data-window-id"),
+          frame: el instanceof HTMLIFrameElement,
+        };
+      }),
+    ).toEqual({ window: "hello", frame: false });
+    await page.keyboard.press("Alt+Tab");
+    await inFocus(page, "about");
+  });
+
+  test.describe("by touch", () => {
+    test.use({ hasTouch: true });
+
+    test("a tap is noticed after a touch drag elsewhere", async ({ page }) => {
+      await helloWithFrame(page);
+      await openAbout(page);
+      const inField = await at(page, 110, 174);
+      await page.touchscreen.tap(inField.x, inField.y);
+      await inFocus(page, "hello");
+
+      // A touch drag makes no mouse events, so it moves no focus by itself.
+      const from = await at(page, 700, 116);
+      const to = await at(page, 760, 176);
+      await touchDrag(
+        page,
+        titleBar(page, "about"),
+        to.x - from.x,
+        to.y - from.y,
+        from,
+      );
+      await inFocus(page, "about");
+
+      // Chromium swallows a tap that comes right after a touch drag.
+      await expect(async () => {
+        await page.touchscreen.tap(inField.x, inField.y);
+        await expect(frame(page, "hello")).toHaveAttribute("data-focused", "", {
+          timeout: 500,
+        });
+      }).toPass();
+    });
+  });
+
+  // The window manager's own harness: Alpha at (200, 100) and Beta at
+  // (400, 250), both 400 x 300, at scale 1. The framed page is in Beta.
+  async function harnessWithFrame(page: Page) {
+    await open(page, 1440, 900, 1);
+    await addFrame(page, "beta");
+    await settled(page, "alpha");
+  }
+
+  test("a drag follows the pointer across the frame", async ({ page }) => {
+    await harnessWithFrame(page);
+    const expectAlphaAt = async (x: number, y: number) => {
+      const want = await at(page, x, y);
+      await expect(async () => {
+        const now = await rect(frame(page, "alpha"));
+        expect(Math.abs(now.x - want.x)).toBeLessThanOrEqual(1);
+        expect(Math.abs(now.y - want.y)).toBeLessThanOrEqual(1);
+      }).toPass();
+    };
+    // Single steps: a slow drag stays over the bar and passes without capture.
+    await moveTo(page, 400, 120);
+    await page.mouse.down();
+    await moveTo(page, 700, 450);
+    await expectAlphaAt(500, 430);
+    await moveTo(page, 560, 520);
+    await expectAlphaAt(360, 500);
+    await page.mouse.up();
+    await moveTo(page, 100, 700);
+    await expectAlphaAt(360, 500);
+  });
+
+  test("raising another window does not reload the page", async ({ page }) => {
+    await harnessWithFrame(page);
+    await field(page, "beta").click();
+    await page.keyboard.type("kept");
+    await clickAt(page, 220, 380);
+    await inFocus(page, "alpha");
+    await clickAt(page, 700, 270);
+    await inFocus(page, "beta");
+    await expect(field(page, "beta")).toHaveValue("kept");
+    expect(loads).toBe(1);
   });
 });

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Home from "@/app/page";
 import { showsDesktop } from "@/os/boot/BootSequence";
 import { BOOT_STAGES } from "@/os/boot/stages";
-import { os, useOS } from "@/os/store";
+import { focusedWindow, os, useOS } from "@/os/store";
 import { setupBrowser, teardownBrowser } from "../window/mountLayer";
 
 // The whole page, with the real registry. useKernel replaces the test lookup
@@ -125,6 +125,42 @@ describe("the page", () => {
     act(() => void os.windows.openApp("about"));
     altF4();
     expect(items().map((w) => w.id)).toEqual(["hello"]);
+    unmount();
+  });
+
+  it("a press in a framed page raises its window, on the desktop only", () => {
+    // jsdom's hasFocus() is false whenever the body is active, and it never
+    // fires the window's blur, so both are stood in for.
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const focused = () => focusedWindow(useOS.getState())?.id ?? null;
+    const pressIn = (parent: Element) => {
+      const iframe = document.createElement("iframe");
+      parent.append(iframe);
+      iframe.focus();
+      window.dispatchEvent(new FocusEvent("blur"));
+      act(() => {
+        vi.advanceTimersByTime(0);
+      });
+    };
+    const { unmount } = render(<Home />);
+    toDesktop();
+    act(() => void os.windows.openApp("hello"));
+    act(() => void os.windows.openApp("about"));
+    expect(focused()).toBe("about");
+    pressIn(
+      document.querySelector('[data-window-id="hello"] [data-window-content]')!,
+    );
+    expect(focused()).toBe("hello");
+
+    act(() => void os.windows.focusWindow("about"));
+    act(() => os.boot.restart());
+    const standIn = document.createElement("div");
+    standIn.dataset.windowId = "hello";
+    document.body.append(standIn);
+    const before = useOS.getState().windows;
+    pressIn(standIn);
+    expect(useOS.getState().windows).toBe(before);
+    standIn.remove();
     unmount();
   });
 

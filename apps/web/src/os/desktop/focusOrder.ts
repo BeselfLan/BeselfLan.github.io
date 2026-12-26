@@ -28,7 +28,9 @@ import { focusedWindow, orderedWindows, os, useOS } from "../store";
 //    windows or the set of open windows changes.
 //  - `moved`, the control this file last focused.
 //  - `memory`, per window frame, the control that last had focus inside it,
-//    which Alt+Tab returns to (focusInto).
+//    which Alt+Tab returns to (focusInto). Never a framed page (#196): only the
+//    visitor puts the keyboard in one, with a press or with Tab, because the
+//    keys typed there do not reach the desktop.
 //  - `walking`, the media element whose native controls the browser is walking.
 //
 // Native media controls are the exception to "this file does the moving". A
@@ -263,6 +265,7 @@ export function useFocusOrder(rootRef: RefObject<HTMLElement | null>): void {
       }
       const frame = target.closest("[data-window-id]");
       const root = rootRef.current;
+      if (target instanceof HTMLIFrameElement) return;
       if (frame && root?.contains(frame)) memory.set(frame, target);
     };
 
@@ -294,7 +297,8 @@ export function useFocusOrder(rootRef: RefObject<HTMLElement | null>): void {
  *
  * In order: do nothing if focus is already inside; else the control that last
  * had focus there, if it still counts as one; else the window's first control;
- * and if none takes focus while focus sits in another window, blur it.
+ * and if none takes focus while focus sits in another window, blur it. It never
+ * focuses an <iframe> (#196): see `memory` at the top of the file.
  */
 export function focusInto(windowId: string): void {
   order = null;
@@ -314,7 +318,10 @@ export function focusInto(windowId: string): void {
     remembered.focus();
     if (document.activeElement === remembered) return;
   }
-  if (focusFirst(controlsIn(frame))) return;
+  const own = controlsIn(frame).filter(
+    (el) => !(el instanceof HTMLIFrameElement),
+  );
+  if (focusFirst(own)) return;
 
   blurStale();
 }
