@@ -322,7 +322,15 @@ bad one.
   and only one Playwright run may go at a time on it.
 - An app that is in the App Grid is opened on `next dev` by `dev.spec.ts` with
   no edit.
-- Finish with `npm run check`.
+- A test file has its own globals but not its own process: the files of a
+  worker share `process` and Node's built-in modules, so a test that changes
+  `process.env` must change it back. Values made by Node's modules belong to
+  another realm, so `instanceof Array` or `toStrictEqual` can fail on them; copy
+  such a value (`Array.from(x)`) rather than loosen the check.
+- Finish with `npm run check`. It runs the lint, type check and test scripts of
+  every workspace, two at a time, prints each job's output when it ends, and
+  fails if any job fails. Its last lines say how to repeat a failed one, such as
+  `npm run lint -w apps/web`.
 
 ## 14. Checklist
 

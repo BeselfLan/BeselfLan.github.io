@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdtempSync,
@@ -420,7 +420,37 @@ const caddyImage =
     stdio: "ignore",
   }).status === 0;
 
-describe.skipIf(!caddyImage)("Caddy accepts", () => {
+/**
+ * `caddy adapt` on the file mounted first, in a throwaway container. It does
+ * not block, so the containers of concurrent tests start together.
+ */
+function caddyAdapt(env: string[], mounts: [string, string][]) {
+  const args = [
+    "run",
+    "--rm",
+    "--network",
+    "none",
+    ...env.flatMap((pair) => ["-e", pair]),
+    ...mounts.flatMap(([file, at]) => ["-v", `${join(root, file)}:${at}:ro`]),
+    "caddy:2-alpine",
+    "caddy",
+    "adapt",
+    "--config",
+    "/etc/caddy/Caddyfile",
+    "--adapter",
+    "caddyfile",
+  ];
+  return new Promise<{ status: unknown; stdout: string; stderr: string }>(
+    (done) =>
+      execFile("docker", args, (error, stdout, stderr) =>
+        done({ status: error ? error.code : 0, stdout, stderr }),
+      ),
+  );
+}
+
+// Concurrent, so these tests must not use tempDir(): the file's afterEach
+// would remove another test's folder.
+describe.skipIf(!caddyImage)("Caddy accepts", { concurrent: true }, () => {
   // Each row is a file and the KEY=value pairs its placeholders need.
   it.each<[string, string[]]>([
     ["deploy/Caddyfile", ["API_SITE=:80"]],
@@ -430,58 +460,21 @@ describe.skipIf(!caddyImage)("Caddy accepts", () => {
     ["deploy/edge/web.caddy", ["BESELFOS_WEB_SITE=:80"]],
   ])(
     "%s",
-    (file, env) => {
-      const run = spawnSync(
-        "docker",
-        [
-          "run",
-          "--rm",
-          "--network",
-          "none",
-          ...env.flatMap((pair) => ["-e", pair]),
-          "-v",
-          `${join(root, file)}:/etc/caddy/Caddyfile:ro`,
-          "caddy:2-alpine",
-          "caddy",
-          "adapt",
-          "--config",
-          "/etc/caddy/Caddyfile",
-          "--adapter",
-          "caddyfile",
-        ],
-        { encoding: "utf8" },
-      );
+    async (file, env) => {
+      const run = await caddyAdapt(env, [[file, "/etc/caddy/Caddyfile"]]);
       expect(run.status, run.stderr).toBe(0);
     },
     30_000,
   );
 
-  it("deploy/Caddyfile with the site block imported", () => {
+  it("deploy/Caddyfile with the site block imported", async () => {
     // The mount Compose adds in topology (b), where the import finds it.
-    const run = spawnSync(
-      "docker",
+    const run = await caddyAdapt(
+      ["API_SITE=:80", "WEB_SITE=http://web.localhost"],
       [
-        "run",
-        "--rm",
-        "--network",
-        "none",
-        "-e",
-        "API_SITE=:80",
-        "-e",
-        "WEB_SITE=http://web.localhost",
-        "-v",
-        `${join(root, "deploy/Caddyfile")}:/etc/caddy/Caddyfile:ro`,
-        "-v",
-        `${join(root, "deploy/web/site.caddy")}:/etc/caddy/sites/web.caddy:ro`,
-        "caddy:2-alpine",
-        "caddy",
-        "adapt",
-        "--config",
-        "/etc/caddy/Caddyfile",
-        "--adapter",
-        "caddyfile",
+        ["deploy/Caddyfile", "/etc/caddy/Caddyfile"],
+        ["deploy/web/site.caddy", "/etc/caddy/sites/web.caddy"],
       ],
-      { encoding: "utf8" },
     );
     expect(run.status, run.stderr).toBe(0);
     // Both blocks are in the result, and the import found its file.

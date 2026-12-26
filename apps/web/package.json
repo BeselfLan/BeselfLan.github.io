@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "lint": "eslint",
+    "lint": "eslint --cache --cache-strategy content",
     "typecheck": "next typegen && tsc --noEmit",
     "format": "prettier --write src tests",
     "test": "vitest run",

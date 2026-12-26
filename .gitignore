@@ -11,6 +11,7 @@ playwright-report/
 test-results/
 coverage/
 *.tsbuildinfo
+.eslintcache
 next-env.d.ts
 .claude/worktrees/
 .agents/
