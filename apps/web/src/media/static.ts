@@ -1,5 +1,5 @@
 import {
-  MediaManifestSchema,
+  isMediaManifestEntry,
   type MediaId,
   type MediaManifest,
 } from "@beself/content";
@@ -44,7 +44,10 @@ export function createStaticMediaProvider(
       const f = options.fetch ?? globalThis.fetch;
       const res = await f(manifestUrl.href);
       if (!res.ok) throw new Error(`manifest answered ${res.status}`);
-      const manifest = MediaManifestSchema.parse(await res.json());
+      const manifest: unknown = await res.json();
+      if (!Array.isArray(manifest) || !manifest.every(isMediaManifestEntry)) {
+        throw new Error("manifest is not valid");
+      }
       const resolved = manifest.map((entry) => ({
         ...entry,
         sources: entry.sources.map(({ src, type }) => ({

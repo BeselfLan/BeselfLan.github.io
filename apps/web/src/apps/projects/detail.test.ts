@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { EntryKindSchema, type EntryPeriod } from "@beself/content";
+import type { EntryPeriod } from "@beself/content";
+import { EntryKindSchema } from "@beself/content/schema";
 import { describe, expect, it } from "vitest";
 import {
   entryLinks,

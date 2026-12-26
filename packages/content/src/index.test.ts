@@ -9,6 +9,7 @@ import {
   type Entry,
   type Skill,
 } from "./index";
+import { EntryKindSchema } from "./schema";
 
 const mkEntry = (id: string, o: Partial<Entry> = {}): Entry => ({
   id,
@@ -76,20 +77,25 @@ const fixture: Content = {
 };
 
 afterEach(() => {
+  vi.doUnmock("zod");
   vi.doUnmock("./data/projects");
   vi.resetModules();
 });
 
 describe("module load", () => {
-  it("parses the placeholder data", async () => {
+  it("loads without Zod, which must not ship", async () => {
+    vi.resetModules();
+    vi.doMock("zod", () => {
+      throw new Error("zod was imported");
+    });
     const mod = await import("./index");
     expect(mod.content.profile.name).toBeTruthy();
   });
 
-  it("throws on a bad record", async () => {
+  it("validate throws on a bad record", async () => {
     vi.resetModules();
     vi.doMock("./data/projects", () => ({ projects: [{ id: "Not Kebab" }] }));
-    await expect(import("./index")).rejects.toThrow();
+    await expect(import("./validate")).rejects.toThrow("invalid_format");
   });
 });
 
@@ -132,6 +138,11 @@ describe("featuredEntries and entriesByKind", () => {
     ]);
     expect(ids(g.project)).toEqual(["a", "b", "z"]);
     expect(g.experience).toEqual([]);
+  });
+  it("lists the kinds in the schema's order", () => {
+    expect(Object.keys(entriesByKind(fixture))).toEqual(
+      EntryKindSchema.options,
+    );
   });
   it("run with no arguments", () => {
     expect(Array.isArray(featuredEntries())).toBe(true);

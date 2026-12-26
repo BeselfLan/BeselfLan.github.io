@@ -1,4 +1,4 @@
-import { MediaManifestEntrySchema, type MediaId } from "@beself/content";
+import { isMediaManifestEntry, type MediaId } from "@beself/content";
 import type { MediaProvider, MediaStatus, ResolvedMedia } from "./provider";
 
 /** How long the API has to answer, headers and body, before the fallback is asked. */
@@ -75,7 +75,10 @@ export function createApiMediaProvider(
         // This route answers only 200 or a JSON 404, so any other status came
         // from a proxy or an error page.
         if (res.status !== 200) throw new Error(`API answered ${res.status}`);
-        const entry = MediaManifestEntrySchema.parse(await res.json());
+        const entry: unknown = await res.json();
+        if (!isMediaManifestEntry(entry)) {
+          throw new Error("API answered with an entry that is not valid");
+        }
         if (entry.id !== id) throw new Error(`API answered for ${entry.id}`);
         if (
           !isAbsoluteHttp(entry.poster) ||
