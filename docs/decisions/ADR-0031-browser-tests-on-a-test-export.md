@@ -22,9 +22,13 @@ and twelve tests sat through the real 15 s boot, plus one more in a
    copies worker sources in as `.ts` files, which the type check would
    otherwise read. The test export skips the build's type check.
 2. **Four workers, tests in parallel.** `E2E_WORKERS` overrides it. One
-   Playwright run at a time on a host.
+   Playwright run at a time on a host. The run peaks at about 2.7 GB, and the
+   host stops a job at 3 GB. If a run nears that, `E2E_WORKERS=3` takes about
+   500 MB off the export phase for about 30 s, and nothing off the `dev` phase:
+   the `dev` project keeps its two browsers unless the value is 1, so lower the
+   project's own `workers` in `playwright.config.ts` for that one.
 3. **The tests tagged `@dev` also run on `next dev`** (one project, `dev`,
-   three workers). Only the development build reports a shared or missing `key`,
+   two workers). Only the development build reports a shared or missing `key`,
    an unknown DOM prop, an attribute that differs in hydration, or a Strict
    Mode fault. The suite used to run wholly on `next dev`, so each surface of
    the site keeps at least one test there: the menus, the calendar, the toasts,
@@ -76,11 +80,13 @@ as the boots that stay real.
 
 - A run builds what is out of date first. An export is fresh while its
   `index.html` is newer than every source file and folder and the lockfile, and
-  the `NEXT_PUBLIC_*` values and `.env` files are those it was built with (kept
-  in `apps/web/build/*.built.json`). The index takes the time its build began,
-  so an edit made during a build rebuilds. An export built by hand has no
-  record and is built again, except under `E2E_SERVER` where `out/` is the
-  caller's to build.
+  the `NEXT_PUBLIC_*` values, the `.env` files and each source's size and
+  change time are those it was built with (kept in
+  `apps/web/build/*.built.json`), so a file put back with `cp -p` rebuilds too.
+  The index takes the time its build began, so an edit made during a build
+  rebuilds. An export built by hand has no record and is built again. Under
+  `E2E_SERVER=export`, `out/` is the caller's to build, and one built by hand is
+  checked by modification times only.
 - A new spec imports `test` from `fixtures.ts` and gets the error guard.
 - `fixtures.ts`, `exportServer.ts`, `dev.spec.ts` and `tools.spec.ts` belong to
   `lead`, because a change to them reaches every spec.

@@ -325,6 +325,10 @@ bad one.
   and Strict Mode faults. So tag one test of each new panel or view `@dev`, at
   the end of its title, and it runs there too. An app that is in the App Grid is
   also opened there by `dev.spec.ts` with no edit.
+- If a run nears the host's 3 GB, set `E2E_WORKERS=3`: it takes about 500 MB
+  off the export phase for about 30 s. The `dev` project keeps its two browsers
+  unless the value is 1; to lower its phase, lower that project's `workers` in
+  `playwright.config.ts`.
 - A run ended by SIGTERM, which is what `timeout` sends, leaves its servers
   running, and the next run says the port is already used: stop them by their
   process ids.
