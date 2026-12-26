@@ -1,31 +1,44 @@
-import { z } from "zod";
 import type { PersistStorage, StorageValue } from "zustand/middleware";
 import type { OSApi } from "./index";
 
-// Every field has .catch(default): a missing key and an invalid value both
-// fall back per field, and unknown keys are stripped.
-export const SettingsSchema = z.object({
-  reducedMotion: z.enum(["system", "on", "off"]).catch("system"),
-  bootMode: z.enum(["full", "fast"]).catch("full"),
-  wallpaper: z.enum(["aubergine", "orange", "mono"]).catch("aubergine"),
-  showLogin: z.boolean().catch(false),
-  sound: z.boolean().catch(false),
-  theme: z.enum(["dark"]).catch("dark"),
-  persistLayout: z.boolean().catch(false),
-});
+// Every setting and the values it may hold, the default first. The type, the
+// defaults and the check of a stored value all come from this table, so a new
+// setting is one row. No schema library: this ships to the browser.
+export const SETTINGS_OPTIONS = {
+  reducedMotion: ["system", "on", "off"],
+  bootMode: ["full", "fast"],
+  wallpaper: ["aubergine", "orange", "mono"],
+  showLogin: [false, true],
+  sound: [false, true],
+  theme: ["dark"],
+  persistLayout: [false, true],
+} as const;
 
-export type Settings = z.infer<typeof SettingsSchema>;
-
-export const defaultSettings: Settings = SettingsSchema.parse({});
-
-export const SETTINGS_KEY = "beselfos:settings";
-const STORAGE_VERSION = 0;
+export type Settings = {
+  -readonly [
+    K in keyof typeof SETTINGS_OPTIONS
+  ]: (typeof SETTINGS_OPTIONS)[K][number];
+};
 
 /** Per-field fallback; unknown keys are dropped; non-objects give defaults. */
 export function parseSettings(raw: unknown): Settings {
-  const result = SettingsSchema.safeParse(raw);
-  return result.success ? result.data : defaultSettings;
+  const stored = (
+    typeof raw === "object" && raw !== null && !Array.isArray(raw) ? raw : {}
+  ) as Record<string, unknown>;
+  return Object.fromEntries(
+    Object.entries(SETTINGS_OPTIONS).map(
+      ([key, allowed]: [string, readonly unknown[]]) => [
+        key,
+        allowed.includes(stored[key]) ? stored[key] : allowed[0],
+      ],
+    ),
+  ) as Settings;
 }
+
+export const defaultSettings: Settings = parseSettings({});
+
+export const SETTINGS_KEY = "beselfos:settings";
+const STORAGE_VERSION = 0;
 
 export type PersistedSettings = { settings: Settings };
 

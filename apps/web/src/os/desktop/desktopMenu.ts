@@ -2,7 +2,7 @@ import { contextMenus } from "../apps/extensions";
 import type { AppLookup } from "../apps/AppHost";
 import { getApp } from "../apps/registry";
 import { os, useOS } from "../store";
-import { SettingsSchema, type Settings } from "../store/settings";
+import { SETTINGS_OPTIONS, type Settings } from "../store/settings";
 import type { MenuItem } from "../ui/Menu";
 
 // The right-click menu of the bare desktop (plan 4.5), as a plain function, so
@@ -16,10 +16,10 @@ export const DISPLAY_NOTICE = {
   body: "Display settings are coming soon.",
 } as const;
 
-// From the schema, so a wallpaper added there joins the cycle with no edit here.
-const WALLPAPERS = SettingsSchema.shape.wallpaper.unwrap().options;
+// From the table, so a wallpaper added there joins the cycle with no edit here.
+const WALLPAPERS = SETTINGS_OPTIONS.wallpaper;
 
-/** The wallpaper after `current` in the schema's order, wrapping round. */
+/** The wallpaper after `current` in the table's order, wrapping round. */
 export function nextWallpaper(current: Settings["wallpaper"]) {
   const at = WALLPAPERS.indexOf(current);
   return WALLPAPERS[(at + 1) % WALLPAPERS.length];

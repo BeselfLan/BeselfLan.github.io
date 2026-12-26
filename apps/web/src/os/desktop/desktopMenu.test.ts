@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { contextMenus } from "@/os/apps/extensions";
 import { getApp } from "@/os/apps/registry";
 import { os, useOS } from "@/os/store";
-import { defaultSettings, SettingsSchema } from "@/os/store/settings";
+import { defaultSettings, SETTINGS_OPTIONS } from "@/os/store/settings";
 import type { MenuItem } from "@/os/ui/Menu";
 import {
   setupBrowser,
@@ -76,8 +76,8 @@ describe("desktopMenu", () => {
 
   describe("Change Background...", () => {
     it("moves to the next wallpaper each time, and wraps round", () => {
-      // The schema's own order, rotated by one: no list of ids lives here.
-      const options = SettingsSchema.shape.wallpaper.unwrap().options;
+      // The table's own order, rotated by one: no list of ids lives here.
+      const options = SETTINGS_OPTIONS.wallpaper;
       expect(options.length).toBeGreaterThan(1);
       expect(state().settings.wallpaper).toBe(defaultSettings.wallpaper);
       const start = options.indexOf(defaultSettings.wallpaper);
@@ -110,7 +110,7 @@ describe("desktopMenu", () => {
     });
 
     it("nextWallpaper follows the schema and wraps round", () => {
-      const options = SettingsSchema.shape.wallpaper.unwrap().options;
+      const options = SETTINGS_OPTIONS.wallpaper;
       for (const [i, id] of options.entries()) {
         expect(nextWallpaper(id)).toBe(options[(i + 1) % options.length]);
       }
