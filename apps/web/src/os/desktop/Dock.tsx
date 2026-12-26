@@ -21,14 +21,19 @@ const SLIDE_FROM = 64;
 
 const NAV_LEFT =
   "absolute bottom-0 left-0 top-top-bar flex w-dock flex-col items-center gap-1 bg-black/70 py-2";
+// Its children, the buttons' wrappers, are 52 wide and may shrink to 44, so six
+// buttons fit a phone of 320 (#197).
 const NAV_BOTTOM =
-  "absolute inset-x-0 bottom-0 flex h-dock flex-row items-center justify-center gap-1 bg-black/70 px-2";
+  "absolute inset-x-0 bottom-0 flex h-dock flex-row items-center justify-center gap-1 bg-black/70 px-2 *:min-w-11 *:shrink *:basis-13";
 
-// 52 units square, with the 44 unit icon centred in it.
+// 52 units square, with the 44 unit icon centred in it. At the bottom the
+// width is the wrapper's.
+const SIZE_LEFT = "size-13";
+const SIZE_BOTTOM = "h-13 w-full";
 const BUTTON =
-  "relative inline-flex size-13 items-center justify-center rounded-os-md text-white outline-offset-2 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-os-accent";
+  "relative inline-flex items-center justify-center rounded-os-md text-white outline-offset-2 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-os-accent";
 const BUTTON_ACTIVE =
-  "relative inline-flex size-13 items-center justify-center rounded-os-md bg-white/15 text-white outline-offset-2 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-os-accent";
+  "relative inline-flex items-center justify-center rounded-os-md bg-white/15 text-white outline-offset-2 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-os-accent";
 
 // One dot per app, in the 4 unit margin of the button, on the dock's outer edge.
 const DOT_LEFT =
@@ -59,7 +64,7 @@ function DockButton({
         data-dock-app={app.id}
         data-running={running ? "" : undefined}
         data-active={active ? "" : undefined}
-        className={active ? BUTTON_ACTIVE : BUTTON}
+        className={`${active ? BUTTON_ACTIVE : BUTTON} ${bottom ? SIZE_BOTTOM : SIZE_LEFT}`}
         onClick={() => applyDockClick(app.id)}
         // A mouse and Shift+F10 or the Menu key both fire this, so the menu
         // opens beside its icon either way: on the edge that faces the
@@ -132,14 +137,14 @@ export function Dock() {
       {apps.map((app) => (
         <DockButton key={app.id} app={app} mode={mode} />
       ))}
-      <div className={bottom ? "" : "mt-auto"}>
+      <div className={bottom ? "flex *:w-full" : "mt-auto"}>
         <Tooltip label="Show Applications" side={bottom ? "top" : "right"}>
           <button
             type="button"
             aria-label="Show Applications"
             aria-expanded={activitiesOpen}
             aria-controls={APP_GRID_ID}
-            className={BUTTON}
+            className={`${BUTTON} ${bottom ? SIZE_BOTTOM : SIZE_LEFT}`}
             onClick={() => os.shell.toggleActivities()}
           >
             <Icon size={28}>
