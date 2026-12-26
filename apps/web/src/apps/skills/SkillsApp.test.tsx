@@ -162,7 +162,7 @@ describe("SkillsApp", () => {
       Tools: "false",
     });
     expect(ids(container)).toEqual(BEFORE.all);
-    expect(ids(container)).toHaveLength(45);
+    expect(ids(container)).toHaveLength(46);
     expect(ids(container)[0]).toBe("python");
     expect(ids(container).at(-1)).toBe("sharepoint");
     for (const p of BEFORE.practiceIds) {
@@ -195,7 +195,7 @@ describe("SkillsApp", () => {
     press("Frameworks");
     expect(ids(container)).toHaveLength(7);
     press("Libraries");
-    expect(ids(container)).toHaveLength(9);
+    expect(ids(container)).toHaveLength(10);
     press("All");
     expect(ids(container)).toEqual(BEFORE.all);
   });
@@ -626,7 +626,7 @@ describe("SkillsApp", () => {
       const { api } = makeApi();
       const { container } = render(ui(api));
       frames(1);
-      expect(icons(container)).toHaveLength(45);
+      expect(icons(container)).toHaveLength(46);
       for (const b of icons(container)) {
         expect(b.style.transform.startsWith("translate3d(")).toBe(true);
       }

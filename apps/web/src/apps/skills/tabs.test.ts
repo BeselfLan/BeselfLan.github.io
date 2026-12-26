@@ -60,7 +60,7 @@ describe("the tabs", () => {
 describe("skillsFor", () => {
   it("lists every skill but the practices under All, in content order", () => {
     const all = skillsFor("all", staticContent);
-    expect(all).toHaveLength(45);
+    expect(all).toHaveLength(46);
     expect(all[0].id).toBe("python");
     expect(all[all.length - 1].id).toBe("sharepoint");
     expect(all.some((s) => s.category === "practice")).toBe(false);
@@ -74,7 +74,7 @@ describe("skillsFor", () => {
     const counts: [TabId, number][] = [
       ["language", 12],
       ["framework", 7],
-      ["library", 9],
+      ["library", 10],
       ["tool", 17],
     ];
     for (const [tab, n] of counts) {
@@ -90,7 +90,7 @@ describe("skillsFor", () => {
   });
 
   it("splits the content: the tabs and the practices cover every skill", () => {
-    const total = 45 + practicesOf(staticContent).length; // All plus the practices
+    const total = 46 + practicesOf(staticContent).length; // All plus the practices
     expect(total).toBe(LENGTH_BEFORE);
     const byTab = ["language", "framework", "library", "tool"].flatMap((t) =>
       ids(skillsFor(t as TabId, staticContent)),

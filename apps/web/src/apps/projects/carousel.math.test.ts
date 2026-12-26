@@ -24,7 +24,7 @@ import {
 } from "./carousel.math";
 import { contrastRatio, over } from "./wcag";
 
-// θ for the 13 featured entries.
+// θ for a ring of 13.
 const θ = 360 / 13;
 
 /** Steps at 1/60 s until idle. Stops at 600 so a broken model fails, not hangs. */

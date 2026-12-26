@@ -99,9 +99,9 @@ describe("tileInitials", () => {
 
 describe("hasDrawnIcon", () => {
   it("follows featured, for every entry", () => {
-    expect(entries.length).toBe(22);
+    expect(entries.length).toBe(23);
     for (const e of entries) expect(hasDrawnIcon(e), e.id).toBe(e.featured);
-    expect(entries.filter(hasDrawnIcon)).toHaveLength(13);
+    expect(entries.filter(hasDrawnIcon)).toHaveLength(14);
   });
 });
 

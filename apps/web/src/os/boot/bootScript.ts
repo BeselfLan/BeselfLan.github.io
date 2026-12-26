@@ -17,7 +17,7 @@ import type { ContentProvider } from "@/content/provider";
 
 // Timing (ADR-0027, which amends plan 3.3 and #73). A line's time grows with
 // its words, so a long line stays on screen long enough to read. The header
-// pauses count inside the total. Today's 54 lines take 11,670 ms (ADR-0028);
+// pauses count inside the total. Today's 56 lines take 12,032 ms;
 // the band for today's content is 11-14 s, and bootScript.test.ts fails outside
 // it, which is the cue to retune. Override: change the constants here, the one
 // place they live, and update the ADR.

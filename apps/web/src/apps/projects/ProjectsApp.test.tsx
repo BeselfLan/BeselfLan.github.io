@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { staticContent } from "@/content/static";
 import type { AppApi } from "@/os/apps/types";
 import { WindowIdContext } from "@/os/window/useWindowVisible";
-import type { ProjectsArgs } from "./index";
+import projects, { type ProjectsArgs } from "./index";
 import ProjectsApp from "./ProjectsApp";
 
 // The component with an api of vi.fn()s and the real content. It renders
@@ -91,6 +91,7 @@ const BEFORE = {
 };
 
 const FEATURED = [
+  "gpt2-cpp",
   "bash-shell",
   "tetris-asm",
   "trivia-knockouts",
@@ -164,7 +165,7 @@ describe("ProjectsApp", () => {
       Experience: "false",
       Volunteer: "false",
     });
-    expect(count(container)).toBe("13 items");
+    expect(count(container)).toBe("14 items");
     expect(ids(container)).toEqual(FEATURED);
     expect(container.querySelectorAll("[data-selected]")).toHaveLength(0);
   });
@@ -196,14 +197,14 @@ describe("ProjectsApp", () => {
     expect(count(container)).toBe("3 items");
 
     press("Projects");
-    expect(count(container)).toBe("16 items");
+    expect(count(container)).toBe("17 items");
 
     press("All");
-    expect(count(container)).toBe("22 items");
+    expect(count(container)).toBe("23 items");
     const all = ids(container);
-    expect(all).toHaveLength(22);
-    expect(all[13]).toBe("kortright-volunteer");
-    expect(all[21]).toBe("edu-video-generator");
+    expect(all).toHaveLength(23);
+    expect(all[14]).toBe("kortright-volunteer");
+    expect(all[22]).toBe("edu-video-generator");
   });
 
   it("draws an icon for featured entries and a tile for the others", () => {
@@ -218,7 +219,7 @@ describe("ProjectsApp", () => {
     const pong = item(container, "pong");
     expect(pong.querySelector("[data-icon-tile]")?.textContent).toBe("P");
     expect(pong.querySelector("img")).toBeNull();
-    expect(container.querySelectorAll("img")).toHaveLength(13);
+    expect(container.querySelectorAll("img")).toHaveLength(14);
     expect(container.querySelectorAll("[data-icon-tile]")).toHaveLength(9);
   });
 
@@ -332,7 +333,7 @@ describe("ProjectsApp", () => {
     const { container } = render(ui(api, args));
     press("Projects");
     press("All");
-    expect(ids(container)).toHaveLength(22);
+    expect(ids(container)).toHaveLength(23);
     expect(staticContent.entries().map((e) => e.id)).toEqual(BEFORE.all);
     expect(staticContent.featuredEntries().map((e) => e.id)).toEqual(
       BEFORE.featured,
@@ -367,18 +368,18 @@ describe("ProjectsApp", () => {
     mocks.isVisible.mockReturnValue(false);
     const { container } = render(ui(api, {}));
     next();
-    expect(index(container)).toBe("2 / 13");
+    expect(index(container)).toBe("2 / 14");
     expect(vi.getTimerCount()).toBe(0);
   });
 
   it("rebuilds the ring for new args", () => {
     const { api } = makeApi();
     const { container, rerender } = render(ui(api, {}));
-    expect(index(container)).toBe("1 / 13");
+    expect(index(container)).toBe("1 / 14");
 
     rerender(ui(api, { item: "utmist-ai2" }));
     expect(front(container)).toBe("utmist-ai2");
-    expect(index(container)).toBe("12 / 13");
+    expect(index(container)).toBe("13 / 14");
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -388,12 +389,12 @@ describe("ProjectsApp", () => {
     const { container, rerender } = render(ui(api, first));
     next();
     frames(1000);
-    expect(index(container)).toBe("2 / 13");
+    expect(index(container)).toBe("2 / 14");
 
     // A key that changes on every render would rebuild the ring at item 1.
     rerender(ui(api, first));
-    expect(index(container)).toBe("2 / 13");
-    expect(front(container)).toBe("tetris-asm");
+    expect(index(container)).toBe("2 / 14");
+    expect(front(container)).toBe("bash-shell");
   });
 
   it("rebuilds the ring for a chip", () => {
@@ -404,15 +405,15 @@ describe("ProjectsApp", () => {
     expect(front(container)).toBe("emberhacks");
 
     press("All");
-    expect(index(container)).toBe("1 / 22");
+    expect(index(container)).toBe("1 / 23");
     fireEvent.click(item(container, "pong"));
     frames(1000);
-    expect(index(container)).toBe("18 / 22");
+    expect(index(container)).toBe("19 / 23");
 
     // The selected entry stays in front, with no animation.
     press("Projects");
     expect(front(container)).toBe("pong");
-    expect(index(container)).toBe("12 / 16");
+    expect(index(container)).toBe("13 / 17");
     expect(selected(container)).toEqual(["pong"]);
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -459,6 +460,29 @@ describe("ProjectsApp detail panel", () => {
     expect(panel(container)?.parentElement).toBe(
       container.querySelector("[data-carousel]")?.parentElement?.parentElement,
     );
+  });
+
+  it("opens the GPT-2 entry from its link, first in the ring", () => {
+    const args = projects.deepLink!.parse(
+      new URLSearchParams("app=projects&item=gpt2-cpp"),
+    )!;
+    const { api } = makeApi();
+    const { container } = render(ui(api, args));
+    expect(heading(container)).toBe("GPT-2 Inference in C++");
+    expect(index(container)).toBe("1 / 14");
+    expect(ids(container)[0]).toBe("gpt2-cpp");
+    expect(
+      [...panel(container)!.querySelectorAll("li")].map((li) => li.textContent),
+    ).toEqual([
+      "Cut a 64-token forward pass from 13.4 s to 0.65 s on my laptop (about 20x), by reordering the matrix loops to read memory in order, then adding a SIMD hint and 8 threads.",
+      "Made text generation 5x to 12x faster (2.1 to 25.8 tokens/s for 48 new tokens), by caching each past token's keys and values instead of re-running the whole sequence.",
+      "Matched PyTorch's top prediction at all 20 test positions, with logit error below 0.00001, by checking every operation and all 12 blocks against its output.",
+    ]);
+    expect(
+      panel(container)!.querySelector(
+        'a[href="https://github.com/BeselfLan/GPT2-In-Cpp"]',
+      ),
+    ).not.toBeNull();
   });
 
   it("opens for an item link", () => {

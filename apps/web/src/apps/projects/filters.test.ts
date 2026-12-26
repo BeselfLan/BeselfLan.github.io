@@ -41,28 +41,28 @@ describe("the chips", () => {
 describe("entriesFor", () => {
   it("lists the featured entries in order", () => {
     const list = ids("featured");
-    expect(list).toHaveLength(13);
-    expect(list[0]).toBe("bash-shell");
+    expect(list).toHaveLength(14);
+    expect(list[0]).toBe("gpt2-cpp");
     expect(list[list.length - 1]).toBe("thornhill-cs-club");
   });
 
   it("sorts All by order", () => {
     // entries() lists the experiences last, so an unsorted result has
-    // fnaf-project at index 12.
+    // fnaf-project at index 13.
     const list = ids("all");
-    expect(list).toHaveLength(22);
-    expect(list[12]).toBe("thornhill-cs-club");
-    expect(list[13]).toBe("kortright-volunteer");
-    expect(list[21]).toBe("edu-video-generator");
+    expect(list).toHaveLength(23);
+    expect(list[13]).toBe("thornhill-cs-club");
+    expect(list[14]).toBe("kortright-volunteer");
+    expect(list[22]).toBe("edu-video-generator");
   });
 
   it("puts the competitions under Projects, in order", () => {
     const list = ids("project");
-    expect(list).toHaveLength(16);
+    expect(list).toHaveLength(17);
     // Between 3d-engine and portfolio-site, not appended after the projects.
-    expect(list[8]).toBe("competitive-programming");
-    expect(list[7]).toBe("3d-engine");
-    expect(list[9]).toBe("portfolio-site");
+    expect(list[9]).toBe("competitive-programming");
+    expect(list[8]).toBe("3d-engine");
+    expect(list[10]).toBe("portfolio-site");
     expect(list).not.toContain("emberhacks");
     expect(list).not.toContain("thornhill-cs-club");
   });

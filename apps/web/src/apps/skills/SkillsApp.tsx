@@ -39,7 +39,7 @@ import "./skills.css";
 // `selectedId` is its open state. The panel sits over the right of the stage's
 // row, and the stage's loop moves its right wall in with it, so the icons are
 // pushed out from behind it. In the fullscreen mode (D4) the panel covers the
-// whole stage and the wall stays out: 45 icons could never settle in what is
+// whole stage and the wall stays out: 46 icons could never settle in what is
 // left of a phone's width. List view is the default under reduced motion, until
 // the visitor presses the toggle; the stage, and with it the loop, is not
 // rendered then, and the list's own Practices section replaces the footer.

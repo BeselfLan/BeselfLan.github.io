@@ -51,6 +51,7 @@ const hobbyIds = new Set(content.hobbies.map((h) => h.id));
 
 // Today's content, in log order (ADR-0028).
 const FEATURED = [
+  "gpt2-cpp",
   "bash-shell",
   "tetris-asm",
   "trivia-knockouts",
@@ -382,7 +383,7 @@ describe("boot script lines", () => {
           l.group === "hackathons" ||
           l.ids[0] === "thornhill-cs-club"),
     );
-    expect(labelled).toHaveLength(9 + 2 + 1);
+    expect(labelled).toHaveLength(10 + 2 + 1);
     const column = (l: BootLine): number => {
       const e = entry(l.ids[0]);
       return l.text.lastIndexOf(e.bootLabel ?? e.title);
@@ -420,7 +421,7 @@ describe("the projects group (ADR-0028)", () => {
   const projectLines = (script: readonly BootLine[]): BootLine[] =>
     script.filter((l) => l.group === "projects");
 
-  it("lists today's 9 featured projects, then one line for the other 6", () => {
+  it("lists today's 10 featured projects, then one line for the other 6", () => {
     const script = today();
     const lines = projectLines(script);
     expect(lines.map((l) => [l.status, l.ids])).toEqual([
@@ -487,7 +488,7 @@ describe("the projects group (ADR-0028)", () => {
     );
     expect(script.some((l) => l.text.startsWith("...and"))).toBe(false);
     expect(projectLines(script).at(-1)?.ids).toEqual(["portfolio-site"]);
-    expect(script).toHaveLength(53);
+    expect(script).toHaveLength(55);
   });
 
   it("does not let a hidden project widen the label column", () => {
@@ -496,7 +497,7 @@ describe("the projects group (ADR-0028)", () => {
     }));
     const projects = projectLines(buildBootScript(source, OPTIONS));
     const mounted = projects.filter((l) => l.text.startsWith("Mounted "));
-    expect(mounted).toHaveLength(9);
+    expect(mounted).toHaveLength(10);
     for (const l of mounted) {
       const e = entry(l.ids[0]);
       expect(l.text.lastIndexOf(e.bootLabel ?? e.title), l.text).toBe(36);
@@ -706,8 +707,8 @@ describe("boot script timing", () => {
       },
       year: 2026,
     });
-    expect(script).toHaveLength(54);
-    expect(calls).toHaveLength(54);
+    expect(script).toHaveLength(56);
+    expect(calls).toHaveLength(56);
 
     // The first line's jitter is the first value, so the order is the line order.
     const first = buildBootScript(staticContent, {
@@ -785,6 +786,6 @@ describe("boot script randomness and clock", () => {
   it("uses Math.random for the jitter when none is given", () => {
     const random = vi.spyOn(Math, "random").mockReturnValue(0.5);
     buildBootScript(staticContent, { year: 2026 });
-    expect(random).toHaveBeenCalledTimes(54);
+    expect(random).toHaveBeenCalledTimes(56);
   });
 });
