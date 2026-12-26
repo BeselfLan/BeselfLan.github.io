@@ -282,6 +282,10 @@ test("the shipped build has no test routes", async ({}, testInfo) => {
   };
 
   expect(await look(outDir)).toEqual({ routes: [], harness: false });
+  // A page renamed to page.tsx leaves the list above, so go by the name too.
+  expect((await listFiles(outDir)).filter((f) => f.startsWith("e2e-"))).toEqual(
+    [],
+  );
   // Without the test export to compare, the line above could prove nothing.
   // Under E2E_SERVER=dev there is none.
   if (process.env.E2E_SERVER !== "dev") {
