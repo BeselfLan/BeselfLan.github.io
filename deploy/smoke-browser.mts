@@ -5,7 +5,7 @@
 // request of the site check is answered here, so no real site is contacted and
 // this file names none. Node 24 runs this file as it is, so it uses only syntax
 // that is erasable (no enum, namespace or parameter property). Playwright's own
-// waits do the waiting.
+// waits do the waiting, but for one that showSites explains.
 // Usage: node deploy/smoke-browser.mts <online|offline> <siteOrigin> <apiOrigin>
 // Exits 2 on a bad call and 1, with SMOKE BROWSER FAIL: <what>, on a failed check.
 import { chromium, type Browser, type Page } from "@playwright/test";
@@ -114,7 +114,13 @@ async function showSites(browser: Browser): Promise<void> {
   }
   await nothingBlocked(page, "the Browser app");
 
-  // The last site is still open: a link in it to any other origin.
+  // The last site is still open: a link in it to any other origin. The window
+  // counts a site as loaded half a second after its first load (SiteFrame.tsx),
+  // and takes an earlier block for the site's own. Nothing on the page shows
+  // that moment, so this is the one fixed wait: the loading line goes, then
+  // twice that time passes.
+  await win.locator('[role="status"]:empty').waitFor({ state: "attached" });
+  await page.waitForTimeout(1_000);
   await frame.getByRole("link", { name: "Leave" }).click();
   await waitOr(
     win.getByText("That link leaves").waitFor(),
