@@ -258,6 +258,31 @@ The rules are in `apps/web/src/os/apps/deepLink.ts`.
   keep it under about 30 KB gzip and `import()` heavy parts from inside the
   component.
 
+- Zod does not ship (ADR-0033). An app may not import `zod` or a value from
+  `@beself/content/schema`; a type import is fine. Check data from outside with
+  a small guard, as `packages/content/src/media.ts` does.
+
+### Animation
+
+Animate with `m` elements, as `apps/projects/DetailPanel.tsx` does:
+
+```tsx
+import * as m from "motion/react-m";
+
+<m.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} />;
+```
+
+- The window is inside a `Screen`, which provides the features, so an app needs
+  no provider. `motion.div` is not allowed: it brings every feature back.
+- `initial`, `animate`, `exit`, `variants`, `custom`, `transition` and the
+  animation callbacks work. Layout, drag, hover, tap, pan and in-view props are
+  not loaded, and an `m` element ignores them silently, so lint reports them.
+  To use one, load its feature in `os/ui/OsMotion.tsx` first.
+- From `motion/react` only `AnimatePresence`, `MotionConfig`, `useIsPresent`,
+  `useReducedMotionConfig` and types may be imported.
+- A test of an animation mounts the component inside `Screen`. Bare, it stays
+  at its `initial`, and "nothing moved" then proves nothing.
+
 ## 11. What an app may import from the OS
 
 This is the set that Hello uses and the other apps may use:

@@ -4,6 +4,24 @@ All site content lives in `packages/content` and is checked by zod and by
 `packages/content/src/content.test.ts`. This page covers adding a project. The
 example uses the invented id `my-project`.
 
+## Where content is checked
+
+The check is made while the site is built, not in the browser (ADR-0033).
+
+| Import                     | What it gives                      | Who imports it                        |
+| -------------------------- | ---------------------------------- | ------------------------------------- |
+| `@beself/content`          | the data as written, and the types | anything, the browser included        |
+| `@beself/content/schema`   | the zod schemas                    | tests and Node; type imports anywhere |
+| `@beself/content/validate` | `validContent`, the data parsed    | the server-only root layout           |
+
+- A bad record stops `npm run build`, also in the site image, which skips the
+  type check. `npm run check` catches it earlier, in `content.test.ts`.
+- The browser gets the data objects themselves, so they must parse to exactly
+  what they are: a trailing space that zod would trim fails the test.
+- A new field of a media manifest entry also needs its check in
+  `packages/content/src/media.ts`, which the browser uses. It is a type error
+  until it has one. Add its rows to `media.test.ts`.
+
 ## Add a project
 
 1. **Data object.** Add an entry to `packages/content/src/data/projects.ts`
