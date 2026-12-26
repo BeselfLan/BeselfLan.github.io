@@ -138,6 +138,8 @@ describe("npm run check", () => {
     ["typecheck", "exit=2"],
     ["test", "exit=1"],
     ["test", "kill"],
+    // The shell that runs the script dies, not only its program.
+    ["test", "&& kill -9 $$"],
   ])("fails when a %s job ends in %s, and runs the rest", async (name, how) => {
     const root = fixture({
       "apps/a": { ...ALL, [name]: how },

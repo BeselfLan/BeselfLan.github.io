@@ -10,7 +10,7 @@
 // path, for the tests.
 import { spawn } from "node:child_process";
 import { existsSync, globSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -31,6 +31,8 @@ const EXTRA_ARGS: Record<string, string[]> = {
 interface Job {
   workspace: string;
   script: Script;
+  /** The script's line in the workspace's package.json. */
+  command: string;
 }
 
 interface Result {
@@ -54,9 +56,10 @@ function jobsIn(root: string): Job[] {
     .filter((dir) => existsSync(join(root, dir, "package.json")))
     .sort();
   return SCRIPTS.flatMap((script) =>
-    workspaces
-      .filter((dir) => readPackage(join(root, dir)).scripts?.[script])
-      .map((workspace) => ({ workspace, script })),
+    workspaces.flatMap((workspace) => {
+      const command = readPackage(join(root, workspace)).scripts?.[script];
+      return command ? [{ workspace, script, command }] : [];
+    }),
   );
 }
 
@@ -74,16 +77,23 @@ function clash(a: Job, b: Job): boolean {
 
 /** Runs one job, then prints everything it wrote under one heading. */
 function run(root: string, job: Job): Promise<Result> {
-  const { workspace, script } = job;
-  const extra = EXTRA_ARGS[`${workspace} ${script}`];
+  const { workspace, script, command } = job;
+  const extra = EXTRA_ARGS[`${workspace} ${script}`] ?? [];
+  const cwd = join(root, workspace);
+  const bins = [cwd, root].map((dir) => join(dir, "node_modules", ".bin"));
   const started = performance.now();
   const output: Buffer[] = [];
-  // `node --run` finds the root's node_modules/.bin without starting npm.
-  const child = spawn(
-    process.execPath,
-    ["--run", script, ...(extra ? ["--", ...extra] : [])],
-    { cwd: join(root, workspace), stdio: ["ignore", "pipe", "pipe"] },
-  );
+  // The script's own command in a shell, with the PATH npm would give it. Not
+  // `node --run`, which exits 0 when a signal ends the shell it started.
+  const child = spawn([command, ...extra].join(" "), {
+    cwd,
+    shell: true,
+    stdio: ["ignore", "pipe", "pipe"],
+    env: {
+      ...process.env,
+      PATH: [...bins, process.env.PATH].join(delimiter),
+    },
+  });
   child.stdout.on("data", (chunk: Buffer) => output.push(chunk));
   child.stderr.on("data", (chunk: Buffer) => output.push(chunk));
   child.on("error", (error) => output.push(Buffer.from(`${error.message}\n`)));
