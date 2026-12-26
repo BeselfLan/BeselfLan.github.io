@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { showsDesktop } from "../boot/BootSequence";
+import { installFramePresses } from "../input/frames";
 import { installShortcuts } from "../input/shortcuts";
 import { os, useOS } from "../store";
 import { applyDeepLink, startUrlSync } from "./deepLink";
@@ -9,7 +10,8 @@ import { appLookup } from "./registry";
 
 /**
  * What the page runs once so the OS works: the app lookup, the deep link in
- * the URL, the URL sync and the keyboard. Call it from page.tsx only.
+ * the URL, the URL sync, the keyboard and presses in framed pages. Call it
+ * from page.tsx only.
  */
 export function useKernel(): void {
   // A plain effect, not a layout effect: Screen's layout effects set the work
@@ -23,9 +25,14 @@ export function useKernel(): void {
     return startUrlSync();
   }, []);
 
-  // The keyboard works while the desktop shows (#64). One install, with the
-  // uninstall as the cleanup: Strict Mode's install, uninstall, install is
-  // fine, and two installs at once would handle every key twice.
+  // The keyboard (#64) and presses in framed pages (#196) work while the
+  // desktop shows. One install each, with the uninstalls as the cleanup: Strict
+  // Mode's install, uninstall, install is fine, and two installs at once would
+  // handle every key twice.
   const desktop = useOS((s) => showsDesktop(s.boot.stage));
-  useEffect(() => (desktop ? installShortcuts() : undefined), [desktop]);
+  useEffect(() => {
+    if (!desktop) return undefined;
+    const uninstall = [installShortcuts(), installFramePresses()];
+    return () => uninstall.forEach((off) => off());
+  }, [desktop]);
 }
