@@ -8,10 +8,15 @@ import type { Site } from "./sites";
 //
 // A page cannot tell that a site refused to load. All it hears is our own
 // policy blocking a frame, as a `frame-src` violation on the document: before
-// the first load that is the site itself, and after it a link that left it.
+// the site has loaded that is the site itself, and after it a link that left it.
+// Chromium reports a blocked first load as a `load` and then the violation some
+// ms later, so the site counts as loaded only a while after its first `load`.
 
 /** How long before the loading line suggests a new tab. */
 const SLOW_MS = 8000;
+
+/** Nobody presses a link in a site this soon after its first load. */
+const SETTLE_MS = 500;
 
 type Phase = "loading" | "slow" | "loaded" | "left" | "blocked";
 
@@ -36,6 +41,7 @@ const isFinal = (phase: Phase) => phase === "left" || phase === "blocked";
 export function SiteFrame({ site }: { site: Site }) {
   const [phase, setPhase] = useState<Phase>("loading");
   const loaded = useRef(false);
+  const settle = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     const timer = window.setTimeout(
@@ -49,6 +55,7 @@ export function SiteFrame({ site }: { site: Site }) {
     document.addEventListener("securitypolicyviolation", onViolation);
     return () => {
       window.clearTimeout(timer);
+      window.clearTimeout(settle.current);
       document.removeEventListener("securitypolicyviolation", onViolation);
     };
   }, []);
@@ -63,7 +70,9 @@ export function SiteFrame({ site }: { site: Site }) {
         src={site.url}
         title={site.title}
         onLoad={() => {
-          loaded.current = true;
+          settle.current ??= window.setTimeout(() => {
+            loaded.current = true;
+          }, SETTLE_MS);
           setPhase((p) => (isFinal(p) ? p : "loaded"));
         }}
         className="block size-full border-0 bg-white"

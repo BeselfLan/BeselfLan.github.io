@@ -181,6 +181,7 @@ describe("the frame's line", () => {
   it("says a link left the site, until Reload", () => {
     start();
     load();
+    advance(500);
     violate("frame-src");
     expect(status()).toBe(LEFT);
     load();
@@ -196,6 +197,16 @@ describe("the frame's line", () => {
     expect(status()).toBe(BLOCKED);
     load();
     advance(10_000);
+    expect(status()).toBe(BLOCKED);
+  });
+
+  // Chromium's order for a site blocked before it loads: `load`, then the
+  // violation a few ms later.
+  it("says the same for a violation just after the first load", () => {
+    start();
+    load();
+    advance(499);
+    violate("frame-src");
     expect(status()).toBe(BLOCKED);
   });
 

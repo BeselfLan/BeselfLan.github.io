@@ -168,6 +168,8 @@ test("a blocked link is explained, and Reload brings the site back", async ({
 }) => {
   await openSite(page, "trivia-knockouts", "trivia");
   await expect(status(page)).toHaveText("");
+  // A violation this soon after the load would mean the site itself was blocked.
+  await page.waitForTimeout(600);
   await page.evaluate(() => {
     document.dispatchEvent(
       new SecurityPolicyViolationEvent("securitypolicyviolation", {
@@ -187,6 +189,29 @@ test("a blocked link is explained, and Reload brings the site back", async ({
   await button(page, "Reload").click();
   await expect(status(page)).toHaveText("");
   await expect(stub(page, "trivia")).toBeVisible();
+});
+
+test("a site that our policy blocks is said to be unshowable", async ({
+  page,
+}) => {
+  await open(page);
+  // A real policy, so the browser sends its own events in its own order.
+  await page.evaluate(() => {
+    const meta = document.createElement("meta");
+    meta.httpEquiv = "Content-Security-Policy";
+    meta.content = "frame-src 'none'";
+    document.head.append(meta);
+  });
+  await button(page, "Trivia Game (knockouts)").click();
+  await expect(status(page)).toHaveText(
+    "This site cannot be shown here. Open it in a new tab.",
+  );
+  expect(loads.trivia).toBe(0);
+  // The browser logs the refusal, and only that may be there.
+  expect(errors.filter((e) => !e.includes("Content Security Policy"))).toEqual(
+    [],
+  );
+  errors.length = 0;
 });
 
 test("minimise keeps the page, and close removes the dock icon", async ({
