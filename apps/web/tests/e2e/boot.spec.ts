@@ -1,5 +1,12 @@
 import { bootGroups, content } from "@beself/content";
-import { expect, rect, startSession, test, type Page } from "./fixtures";
+import {
+  endBoot,
+  expect,
+  rect,
+  startSession,
+  test,
+  type Page,
+} from "./fixtures";
 
 // The full boot on `/` (plan 3.2, 3.3). #75's laptop tests join this file, so
 // the helpers stay local and nothing is exported.
@@ -41,6 +48,24 @@ async function inFrame<R>(page: Page, fn: () => R, timeout = FULL_BOOT_WAIT) {
     timeout,
   });
   return handle.jsonValue();
+}
+
+/**
+ * For a test under `page.clock` that needs the end of a full boot's log, or its
+ * length (ADR-0031). The boot plays in real time up to the log; from there the
+ * clock is run on in steps until `holds` does, so every timer fires in order
+ * with the page's work between them. Never one large `runFor`: a time measured
+ * across one jump is the number that was passed in.
+ */
+async function runUntil(page: Page, holds: () => unknown) {
+  await expect(page.locator('[data-boot-stage="boot-log"]')).toBeAttached({
+    timeout: 10_000,
+  });
+  for (let ran = 0; ran <= 20_000; ran += 250) {
+    if (await page.evaluate(holds)) return;
+    await page.clock.runFor(250);
+  }
+  throw new Error("it did not hold within 20 s of the app's clock");
 }
 
 interface Entry {
@@ -97,7 +122,9 @@ async function bootMarks(page: Page): Promise<BootMark[]> {
 // the stage timers repeat exactly; a stall rarely repeats, and Playwright
 // reports the pass as flaky.
 // Override: delete the configure line and accept the rare failure.
-test.describe("the full boot's time", () => {
+// `@timing` marks the tests that time the boot, so they can be run alone:
+// `npm run test:e2e -w apps/web -- --grep @timing --workers=1`.
+test.describe("the full boot's time", { tag: "@timing" }, () => {
   test.describe.configure({ retries: 1 });
 
   test("a fresh context reaches the desktop within 1.6 s of its 14.7-17.7 s schedule", async ({
@@ -145,75 +172,82 @@ test.describe("the full boot's time", () => {
   });
 });
 
-test("stages play in order with the 3.2 durations", async ({ page }) => {
-  await page.addInitScript(() => {
-    const w = window as unknown as Traced;
-    const trace: Entry[] = (w.__bootTrace = []);
-    let seen = false;
-    let last: string | null = null;
-    const tick = () => {
-      const el = document.querySelector("[data-boot-stage]");
-      if (el) seen = true;
-      const stage = el
-        ? el.getAttribute("data-boot-stage")
-        : seen
-          ? "gone"
-          : null;
-      if (stage !== null && stage !== last) {
-        last = stage;
-        trace.push({ stage, at: performance.now() });
-      }
-      if (stage !== "gone") requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-  });
-  await page.goto("/");
-  await inFrame(page, () => {
-    const trace = (window as unknown as Traced).__bootTrace ?? [];
-    return trace.at(-1)?.stage === "gone";
-  });
-  const trace = await page.evaluate(
-    () => (window as unknown as Traced).__bootTrace ?? [],
-  );
+test(
+  "stages play in order with the 3.2 durations",
+  { tag: "@timing" },
+  async ({ page }) => {
+    await page.addInitScript(() => {
+      const w = window as unknown as Traced;
+      const trace: Entry[] = (w.__bootTrace = []);
+      let seen = false;
+      let last: string | null = null;
+      const tick = () => {
+        const el = document.querySelector("[data-boot-stage]");
+        if (el) seen = true;
+        const stage = el
+          ? el.getAttribute("data-boot-stage")
+          : seen
+            ? "gone"
+            : null;
+        if (stage !== null && stage !== last) {
+          last = stage;
+          trace.push({ stage, at: performance.now() });
+        }
+        if (stage !== "gone") requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    await page.goto("/");
+    await inFrame(page, () => {
+      const trace = (window as unknown as Traced).__bootTrace ?? [];
+      return trace.at(-1)?.stage === "gone";
+    });
+    const trace = await page.evaluate(
+      () => (window as unknown as Traced).__bootTrace ?? [],
+    );
 
-  // The server HTML is the off screen, and hydration may or may not be seen.
-  if (trace[0]?.stage === "off") trace.shift();
-  expect(trace.map((e) => e.stage)).toEqual([
-    "lid-opening",
-    "power-on",
-    "firmware",
-    "boot-log",
-    "desktop-enter",
-    "gone",
-  ]);
-  const lasted = (i: number) => trace[i + 1].at - trace[i].at;
-  const label = (i: number) => `${trace[i].stage} lasted ${lasted(i)} ms`;
-  for (const [i, target] of [
-    [0, 1000],
-    [1, 300],
-    [2, 500],
-    [4, 400],
-  ] as const) {
-    expect(lasted(i), label(i)).toBeGreaterThanOrEqual(target - 50);
-    expect(lasted(i), label(i)).toBeLessThanOrEqual(target + 400);
-  }
-  // The log lasts what its own clock scheduled: the lines' 11 to 14 s, then the
-  // hold (ADR-0027). It is read from the boot-log mark, so a content edit
-  // inside the band does not break this.
-  const log = (await bootMarks(page)).find((m) => m.stage === "boot-log")!.ms!;
-  expect(log, "boot-log scheduled ms").toBeGreaterThanOrEqual(
-    LINES_MIN_MS + HOLD_MS,
-  );
-  expect(log, "boot-log scheduled ms").toBeLessThanOrEqual(
-    LINES_MAX_MS + HOLD_MS,
-  );
-  expect(lasted(3), label(3)).toBeGreaterThanOrEqual(log - 50);
-  expect(lasted(3), label(3)).toBeLessThanOrEqual(log + 400);
-});
+    // The server HTML is the off screen, and hydration may or may not be seen.
+    if (trace[0]?.stage === "off") trace.shift();
+    expect(trace.map((e) => e.stage)).toEqual([
+      "lid-opening",
+      "power-on",
+      "firmware",
+      "boot-log",
+      "desktop-enter",
+      "gone",
+    ]);
+    const lasted = (i: number) => trace[i + 1].at - trace[i].at;
+    const label = (i: number) => `${trace[i].stage} lasted ${lasted(i)} ms`;
+    for (const [i, target] of [
+      [0, 1000],
+      [1, 300],
+      [2, 500],
+      [4, 400],
+    ] as const) {
+      expect(lasted(i), label(i)).toBeGreaterThanOrEqual(target - 50);
+      expect(lasted(i), label(i)).toBeLessThanOrEqual(target + 400);
+    }
+    // The log lasts what its own clock scheduled: the lines' 11 to 14 s, then the
+    // hold (ADR-0027). It is read from the boot-log mark, so a content edit
+    // inside the band does not break this.
+    const log = (await bootMarks(page)).find(
+      (m) => m.stage === "boot-log",
+    )!.ms!;
+    expect(log, "boot-log scheduled ms").toBeGreaterThanOrEqual(
+      LINES_MIN_MS + HOLD_MS,
+    );
+    expect(log, "boot-log scheduled ms").toBeLessThanOrEqual(
+      LINES_MAX_MS + HOLD_MS,
+    );
+    expect(lasted(3), label(3)).toBeGreaterThanOrEqual(log - 50);
+    expect(lasted(3), label(3)).toBeLessThanOrEqual(log + 400);
+  },
+);
 
 test("the log is Ubuntu Mono, wraps, keeps the newest line on screen, and lists only the featured projects", async ({
   page,
 }) => {
+  await page.clock.install();
   await page.goto("/");
   const style = await inFrame(page, () => {
     const log = document.querySelector("[data-boot-log]");
@@ -223,6 +257,13 @@ test("the log is Ubuntu Mono, wraps, keeps the newest line on screen, and lists 
   });
   expect(style?.family).toMatch(/Ubuntu.Mono/);
   expect(style?.whiteSpace).toBe("pre-wrap");
+  // Measured below, so the font has to be there.
+  await page.evaluate(() => document.fonts.ready.then(() => {}));
+  await runUntil(page, () =>
+    document
+      .querySelector("[data-boot-log]")
+      ?.textContent?.includes("Reached target BeselfOS Desktop"),
+  );
 
   const m = await inFrame(page, () => {
     const lines = [
@@ -346,6 +387,7 @@ test("the boot screens animate and desktop-enter lets the pointer through", asyn
     requestAnimationFrame(tick);
   });
   await page.goto("/");
+  await endBoot(page);
   await inFrame(
     page,
     () => (window as unknown as Watched).__bootSeen?.leaving !== undefined,
@@ -442,6 +484,7 @@ test("the lid opens during lid-opening and is flat after", async ({ page }) => {
     requestAnimationFrame(tick);
   });
   await page.goto("/");
+  await endBoot(page);
   await inFrame(page, () => {
     const trace = (window as unknown as LidWatched).__lidTrace ?? [];
     return trace.at(-1)?.stage === "gone";
@@ -1021,7 +1064,7 @@ const powerButton = (page: Page) =>
 const AT_BOOT_LOG = () =>
   document.querySelector('[data-boot-stage="boot-log"]') !== null;
 
-test.describe("a press during the boot", () => {
+test.describe("a press during the boot", { tag: "@timing" }, () => {
   test("Skip speeds the log up, then the desktop comes", async ({ page }) => {
     await openWatched(page);
     await inFrame(page, AT_BOOT_LOG);
@@ -1190,6 +1233,7 @@ test.describe("fast boot", () => {
   test("reloading the same tab fast-boots", async ({ page }) => {
     await page.addInitScript(record);
     await page.goto("/");
+    await endBoot(page);
     await inFrame(page, DESKTOP_UP);
     await expect
       .poll(() => page.evaluate((key) => sessionStorage.getItem(key), BOOTED))
@@ -1203,9 +1247,11 @@ test.describe("fast boot", () => {
   test("?boot=full beats the session flag and a deep link", async ({
     page,
   }) => {
+    await page.clock.install();
     await startSession(page, { welcomed: false });
     await page.addInitScript(record);
     await page.goto("/?app=hello&boot=full");
+    await runUntil(page, DESKTOP_UP);
     await afterBoot(page);
 
     const frames = await readFrames(page);
@@ -1242,8 +1288,12 @@ test.describe("fast boot", () => {
     await afterBoot(page);
     await expectFastBoot(page);
 
-    // The flag is set by now, and ?boot=full overrides it.
+    // The flag is set by now, and ?boot=full overrides it. The clock is for
+    // this second page only: the fast boot above is read from its marks, which
+    // a faked clock drops.
+    await page.clock.install();
     await page.goto("/?boot=full");
+    await runUntil(page, DESKTOP_UP);
     await afterBoot(page);
     const frames = await readFrames(page);
     const opening = frames.filter((f) => f.stage === "lid-opening");
@@ -1267,8 +1317,16 @@ test.describe("the end of the log", () => {
   test("the finished log shows the three hints, then holds for 1.5 s", async ({
     page,
   }) => {
+    await page.clock.install();
     await page.addInitScript(record);
     await page.goto("/");
+    // Stopping at the first hint leaves the last lines and the whole hold to
+    // real time.
+    await runUntil(page, () =>
+      document
+        .querySelector("[data-boot-log]")
+        ?.textContent?.includes("Hint: open Skills"),
+    );
 
     // In the frame where the last line first shows: the last four lines.
     const tail = await inFrame(page, () => {
@@ -1328,6 +1386,8 @@ test.describe("the power cycle", () => {
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
+    // Runs at real speed until the second boot's log.
+    await page.clock.install();
     await page.goto("/?boot=skip");
     await inFrame(page, DESKTOP_UP);
     await page.evaluate(record);
@@ -1376,7 +1436,11 @@ test.describe("the power cycle", () => {
     // The button is a full boot, lid included.
     const t0 = await page.evaluate(() => performance.now());
     await powerButton(page).click();
-    const t1 = await inFrame(page, DESKTOP_UP, FULL_BOOT_WAIT);
+    await runUntil(page, DESKTOP_UP);
+    await afterBoot(page);
+    // The recorder's first frame of the desktop, on the app's clock: a time
+    // read now could be a whole step late.
+    const t1 = firstFrameOf(await readFrames(page), "gone");
     expect(t1 - t0).toBeGreaterThanOrEqual(FIXED_MS + LINES_MIN_MS + HOLD_MS);
     // The old slack, 1.7 s, is kept over the longest schedule (6500 against 4800).
     expect(t1 - t0).toBeLessThanOrEqual(
@@ -1387,7 +1451,6 @@ test.describe("the power cycle", () => {
     const opening = again.filter((f) => f.stage === "lid-opening");
     expect(opening.length).toBeGreaterThan(0);
     for (const f of opening) expect(f.lid).toBe("opening");
-    await afterBoot(page);
     expect(
       lastedOf(runs(await readFrames(page)), "boot-log"),
     ).toBeGreaterThanOrEqual(LINES_MIN_MS + HOLD_MS - 50);
@@ -1413,12 +1476,14 @@ test.describe("the power cycle", () => {
 
   test("Restart replays the full boot with the lid open", async ({ page }) => {
     // A fast boot first, so the mode before the restart is "fast".
+    await page.clock.install();
     await startSession(page, { welcomed: false });
     await page.goto("/");
     await inFrame(page, DESKTOP_UP);
     await page.evaluate(record);
 
     await choose(page, "Restart");
+    await runUntil(page, DESKTOP_UP);
     await afterBoot(page);
 
     const frames = await readFrames(page);

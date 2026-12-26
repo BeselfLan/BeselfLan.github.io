@@ -1,5 +1,6 @@
 import { content } from "@beself/content";
 import {
+  endBoot,
   expect,
   openDesktop,
   rect,
@@ -76,7 +77,7 @@ test.describe("the clock", () => {
   test.use({ timezoneId: "America/Toronto" });
 
   test("shows local time", async ({ page }) => {
-    // Fixes only Date, so the boot timers keep running.
+    // Holds the date still. It replaces the timers too, but they keep running.
     await page.clock.setFixedTime(new Date("2026-11-04T14:05:00-05:00"));
     await openDesktop(page);
     const clock = page.locator("[data-clock]");
@@ -181,13 +182,10 @@ test.describe("the popovers", () => {
     await openDesktop(page);
     await choose(page, "Restart");
     await expect(page.locator("[data-desktop]")).toHaveCount(0);
-    await expect(page.locator('[data-boot-stage="boot-log"]')).toBeAttached({
-      timeout: 10_000,
-    });
-    // Restart is always a full boot, about 16 s (ADR-0027).
-    await expect(page.locator("[data-desktop]")).toBeVisible({
-      timeout: 30_000,
-    });
+    // Restart is always a full boot: two presses get past its log (ADR-0029),
+    // and boot.spec.ts times it.
+    await endBoot(page);
+    await expect(page.locator("[data-desktop]")).toBeVisible();
   });
 
   test("Power Off shuts down", async ({ page }) => {
@@ -1817,7 +1815,7 @@ test.describe("the top-bar search on a phone", () => {
     reducedMotion: "reduce",
   });
   test.beforeEach(async ({ page }) => {
-    // Fixes only Date, so the boot timers keep running ("the clock" does the same).
+    // Holds the date still and leaves the timers running, as in "the clock".
     await page.clock.setFixedTime(new Date("2026-05-11T00:00:00Z"));
   });
 
