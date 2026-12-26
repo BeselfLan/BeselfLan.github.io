@@ -14,6 +14,8 @@
     "apps/web/tests/e2e/axe.ts", "apps/web/tests/e2e/terminal.spec.ts",
     "apps/web/tests/e2e/browser.spec.ts",
     "apps/web/tests/e2e/gpt2-speed.spec.ts",
+    "apps/web/tests/e2e/fixtures.ts", "apps/web/tests/e2e/exportServer.ts",
+    "apps/web/tests/e2e/dev.spec.ts", "apps/web/tests/e2e/tools.spec.ts",
     "packages/content/*", "packages/content/src/schema.ts", "packages/content/src/index.ts",
     "packages/content/src/*.test.ts", "packages/content/src/data/**",
     "scripts/new-app.ts", "scripts/check.ts", "scripts/check-ownership.ts", "scripts/gh/**",

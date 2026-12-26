@@ -1,26 +1,12 @@
 import { content } from "@beself/content";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures";
 
 // The About app, opened by its deep link. The expected values come from the
 // content package, as desktop.spec.ts reads the name and tagline.
 const { profile, education } = content;
 
-test.setTimeout(60_000); // The first request compiles the route.
 // Copy email writes to the clipboard, and the test reads it back.
 test.use({ permissions: ["clipboard-read", "clipboard-write"] });
-
-const errors: string[] = [];
-test.beforeEach(({ page }) => {
-  errors.length = 0;
-  page.on("console", (msg) => {
-    if (msg.type() === "error") errors.push(msg.text());
-  });
-  page.on("pageerror", (err) => errors.push(err.message));
-});
-test.afterEach(() => {
-  // A missing image logs a failed request, and a hydration mismatch logs too.
-  expect(errors).toEqual([]);
-});
 
 // The detector from packages/content/src/content.test.ts.
 const PHONE = /(?:\+?\d[\s().-]*){10,}|(?:\d[^A-Za-z0-9]{0,3}){9,}\d/;

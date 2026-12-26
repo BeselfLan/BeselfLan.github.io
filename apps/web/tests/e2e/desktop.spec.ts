@@ -1,5 +1,13 @@
 import { content } from "@beself/content";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import {
+  endBoot,
+  expect,
+  openDesktop,
+  rect,
+  test,
+  type Locator,
+  type Page,
+} from "./fixtures";
 import { expectNoSeriousAxe } from "./axe";
 
 // The desktop: top bar, wallpaper, clock, popovers, the dock, the App Grid, the
@@ -12,64 +20,9 @@ import { expectNoSeriousAxe } from "./axe";
 // from there too.
 const { profile } = content;
 
-test.setTimeout(60_000); // The first request compiles the route.
-
-const errors: string[] = [];
-test.beforeEach(({ page }) => {
-  errors.length = 0;
-  page.on("console", (msg) => {
-    if (msg.type() === "error") errors.push(msg.text());
-  });
-  page.on("pageerror", (err) => errors.push(err.message));
-});
-test.afterEach(() => {
-  // A missing wallpaper file logs a failed request, so it fails the test here.
-  expect(errors).toEqual([]);
-});
-
-async function rect(locator: Locator) {
-  const box = await locator.boundingBox();
-  if (!box) throw new Error("element has no bounding box");
-  return box;
-}
-
 const dock = (page: Page) => page.locator("[data-dock]");
 const dockIcon = (page: Page, id: string) =>
   page.locator(`[data-dock-app="${id}"]`);
-
-/**
- * Waits for the desktop to show, and then for the boot to finish. The desktop
- * is mounted during desktop-enter while the boot overlay fades for 400 ms, and
- * the stage table accepts Restart and Power Off only from desktop, the one
- * stage where BootSequence renders nothing.
- *
- * The session starts out booted, so `/` fast-boots, as a reload in the same tab
- * does: a full boot takes about 16 s (ADR-0027) and boot.spec.ts plays it. The
- * welcome flag below is a separate key (#101).
- *
- * The welcome toast (#101) shows for 4 s at the top centre of the first empty
- * desktop of a session, and would cover what a test clicks there. So unless
- * `allowWelcome` is set, the session starts out welcomed, through an init
- * script that runs before the page's own scripts (and again on a reload).
- */
-async function openDesktop(
-  page: Page,
-  { path = "/", allowWelcome = false } = {},
-) {
-  await page.addInitScript(() =>
-    sessionStorage.setItem("beselfos:booted", "1"),
-  );
-  if (!allowWelcome) {
-    await page.addInitScript(() =>
-      sessionStorage.setItem("beselfos:welcomed", "1"),
-    );
-  }
-  await page.goto(path);
-  await expect(page.locator("[data-desktop]")).toBeVisible({ timeout: 15_000 });
-  await expect(page.locator("[data-boot-stage]")).toHaveCount(0, {
-    timeout: 5_000,
-  });
-}
 
 test("the top bar spans the top of the screen", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -124,7 +77,7 @@ test.describe("the clock", () => {
   test.use({ timezoneId: "America/Toronto" });
 
   test("shows local time", async ({ page }) => {
-    // Fixes only Date, so the boot timers keep running.
+    // Holds the date still. It replaces the timers too, but they keep running.
     await page.clock.setFixedTime(new Date("2026-11-04T14:05:00-05:00"));
     await openDesktop(page);
     const clock = page.locator("[data-clock]");
@@ -209,7 +162,7 @@ test.describe("the popovers", () => {
     await expect(calendar(page)).toHaveCount(0);
   });
 
-  test("Settings lands in the calendar list", async ({ page }) => {
+  test("Settings lands in the calendar list @dev", async ({ page }) => {
     await openDesktop(page);
     await page.getByRole("button", { name: "System menu" }).click();
     // A pattern, so #18 does not have to edit this test.
@@ -229,13 +182,10 @@ test.describe("the popovers", () => {
     await openDesktop(page);
     await choose(page, "Restart");
     await expect(page.locator("[data-desktop]")).toHaveCount(0);
-    await expect(page.locator('[data-boot-stage="boot-log"]')).toBeAttached({
-      timeout: 10_000,
-    });
-    // Restart is always a full boot, about 16 s (ADR-0027).
-    await expect(page.locator("[data-desktop]")).toBeVisible({
-      timeout: 30_000,
-    });
+    // Restart is always a full boot: two presses get past its log (ADR-0029),
+    // and boot.spec.ts times it.
+    await endBoot(page);
+    await expect(page.locator("[data-desktop]")).toBeVisible();
   });
 
   test("Power Off shuts down", async ({ page }) => {
@@ -380,7 +330,7 @@ test.describe("the dock", () => {
     await expect(page.getByRole("tooltip")).toHaveText("Projects");
   });
 
-  test("right-click shows the dock menu, and Esc closes it", async ({
+  test("right-click shows the dock menu, and Esc closes it @dev", async ({
     page,
   }) => {
     await openDesktop(page);
@@ -426,7 +376,7 @@ test.describe("the App Grid", () => {
   const showApplications = (page: Page) =>
     page.getByRole("button", { name: "Show Applications" });
 
-  test("opens on its first tile, and the arrow keys and Enter launch Skills", async ({
+  test("opens on its first tile, and the arrow keys and Enter launch Skills @dev", async ({
     page,
   }) => {
     await openDesktop(page);
@@ -492,7 +442,7 @@ test.describe("the App Grid", () => {
   });
 });
 
-test("right-click on the desktop shows its menu, opens upwards low down, and Esc closes it", async ({
+test("right-click on the desktop shows its menu, opens upwards low down, and Esc closes it @dev", async ({
   page,
 }) => {
   // The scale is about 0.889 here and the box is about 60 px from the left,
@@ -654,7 +604,7 @@ test("a toast appears, leaves after about 4 s, and lands in the calendar list", 
   await expect(calendar(page)).not.toContainText("Welcome to BeselfOS");
 });
 
-test("toasts stack to at most three", async ({ page }) => {
+test("toasts stack to at most three @dev", async ({ page }) => {
   await openDesktop(page, { path: "/?app=hello" });
   await expect(notifyButton(page)).toBeVisible({ timeout: 15_000 });
 
@@ -784,7 +734,7 @@ test.describe("the keyboard", () => {
     await expect(frame(page, "about")).toHaveAttribute("data-focused", "");
   }
 
-  test("Alt+Tab cycles windows, and Esc cancels", async ({ page }) => {
+  test("Alt+Tab cycles windows, and Esc cancels @dev", async ({ page }) => {
     await openThree(page);
 
     // Alt held, Tab pressed: the strip shows, and the window before the front
@@ -1042,8 +992,6 @@ test.describe("axe on the desktop", () => {
     viewport: { width: 1440, height: 900 },
     reducedMotion: "reduce",
   });
-  test.setTimeout(90_000);
-
   const PORTAL = ["[data-screen-portal]"];
 
   test("the desktop passes axe", async ({ page }) => {
@@ -1142,8 +1090,6 @@ test.describe("axe on the desktop", () => {
 // windows in that order, and never click the card through a window.
 test.describe("the Start here card", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
-  test.setTimeout(90_000);
-
   const ROW_NAMES = [
     "Projects What I've built, with demos and code",
     "Skills Languages, frameworks and tools I use",
@@ -1329,7 +1275,7 @@ test.describe("the Start here card", () => {
     await expectOnExperience(page);
   });
 
-  test("Skills and About open their windows", async ({ page }) => {
+  test("Skills and About open their windows @dev", async ({ page }) => {
     await openDesktop(page);
     for (const id of ["skills", "about"]) {
       await row(page, id).click();
@@ -1510,8 +1456,6 @@ test.describe("the Start here card", () => {
 
 test.describe("the top-bar search", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
-  test.setTimeout(90_000);
-
   const bar = (page: Page) => page.locator("[data-topbar]");
   const field = (page: Page) =>
     bar(page).getByRole("combobox", { name: "Search" });
@@ -1623,7 +1567,7 @@ test.describe("the top-bar search", () => {
     });
   });
 
-  test('"python" and Enter opens Skills on Python, with focus in it', async ({
+  test('"python" and Enter opens Skills on Python, with focus in it @dev', async ({
     page,
   }) => {
     await openDesktop(page);
@@ -1825,7 +1769,7 @@ test.describe("the top-bar search", () => {
       expect(fit.gap, JSON.stringify(fit)).toBeGreaterThanOrEqual(4);
     });
 
-    test("passes axe with the chips, the results and no match", async ({
+    test("passes axe with the chips, the results and no match @dev", async ({
       page,
     }) => {
       await openDesktop(page);
@@ -1870,10 +1814,8 @@ test.describe("the top-bar search on a phone", () => {
     // The sheet fades in over 120 ms, and axe reads low contrast mid-fade.
     reducedMotion: "reduce",
   });
-  test.setTimeout(90_000);
-
   test.beforeEach(async ({ page }) => {
-    // Fixes only Date, so the boot timers keep running ("the clock" does the same).
+    // Holds the date still and leaves the timers running, as in "the clock".
     await page.clock.setFixedTime(new Date("2026-05-11T00:00:00Z"));
   });
 
@@ -2031,7 +1973,7 @@ test.describe("the top-bar search on a phone", () => {
     await expect(page.locator("[data-window-id]")).toHaveCount(0);
   });
 
-  test('"python" and Enter open Skills full screen on Python, and the sheet closes', async ({
+  test('"python" and Enter open Skills full screen on Python, and the sheet closes @dev', async ({
     page,
   }) => {
     await openDesktop(page);

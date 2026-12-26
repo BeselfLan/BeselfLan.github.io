@@ -1,5 +1,5 @@
 import { content } from "@beself/content";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, fadedIn, test, type Page } from "./fixtures";
 import { expectNoSeriousAxe } from "./axe";
 
 // The Skills window in Chromium: the tabs, the floating emblems, a drag, a
@@ -11,20 +11,7 @@ import { expectNoSeriousAxe } from "./axe";
 // `page.mouse` at a point measured a moment before, and the measuring is
 // retried until the icon is the topmost thing there.
 
-test.setTimeout(60_000); // The first request compiles the route.
 test.use({ viewport: { width: 1440, height: 900 } });
-
-const errors: string[] = [];
-test.beforeEach(({ page }) => {
-  errors.length = 0;
-  page.on("console", (msg) => {
-    if (msg.type() === "error") errors.push(msg.text());
-  });
-  page.on("pageerror", (err) => errors.push(err.message));
-});
-test.afterEach(() => {
-  expect(errors).toEqual([]);
-});
 
 const win = (page: Page) => page.locator('[data-window-id="skills"]');
 const icons = (page: Page) => win(page).locator("[data-skill-id]");
@@ -139,7 +126,7 @@ test("every icon sits inside the stage", async ({ page }) => {
   expect(outside).toEqual([]);
 });
 
-test("drag an icon 300 px", async ({ page }) => {
+test("drag an icon 300 px @dev", async ({ page }) => {
   await openSkills(page);
   const stage = await win(page).locator("[data-skills-stage]").boundingBox();
   if (!stage) throw new Error("the stage has no box");
@@ -233,7 +220,7 @@ test("an item and a tab link press the tab and select the item", async ({
   await expect(icon(page, "git")).toHaveAttribute("data-selected", "");
 });
 
-test("click Python opens the panel, the wall clears it, Escape closes it", async ({
+test("click Python opens the panel, the wall clears it, Escape closes it @dev", async ({
   page,
 }) => {
   await openSkills(page);
@@ -295,7 +282,7 @@ test("a deep link opens the panel, and Used in opens Projects", async ({
   });
 });
 
-test("list view shows the same skills as cards", async ({ page }) => {
+test("list view shows the same skills as cards @dev", async ({ page }) => {
   await openSkills(page);
   const toggle = win(page).getByRole("button", { name: "List view" });
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
@@ -506,14 +493,9 @@ test.describe("a phone", () => {
 // 1440x900 is scale 1, so the laptop's CSS scale shrinks nothing.
 test.describe("axe", () => {
   test.use({ reducedMotion: "reduce" });
-  test.setTimeout(90_000);
-
   const SKILLS = { include: ['[data-window-id="skills"]'] };
   const toggle = (page: Page) =>
     win(page).getByRole("button", { name: "List view" });
-  const faded = (page: Page) =>
-    expect(win(page).locator(":scope > div")).toHaveCSS("opacity", "1");
-
   test("Skills passes axe", async ({ page }) => {
     await test.step("skills list view", async () => {
       await page.goto("/?app=skills");
@@ -522,7 +504,7 @@ test.describe("axe", () => {
       await expect(
         win(page).locator("[data-skill-card]").first(),
       ).toBeVisible();
-      await faded(page);
+      await fadedIn(win(page));
       await expectNoSeriousAxe(page, "skills list view", SKILLS);
     });
 
@@ -530,7 +512,7 @@ test.describe("axe", () => {
       await toggle(page).click();
       await expect(toggle(page)).toHaveAttribute("aria-pressed", "false");
       await icons(page).first().waitFor();
-      await faded(page);
+      await fadedIn(win(page));
       await expectNoSeriousAxe(page, "skills stage", SKILLS);
     });
 
@@ -543,7 +525,7 @@ test.describe("axe", () => {
         panel(page).getByRole("heading", { level: 3, name: "Python" }),
       ).toBeVisible();
       await icons(page).first().waitFor();
-      await faded(page);
+      await fadedIn(win(page));
       await expectNoSeriousAxe(
         page,
         "skills stage with the Python panel",

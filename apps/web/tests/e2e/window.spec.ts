@@ -1,27 +1,15 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import {
+  expect,
+  rect,
+  startSession,
+  test,
+  touchDrag,
+  type Locator,
+  type Page,
+} from "./fixtures";
 import { axeFindings } from "./axe";
 
-test.setTimeout(60_000); // The first request compiles the route.
-
-const errors: string[] = [];
-test.beforeEach(({ page }) => {
-  errors.length = 0;
-  page.on("console", (msg) => {
-    if (msg.type() === "error") errors.push(msg.text());
-  });
-  page.on("pageerror", (err) => errors.push(err.message));
-});
-test.afterEach(() => {
-  expect(errors).toEqual([]);
-});
-
-export async function rect(locator: Locator) {
-  const box = await locator.boundingBox();
-  if (!box) throw new Error("element has no bounding box");
-  return box;
-}
-
-export const frame = (page: Page, id: string) =>
+const frame = (page: Page, id: string) =>
   page.locator(`[data-window-id="${id}"]`);
 
 const titleBar = (page: Page, id: string) =>
@@ -68,7 +56,7 @@ async function topWindowAt(page: Page, x: number, y: number) {
   );
 }
 
-export async function open(
+async function open(
   page: Page,
   width: number,
   height: number,
@@ -123,12 +111,7 @@ test("fullscreen is one to one", async ({ page }) => {
   expect(box.y).toBeCloseTo(0, 0);
 });
 
-export async function mouseDrag(
-  page: Page,
-  handle: Locator,
-  dx: number,
-  dy: number,
-) {
+async function mouseDrag(page: Page, handle: Locator, dx: number, dy: number) {
   const box = await rect(handle);
   const x = box.x + box.width / 2;
   const y = box.y + box.height / 2;
@@ -136,34 +119,6 @@ export async function mouseDrag(
   await page.mouse.down();
   await page.mouse.move(x + dx, y + dy, { steps: 6 });
   await page.mouse.up();
-}
-
-// Playwright's touchscreen only taps, so send the touch events directly.
-// It starts at the handle's centre, or at `from` in client px.
-export async function touchDrag(
-  page: Page,
-  handle: Locator,
-  dx: number,
-  dy: number,
-  from?: { x: number; y: number },
-) {
-  const { x, y } = from ?? (await centre(handle));
-  const cdp = await page.context().newCDPSession(page);
-  const send = (
-    type: "touchStart" | "touchMove" | "touchEnd",
-    px: number,
-    py: number,
-  ) =>
-    cdp.send("Input.dispatchTouchEvent", {
-      type,
-      touchPoints: type === "touchEnd" ? [] : [{ x: px, y: py }],
-    });
-  await send("touchStart", x, y);
-  for (let i = 1; i <= 6; i++) {
-    await send("touchMove", x + (dx * i) / 6, y + (dy * i) / 6);
-  }
-  await send("touchEnd", x + dx, y + dy);
-  await cdp.detach();
 }
 
 async function openWindow(
@@ -217,7 +172,8 @@ test.describe("touch", () => {
     const handle = titleBar(page, "alpha");
     await expect(handle).toHaveCSS("touch-action", "none");
     const before = await rect(frame(page, "alpha"));
-    await touchDrag(page, handle, 150, 90);
+    const from = await centre(handle);
+    await touchDrag(page, from, { x: from.x + 150, y: from.y + 90 });
     await expectMovedBy(page, before, 150, 90);
   });
 });
@@ -347,7 +303,7 @@ test("reduced motion fades in place", async ({ page }) => {
   expect(Math.abs(inner.y - outer.y)).toBeLessThanOrEqual(1);
 });
 
-test("maximise fills the work area", async ({ page }) => {
+test("maximise fills the work area @dev", async ({ page }) => {
   await openWindow(page, 960, 600, 2 / 3);
   const box = await rect(page.locator("[data-screen-box]"));
   const s = box.width / 1440;
@@ -426,7 +382,7 @@ async function openHello(page: Page) {
   ).toBeVisible();
 }
 
-test("Hello opens, drags 200 px, minimises, restores and closes", async ({
+test("Hello opens, drags 200 px, minimises, restores and closes @dev", async ({
   page,
 }) => {
   await openHello(page);
@@ -474,9 +430,7 @@ test("Hello's bounds are its content box", async ({ page }) => {
 test("`/` boots to the desktop", async ({ page }) => {
   // As a reload in the same tab: the full boot takes about 16 s (ADR-0027) and
   // boot.spec.ts plays it. The bare path is still what this test loads.
-  await page.addInitScript(() =>
-    sessionStorage.setItem("beselfos:booted", "1"),
-  );
+  await startSession(page, { welcomed: false });
   await page.goto("/");
   await expect(page.locator("[data-desktop]")).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("[data-window-id]")).toHaveCount(0);
@@ -507,7 +461,7 @@ test("an unknown app id is ignored", async ({ page }) => {
   await page.goto("/?app=nope");
   await expect(page.locator("[data-desktop]")).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("[data-window-id]")).toHaveCount(0);
-  // The afterEach fails the test on any console error.
+  // The error guard fails the test on any console error.
 });
 
 // The portal layer is hidden while it is empty (#156). An empty, visible layer
@@ -594,10 +548,7 @@ test.describe("a framed page (#196)", () => {
       if (route.request().resourceType() === "document") loads++;
       return route.fulfill({ contentType: "text/html", body: FRAMED });
     });
-    await page.addInitScript(() => {
-      sessionStorage.setItem("beselfos:booted", "1");
-      sessionStorage.setItem("beselfos:welcomed", "1");
-    });
+    await startSession(page);
     await page.setViewportSize({ width: 1440, height: 900 });
   });
 
@@ -750,13 +701,7 @@ test.describe("a framed page (#196)", () => {
       // A touch drag makes no mouse events, so it moves no focus by itself.
       const from = await at(page, 700, 116);
       const to = await at(page, 760, 176);
-      await touchDrag(
-        page,
-        titleBar(page, "about"),
-        to.x - from.x,
-        to.y - from.y,
-        from,
-      );
+      await touchDrag(page, from, to);
       await inFocus(page, "about");
 
       // Chromium swallows a tap that comes right after a touch drag.
