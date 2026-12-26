@@ -15,7 +15,7 @@ The check is made while the site is built, not in the browser (ADR-0033).
 | `@beself/content/validate` | `validContent`, the data parsed    | the server-only root layout           |
 
 - A bad record stops `npm run build`, also in the site image, which skips the
-  type check. `npm run check` catches it earlier, in `content.test.ts`.
+  type check. The content tests catch it earlier (`content.test.ts`).
 - The browser gets the data objects themselves, so they must parse to exactly
   what they are: a trailing space that zod would trim fails the test.
 - A new field of a media manifest entry also needs its check in
