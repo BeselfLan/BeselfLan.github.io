@@ -208,6 +208,17 @@ describe("DetailPanel", () => {
     expect(openApp).toHaveBeenCalledWith("skills", { item: "java" });
   });
 
+  it("marks the tech chips as opening Skills, for the early fetch", () => {
+    const { api } = makeApi();
+    render(ui("deadknight", api));
+    const chips = within(screen.getByRole("group", { name: "Built with" }));
+    for (const chip of chips.getAllByRole("button")) {
+      expect(
+        chip.closest("[data-opens-app]")?.getAttribute("data-opens-app"),
+      ).toBe("skills");
+    }
+  });
+
   it("names a tech chip by its skill, and by its id when the skill is unknown", () => {
     const { api, openApp } = makeApi();
     const entry = {
@@ -483,6 +494,12 @@ describe("DetailPanel", () => {
       ).toBeTruthy();
       expect(labels()).toEqual(["Try it", "Open website", "Play demo"]);
       expect(primary()).toEqual(["Try it"]);
+      // What each button opens, for the early fetch of its code.
+      expect(buttons().map((b) => b.getAttribute("data-opens-app"))).toEqual([
+        "some-app",
+        "browser",
+        "video-player",
+      ]);
 
       for (const button of buttons()) fireEvent.click(button);
       expect(openApp.mock.calls).toStrictEqual([

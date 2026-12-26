@@ -1,4 +1,4 @@
-import type { ComponentType, LazyExoticComponent } from "react";
+import type { ReactNode } from "react";
 import type { ContentProvider } from "../../content/provider";
 import type { MediaProvider } from "../../media/provider";
 import type { Shortcut } from "../input/shortcuts";
@@ -20,6 +20,20 @@ export interface AppProps<Args> {
    */
   args: Args;
   api: AppApi;
+}
+
+/**
+ * An app's component as the OS holds it: `lazyApp` (./lazyApp) makes one from
+ * an `import()`. It renders the app when the code is there and a skeleton until
+ * then.
+ */
+export interface AppComponent<Args> {
+  (props: AppProps<Args>): ReactNode;
+  /**
+   * Fetches the code. Safe to call often: the download is shared, a failed one
+   * is tried again by the next call, and the promise may be ignored.
+   */
+  preload(): Promise<void>;
 }
 
 /** Everything an app may do to the OS. It is bound to one window. */
@@ -87,7 +101,7 @@ export interface AppDefinition<Args = NoArgs> {
   /** Null means not in the dock. */
   dock: { pinned: boolean; order: number } | null;
   showInAppGrid: boolean;
-  component: LazyExoticComponent<ComponentType<AppProps<Args>>>;
+  component: AppComponent<Args>;
   defaultArgs?: Args;
   /** D16. */
   deepLink?: {

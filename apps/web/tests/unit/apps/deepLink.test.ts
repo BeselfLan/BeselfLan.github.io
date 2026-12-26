@@ -1,4 +1,3 @@
-import { lazy, type ComponentType } from "react";
 import { act } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -7,12 +6,12 @@ import {
   startUrlSync,
   urlFor,
 } from "@/os/apps/deepLink";
+import { lazyApp } from "@/os/apps/lazyApp";
 import { apps, appLookup } from "@/os/apps/registry";
 import {
   defineApp,
   type AnyAppDefinition,
   type AppDefinition,
-  type AppProps,
 } from "@/os/apps/types";
 import { os, useOS } from "@/os/store";
 
@@ -44,9 +43,7 @@ function fake<A>(id: string, deepLink: AppDefinition<A>["deepLink"]) {
     singleton: true,
     dock: null,
     showInAppGrid: false,
-    component: lazy<ComponentType<AppProps<A>>>(() =>
-      Promise.resolve({ default: () => null }),
-    ),
+    component: lazyApp<A>(() => Promise.resolve({ default: () => null })),
     deepLink,
   });
 }

@@ -84,7 +84,7 @@ export default function TemplateApp({ args, api }: AppProps<TemplateArgs>) {
         <Button onClick={() => api.close()}>api.close()</Button>
         <Button onClick={() => api.minimize()}>api.minimize()</Button>
         <Button onClick={() => api.focus()}>api.focus()</Button>
-        <Button onClick={() => api.openApp("about")}>
+        <Button data-opens-app="about" onClick={() => api.openApp("about")}>
           {'api.openApp("about")'}
         </Button>
         <Button onClick={() => api.notify({ title: "Hello from Hello" })}>

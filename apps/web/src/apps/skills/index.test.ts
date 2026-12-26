@@ -119,7 +119,7 @@ describe("the eager chunk", () => {
   const importLines = (text: string): string[] =>
     [...text.matchAll(/^\s*import\b.*$/gm)].map((m) => m[0].trim());
 
-  it("stays small: index.ts imports react, the contract and the tabs", () => {
+  it("stays small: index.ts imports the loader, the contract and the tabs", () => {
     const text = source("index.ts");
     const lines = importLines(text);
     // No side-effect import and no import type slips by the count below.
@@ -129,7 +129,11 @@ describe("the eager chunk", () => {
         /^\s*import\s+(?!type\b)[^;]*?\bfrom\s*["']([^"']+)["']/gm,
       ),
     ].map((m) => m[1]);
-    expect(values.sort()).toEqual(["./tabs", "@/os/apps/types", "react"]);
+    expect(values.sort()).toEqual([
+      "./tabs",
+      "@/os/apps/lazyApp",
+      "@/os/apps/types",
+    ]);
     const dynamic = [
       ...text.matchAll(/\bimport\(\s*["']([^"']+)["']\s*\)/g),
     ].map((m) => m[1]);

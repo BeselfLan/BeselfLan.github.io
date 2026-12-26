@@ -1,6 +1,6 @@
 "use client";
 
-import { Component, Suspense, useMemo, useState, type ReactNode } from "react";
+import { Component, useMemo, useState, type ReactNode } from "react";
 import { os, useOS, type OSState } from "../store";
 import { Button } from "../ui/Button";
 import { createAppApi } from "./appApi";
@@ -67,13 +67,13 @@ class AppBoundary extends Component<BoundaryProps, { crashed: boolean }> {
 }
 
 /**
- * Loads one window's app behind a skeleton and keeps its crashes inside the
- * window. It reads `appId` and `args` from the window, so a re-open with new
- * args re-renders the app.
+ * Renders one window's app and keeps its crashes inside the window. It reads
+ * `appId` and `args` from the window, so a re-open with new args re-renders the
+ * app.
  *
- * The component is a `React.lazy`, and lazy caches a failed import: Reload
- * after a chunk-load failure shows the crash again. Accepted in v1; the fix is
- * a retrying loader in the app's own index.ts.
+ * The component comes from `lazyApp`, which shows the skeleton until the code
+ * is there and throws a failed download to the boundary below. Reload mounts it
+ * again, and that downloads again.
  */
 export function AppHost({
   windowId,
@@ -107,17 +107,7 @@ export function AppHost({
       appName={app.name}
       onReload={() => setAttempt((a) => a + 1)}
     >
-      <Suspense
-        fallback={
-          <div
-            data-app-skeleton=""
-            aria-busy="true"
-            className="h-full w-full animate-pulse bg-white/5"
-          />
-        }
-      >
-        <App windowId={windowId} args={args} api={api} />
-      </Suspense>
+      <App windowId={windowId} args={args} api={api} />
     </AppBoundary>
   );
 }

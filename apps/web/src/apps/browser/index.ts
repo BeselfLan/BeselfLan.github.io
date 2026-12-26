@@ -1,12 +1,12 @@
-import { lazy } from "react";
+import { lazyApp } from "@/os/apps/lazyApp";
 import { defineApp } from "@/os/apps/types";
 
 // The Browser (#197): a window on the deployed project sites. It opens only the
 // entries that have `embed`, never an address from the URL or the visitor.
 //
 // registry.ts imports this file into the page's first chunk, so it imports only
-// react and the app contract. `parse` therefore checks an id's shape and not
-// the list, which the component does, with the content.
+// the app loader and the contract. `parse` therefore checks an id's shape and
+// not the list, which the component does, with the content.
 
 /** `site` is the id of the entry whose site to show; unset is the start page. */
 export interface BrowserArgs {
@@ -29,7 +29,7 @@ export default defineApp<BrowserArgs>({
   dock: { pinned: false, order: 5 },
   showInAppGrid: true,
   defaultArgs: {},
-  component: lazy(() => import("./BrowserApp")),
+  component: lazyApp(() => import("./BrowserApp")),
   deepLink: {
     parse: (params) => {
       const site = params.get("site");

@@ -113,7 +113,7 @@ export function SkillPanel({
             <h4 className="text-xs font-semibold uppercase opacity-70">
               Used in
             </h4>
-            <ul className="flex flex-wrap gap-2">
+            <ul data-opens-app="projects" className="flex flex-wrap gap-2">
               {skill.usedIn.map((entry) => (
                 <li key={entry.id}>
                   <Chip

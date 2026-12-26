@@ -62,6 +62,7 @@ function DockButton({
         type="button"
         aria-label={app.name}
         data-dock-app={app.id}
+        data-opens-app={app.id}
         data-running={running ? "" : undefined}
         data-active={active ? "" : undefined}
         className={`${active ? BUTTON_ACTIVE : BUTTON} ${bottom ? SIZE_BOTTOM : SIZE_LEFT}`}

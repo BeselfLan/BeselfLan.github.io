@@ -1,13 +1,8 @@
-import {
-  lazy,
-  useEffect,
-  useState,
-  type ComponentType,
-  type ReactNode,
-} from "react";
+import { useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppHost, createRenderContent } from "@/os/apps/AppHost";
+import { lazyApp } from "@/os/apps/lazyApp";
 import {
   defineApp,
   type AnyAppDefinition,
@@ -43,7 +38,7 @@ function addApp<A>(
   );
 }
 const loaded = <A,>(Comp: ComponentType<AppProps<A>>) =>
-  lazy<ComponentType<AppProps<A>>>(() => Promise.resolve({ default: Comp }));
+  lazyApp<A>(() => Promise.resolve({ default: Comp }));
 
 const open = (id: string, args?: unknown) =>
   act(() => {
@@ -73,7 +68,7 @@ describe("AppHost", () => {
     );
     addApp<Args>(
       "a",
-      lazy(() => pending),
+      lazyApp(() => pending),
     );
     open("a");
     const { container } = render(hostOf("a"));
@@ -231,6 +226,49 @@ describe("a crash", () => {
     expect(await screen.findByText("fresh content")).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(mounts).toBe(1);
+  });
+});
+
+describe("a download that fails", () => {
+  const Fine = () => <p>loaded app</p>;
+  /** Fails `failures` times, then succeeds. */
+  function flakyLoad(failures: number) {
+    let left = failures;
+    return vi.fn(() =>
+      left-- > 0
+        ? Promise.reject(new Error("offline"))
+        : Promise.resolve({ default: Fine }),
+    );
+  }
+
+  it("shows the crash screen, and Reload downloads again", async () => {
+    silenceErrors();
+    const load = flakyLoad(1);
+    addApp<Args>("a", lazyApp<Args>(load));
+    open("a");
+    render(hostOf("a"));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("This app crashed");
+    expect(useOS.getState().notifications.items).toHaveLength(1);
+    expect(load).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(within(alert).getByRole("button", { name: "Reload" }));
+    expect(await screen.findByText("loaded app")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it("an early download that failed does not crash a later open", async () => {
+    const error = silenceErrors();
+    const app = lazyApp<Args>(flakyLoad(1));
+    await expect(app.preload()).rejects.toThrow("offline");
+    addApp<Args>("a", app);
+    open("a");
+    render(hostOf("a"));
+    expect(await screen.findByText("loaded app")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(useOS.getState().notifications.items).toHaveLength(0);
+    expect(error).not.toHaveBeenCalled();
   });
 });
 
