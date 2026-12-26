@@ -13,6 +13,7 @@
     "apps/web/tests/e2e/smoke.spec.ts", "apps/web/tests/e2e/window.spec.ts",
     "apps/web/tests/e2e/axe.ts", "apps/web/tests/e2e/terminal.spec.ts",
     "apps/web/tests/e2e/browser.spec.ts",
+    "apps/web/tests/e2e/app-loading.spec.ts",
     "apps/web/tests/e2e/gpt2-speed.spec.ts",
     "apps/web/tests/e2e/fixtures.ts", "apps/web/tests/e2e/exportServer.ts",
     "apps/web/tests/e2e/dev.spec.ts", "apps/web/tests/e2e/tools.spec.ts",

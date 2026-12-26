@@ -20,4 +20,11 @@ describe("the registry on the server", () => {
     expect(warn).not.toHaveBeenCalled();
     expect(error).not.toHaveBeenCalled();
   });
+
+  it("fetches no app when the kernel is imported there", async () => {
+    const { apps } = await import("@/os/apps/registry");
+    const spies = apps.map((app) => vi.spyOn(app.component, "preload"));
+    await import("@/os/apps/kernel");
+    for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+  });
 });

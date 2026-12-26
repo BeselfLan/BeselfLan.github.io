@@ -102,13 +102,18 @@ export function DetailPanel({ id, entry, api, onClose }: DetailPanelProps) {
           video !== undefined) && (
           <div data-entry-actions="" className="flex flex-wrap gap-2">
             {launch !== undefined && (
-              <Button variant="primary" onClick={() => api.openApp(launch.app)}>
+              <Button
+                variant="primary"
+                data-opens-app={launch.app}
+                onClick={() => api.openApp(launch.app)}
+              >
                 {launch.label}
               </Button>
             )}
             {entry.embed !== undefined && (
               <Button
                 variant={launch === undefined ? "primary" : "default"}
+                data-opens-app="browser"
                 onClick={() => api.openApp("browser", { site: entry.id })}
               >
                 Open website
@@ -147,6 +152,7 @@ export function DetailPanel({ id, entry, api, onClose }: DetailPanelProps) {
             <div
               role="group"
               aria-labelledby={techId}
+              data-opens-app="skills"
               className="flex flex-wrap gap-2"
             >
               {entry.tech.map((skillId) => (
@@ -232,6 +238,7 @@ function PlayDemo({
       <Button
         variant={variant}
         data-media={state}
+        data-opens-app="video-player"
         aria-disabled={state === "offline" ? true : undefined}
         onClick={() =>
           api.openApp("video-player", {

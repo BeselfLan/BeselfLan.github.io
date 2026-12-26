@@ -262,6 +262,18 @@ describe("the rows (one flat list)", () => {
     expect(expanded()).toBe("false");
   });
 
+  it("marks each row with the app it opens, for the early fetch", async () => {
+    mount();
+    await focusField();
+    await typeText("python");
+    const rows = rowsFor("python");
+    expect(rows[0].result.source).toBe("skill");
+    expect(options()[0].getAttribute("data-opens-app")).toBe("skills");
+    expect(options().map((o) => o.getAttribute("data-opens-app"))).toEqual(
+      rows.map((r) => r.result.target.appId),
+    );
+  });
+
   it("draws an icon, the title and the detail of every row", async () => {
     mount();
     await focusField();

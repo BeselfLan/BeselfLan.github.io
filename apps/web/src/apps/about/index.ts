@@ -1,4 +1,4 @@
-import { lazy } from "react";
+import { lazyApp } from "@/os/apps/lazyApp";
 import { defineApp, type NoArgs } from "@/os/apps/types";
 
 // The About app's definition. Its values are pinned by the lead's
@@ -17,7 +17,7 @@ export default defineApp<NoArgs>({
   dock: { pinned: true, order: 3 },
   showInAppGrid: true,
   defaultArgs: {},
-  component: lazy(() => import("./AboutApp")),
+  component: lazyApp(() => import("./AboutApp")),
   // No params: `?app=about` opens the app (D16).
   deepLink: { parse: () => ({}), format: () => ({}) },
 });

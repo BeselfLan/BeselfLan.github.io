@@ -117,6 +117,7 @@ function GridBody() {
             key={app.id}
             type="button"
             data-app-grid-tile={app.id}
+            data-opens-app={app.id}
             onClick={() => launch(app.id)}
             className="flex w-28 flex-col items-center gap-2 rounded-os-md p-2 text-sm text-white hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-os-accent"
           >

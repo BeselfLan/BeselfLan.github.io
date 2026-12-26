@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { createElement, lazy, type ComponentType } from "react";
+import { createElement } from "react";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
@@ -14,11 +14,11 @@ import {
   indexById,
   renderContent,
 } from "@/os/apps/registry";
+import { lazyApp } from "@/os/apps/lazyApp";
 import {
   defineApp,
   type AnyAppDefinition,
   type AppDefinition,
-  type AppProps,
   type NoArgs,
 } from "@/os/apps/types";
 import { os, useOS } from "@/os/store";
@@ -59,9 +59,7 @@ function fake(
     singleton: true,
     dock: null,
     showInAppGrid: false,
-    component: lazy<ComponentType<AppProps<NoArgs>>>(() =>
-      Promise.resolve({ default: () => null }),
-    ),
+    component: lazyApp<NoArgs>(() => Promise.resolve({ default: () => null })),
     ...over,
   });
 }

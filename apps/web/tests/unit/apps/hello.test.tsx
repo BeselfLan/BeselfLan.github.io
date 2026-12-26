@@ -123,6 +123,14 @@ describe("Hello", () => {
     }
   });
 
+  it("says which app its example button opens, for the early fetch", () => {
+    // `npm run new-app` copies this component, and the pattern with it.
+    render(ui(makeApi().api));
+    expect(button('api.openApp("about")').getAttribute("data-opens-app")).toBe(
+      "about",
+    );
+  });
+
   it("shows what the api reports", () => {
     render(ui(makeApi().api));
     expect(readout("bounds")).toBe("480 x 320");
