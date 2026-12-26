@@ -474,8 +474,8 @@ describe("ProjectsApp detail panel", () => {
     expect(
       [...panel(container)!.querySelectorAll("li")].map((li) => li.textContent),
     ).toEqual([
-      "Cut a 64-token forward pass from 13.4 s to 0.65 s on my laptop (about 20x), by reordering the matrix loops to read memory in order, then adding a SIMD hint and 8 threads.",
-      "Made text generation 5x to 12x faster (2.1 to 25.8 tokens/s for 48 new tokens), by caching each past token's keys and values instead of re-running the whole sequence.",
+      "Cut a 64-token forward pass from 13.4 s to 0.65 s on my laptop (about 20x), by reordering the matrix loops to read memory in order, then adding compiler vectorization, a SIMD hint and 8 threads.",
+      "Made text generation 5x to 12x faster (2.1 to 25.8 tokens/s for 48 new tokens, on a server), by caching each past token's keys and values instead of re-running the whole sequence.",
       "Matched PyTorch's top prediction at all 20 test positions, with logit error below 0.00001, by checking every operation and all 12 blocks against its output.",
     ]);
     expect(

@@ -62,6 +62,10 @@ export const EmbedSchema = z.strictObject({
 });
 export type Embed = z.infer<typeof EmbedSchema>;
 
+// A project with its own app on this site: the app's id and its button's text.
+export const LaunchSchema = z.strictObject({ app: IdSchema, label: Str });
+export type Launch = z.infer<typeof LaunchSchema>;
+
 export const EntrySchema = z
   .strictObject({
     id: IdSchema,
@@ -86,6 +90,7 @@ export const EntrySchema = z
     order: z.number().int(),
     bootLabel: Str.optional(),
     embed: EmbedSchema.optional(),
+    launch: LaunchSchema.optional(),
   })
   .superRefine((entry, ctx) => {
     if (entry.embed && !entry.links.site) {

@@ -28,4 +28,8 @@ example uses the invented id `my-project`.
    the site only if its origin is in the Content-Security-Policy in
    `deploy/web/Caddyfile`. List a site only while its owner controls the
    address.
-5. **Run the tests.** `npm run check`.
+5. **Optional app.** If the project has its own app on this site, add
+   `launch: { app: "<app id>", label: "<button text>" }`. The app must be
+   registered (`docs/APPS.md`). Nothing shows the button yet; issue #199 adds
+   it.
+6. **Run the tests.** `npm run check`.

@@ -151,6 +151,23 @@ describe("framed sites", () => {
   });
 });
 
+describe("an entry with its own app (#198)", () => {
+  it("is GPT-2 alone, with its button", () => {
+    expect(
+      content.entries.flatMap((e) => (e.launch ? [[e.id, e.launch]] : [])),
+    ).toStrictEqual([
+      ["gpt2-cpp", { app: "gpt2-speed", label: "Run the speed test" }],
+    ]);
+  });
+
+  // The last sentence credits Claude, so no edit may drop it by accident.
+  it("keeps GPT-2's summary word for word", () => {
+    expect(content.entries.find((e) => e.id === "gpt2-cpp")?.summary).toBe(
+      "GPT-2 small (124M parameters) running on the CPU in plain C++, with no ML libraries. I wrote the matrix and attention operations, the forward pass and the KV cache, after a first version in NumPy. Claude generated the guide, the tests and the starter files.",
+    );
+  });
+});
+
 describe("skills", () => {
   const usage = skillsWithUsage();
 
