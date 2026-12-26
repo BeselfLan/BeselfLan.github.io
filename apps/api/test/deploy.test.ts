@@ -581,32 +581,70 @@ describe("the API image", () => {
     for (const install of installs) expect(install).toContain("--omit=dev");
   });
 
-  it("removes what the site needs to build and the API only to compile", () => {
-    // npm keeps a package that any workspace lists under `dependencies`, even
-    // with --omit=dev, so each one the site shares with the API's
-    // devDependencies has to be removed here.
-    const json = (file: string) =>
-      JSON.parse(read(file)) as {
-        dependencies: Record<string, string>;
-        devDependencies: Record<string, string>;
+  // npm marks a package as dev for the whole repo, not per workspace. So when
+  // the site lists one under `dependencies`, --omit=dev no longer drops it here,
+  // even if the API only reaches it through its devDependencies. The lockfile
+  // says which packages those are.
+  it("removes every package it installs only because the site needs it", () => {
+    interface Locked {
+      dev?: boolean;
+      link?: boolean;
+      dependencies?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+      optionalDependencies?: Record<string, string>;
+      peerDependencies?: Record<string, string>;
+    }
+    const { packages } = JSON.parse(read("package-lock.json")) as {
+      packages: Record<string, Locked>;
+    };
+    // Where Node would find `name` from the package at `from`.
+    const find = (from: string, name: string): string | undefined => {
+      for (let at = from; ; at = at.slice(0, at.lastIndexOf("/"))) {
+        const path = `${at}/node_modules/${name}`;
+        if (path in packages) return path;
+        if (!at.includes("/")) break;
+      }
+      const top = `node_modules/${name}`;
+      return top in packages ? top : undefined;
+    };
+    const reach = (roots: Record<string, string>): Set<string> => {
+      const seen = new Set<string>();
+      const walk = (from: string, names: Record<string, string>) => {
+        for (const name of Object.keys(names)) {
+          const path = find(from, name);
+          if (!path || seen.has(path) || packages[path].link) continue;
+          seen.add(path);
+          walk(path, {
+            ...packages[path].dependencies,
+            ...packages[path].optionalDependencies,
+            ...packages[path].peerDependencies,
+          });
+        }
       };
-    const site = json("apps/web/package.json").dependencies;
-    const shared = Object.keys(
-      json("apps/api/package.json").devDependencies,
-    ).filter((name) => name in site);
-    expect(shared).toContain("typescript");
+      walk("apps/api", roots);
+      return seen;
+    };
+    const api = packages["apps/api"];
+    const needed = reach(api.dependencies!);
+    const extra = [
+      ...reach({ ...api.dependencies, ...api.devDependencies }),
+    ].filter((path) => !needed.has(path) && !packages[path].dev);
+
     const removed = last
       .flatMap((l) => l.split("&&"))
       .filter((c) => c.includes("rm -rf "))
-      .flatMap((c) => c.split(/\s+/));
-    for (const name of shared) {
-      const scope = name.split("/")[0];
-      expect(
-        removed.includes(`node_modules/${name}`) ||
-          removed.includes(`node_modules/${scope}`),
-        name,
-      ).toBe(true);
-    }
+      .flatMap((c) => c.split(/\s+/))
+      .filter((w) => w.startsWith("node_modules/"));
+    // As the shell reads them: `*` stays within one name.
+    const covers = (word: string, path: string) =>
+      new RegExp(
+        `^${word.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*")}(/|$)`,
+      ).test(path);
+    const gone = (path: string) => removed.some((w) => covers(w, path));
+
+    expect(extra).toContain("node_modules/typescript");
+    expect(extra.filter((path) => !gone(path))).toEqual([]);
+    expect([...needed].filter(gone)).toEqual([]);
   });
 
   it("installs only the API workspace", () => {
