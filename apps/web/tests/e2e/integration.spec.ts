@@ -1,21 +1,24 @@
 import { content, featuredEntries } from "@beself/content";
 import { expect, test, type Page } from "@playwright/test";
-import { createReadStream } from "node:fs";
-import { readdir, readFile, stat } from "node:fs/promises";
-import http from "node:http";
-import type { AddressInfo } from "node:net";
+import { readdir, readFile } from "node:fs/promises";
+import type http from "node:http";
 import path from "node:path";
+import {
+  assertFreshExport,
+  startExportServer,
+  TEST_EXPORT,
+} from "./exportServer";
 
 // The whole site against the production build (#23): boot, every app, the
 // Play demo, the chips both ways, minimise, a power cycle, the noscript
 // fallback, and a scan of the built output for phone numbers and addresses.
 //
-// The tests load the static export (apps/web/out) from a small server of their
-// own, the way GitHub Pages would serve it, and never use `next dev`. So the
-// export has to be built first, and fresh: `npm run build -w apps/web`. The
-// server listens on an ephemeral loopback port, so sessions on one host never
-// collide. Once #27 points `webServer` at the export, drop this server and use
-// `baseURL` (plan call 1).
+// This spec tests the build that ships (apps/web/out), served by a server of
+// its own as GitHub Pages would serve it. The other specs' `baseURL` is the test
+// export, which also holds the dev-only routes (ADR-0031), so this one never
+// uses it. `npm run test:e2e` builds `out/` if it is out of date; with
+// `E2E_SERVER` set, build it first: `npm run build -w apps/web`. The server
+// listens on an ephemeral loopback port, so sessions on one host never collide.
 
 const { profile } = content;
 
@@ -24,190 +27,6 @@ test.use({
   // About's Copy email writes to the clipboard.
   permissions: ["clipboard-read", "clipboard-write"],
 });
-
-// -- The export server ------------------------------------------------------
-
-const MIME: Record<string, string> = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".json": "application/json; charset=utf-8",
-  ".txt": "text/plain; charset=utf-8",
-  ".svg": "image/svg+xml",
-  ".woff2": "font/woff2",
-  ".ico": "image/x-icon",
-  ".jpg": "image/jpeg",
-  ".png": "image/png",
-  ".mp4": "video/mp4",
-  ".webm": "video/webm",
-};
-
-/** The file Pages would serve for a URL, or null for a 404. */
-async function resolveFile(root: string, url: string): Promise<string | null> {
-  let pathname: string;
-  try {
-    pathname = decodeURIComponent(
-      new URL(url, "http://export.invalid").pathname,
-    );
-  } catch {
-    return null;
-  }
-  const target = path.resolve(root, `.${pathname}`);
-  if (target !== root && !target.startsWith(root + path.sep)) return null;
-  try {
-    const info = await stat(target);
-    if (info.isFile()) return target;
-    if (!info.isDirectory()) return null;
-    const index = path.join(target, "index.html");
-    return (await stat(index)).isFile() ? index : null;
-  } catch {
-    return null;
-  }
-}
-
-type ByteRange = { start: number; end: number };
-
-/**
- * One `bytes=a-b`, `a-` or `-n`. A malformed or multiple range is ignored, as
- * the spec allows; a range outside the file is "unsatisfiable" (416).
- */
-function parseRange(
-  header: string | undefined,
-  size: number,
-): ByteRange | "unsatisfiable" | null {
-  const m = /^bytes=(\d*)-(\d*)$/.exec(header?.trim() ?? "");
-  if (m === null || (m[1] === "" && m[2] === "")) return null;
-  let start: number;
-  let end: number;
-  if (m[1] === "") {
-    const last = Number(m[2]);
-    if (last === 0) return "unsatisfiable";
-    start = Math.max(0, size - last);
-    end = size - 1;
-  } else {
-    start = Number(m[1]);
-    end = m[2] === "" ? size - 1 : Math.min(Number(m[2]), size - 1);
-  }
-  return start >= size || start > end ? "unsatisfiable" : { start, end };
-}
-
-async function serve(
-  root: string,
-  req: http.IncomingMessage,
-  res: http.ServerResponse,
-): Promise<void> {
-  const method = req.method ?? "GET";
-  if (method !== "GET" && method !== "HEAD") {
-    res.writeHead(405, { Allow: "GET, HEAD" }).end();
-    return;
-  }
-  const found = await resolveFile(root, req.url ?? "/");
-  const missing = path.join(root, "404.html");
-  const file = found ?? missing;
-  let status = found === null ? 404 : 200;
-  const info = await stat(file).catch(() => null);
-  if (info === null) {
-    res.writeHead(404, { "Content-Type": "text/plain" }).end("Not found");
-    return;
-  }
-
-  const headers: Record<string, string | number> = {
-    "Content-Type":
-      MIME[path.extname(file).toLowerCase()] ?? "application/octet-stream",
-    "Accept-Ranges": "bytes",
-  };
-  const range =
-    found === null ? null : parseRange(req.headers.range, info.size);
-  let slice: ByteRange | undefined;
-  if (range === "unsatisfiable") {
-    res.writeHead(416, { ...headers, "Content-Range": `bytes */${info.size}` });
-    res.end();
-    return;
-  }
-  if (range !== null) {
-    status = 206;
-    slice = range;
-    headers["Content-Range"] = `bytes ${range.start}-${range.end}/${info.size}`;
-    headers["Content-Length"] = range.end - range.start + 1;
-  } else {
-    headers["Content-Length"] = info.size;
-  }
-  res.writeHead(status, headers);
-  if (method === "HEAD") {
-    res.end();
-    return;
-  }
-  const stream = createReadStream(file, slice);
-  // An aborted request (the player cancels its download on close) must not
-  // leave a stream behind or throw.
-  res.on("close", () => stream.destroy());
-  stream.on("error", () => res.destroy());
-  stream.pipe(res);
-}
-
-async function startExportServer(
-  root: string,
-): Promise<{ server: http.Server; origin: string }> {
-  const server = http.createServer((req, res) => {
-    serve(root, req, res).catch(() => {
-      if (res.headersSent) res.destroy();
-      else res.writeHead(500).end();
-    });
-  });
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", resolve);
-  });
-  const { port } = server.address() as AddressInfo;
-  return { server, origin: `http://127.0.0.1:${port}` };
-}
-
-// -- The build must be there, and fresh -------------------------------------
-
-/** The newest source file that ships, skipping tests and the dev-only route. */
-async function newestSource(
-  webRoot: string,
-): Promise<{ file: string; mtimeMs: number }> {
-  const repoRoot = path.resolve(webRoot, "..", "..");
-  let newest = { file: "", mtimeMs: 0 };
-  const consider = async (file: string) => {
-    const { mtimeMs } = await stat(file);
-    if (mtimeMs > newest.mtimeMs) newest = { file, mtimeMs };
-  };
-  const walk = async (dir: string): Promise<void> => {
-    for (const entry of await readdir(dir, { withFileTypes: true })) {
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) await walk(full);
-      else if (!/\.(test|dev)\./.test(entry.name)) await consider(full);
-    }
-  };
-  await walk(path.join(webRoot, "src"));
-  await walk(path.join(webRoot, "public"));
-  await walk(path.join(repoRoot, "packages", "content", "src"));
-  await consider(path.join(webRoot, "next.config.ts"));
-  return {
-    file: path.relative(repoRoot, newest.file),
-    mtimeMs: newest.mtimeMs,
-  };
-}
-
-async function assertFreshExport(webRoot: string): Promise<void> {
-  const rebuild = "run npm run build -w apps/web";
-  const index = await stat(path.join(webRoot, "out", "index.html")).catch(
-    () => null,
-  );
-  if (index === null) {
-    throw new Error(
-      `apps/web/out is missing or older than the sources (no out/index.html); ${rebuild}`,
-    );
-  }
-  const newest = await newestSource(webRoot);
-  if (newest.mtimeMs > index.mtimeMs) {
-    throw new Error(
-      `apps/web/out is missing or older than ${newest.file}; ${rebuild}`,
-    );
-  }
-}
 
 let outDir = "";
 let origin = "";
@@ -436,6 +255,45 @@ test("the built output holds no phone-number or street-address shapes", async ()
     ),
   );
   expect(notes).toEqual([]);
+});
+
+// The specs load the test export, which has routes that only tests may see.
+// The one that ships must have none of them.
+test("the shipped build has no test routes", async ({}, testInfo) => {
+  const webRoot = path.resolve(testInfo.project.testDir, "..", "..");
+  const appDir = path.join(webRoot, "src", "app");
+  const routes = (await listFiles(appDir))
+    .filter((file) => path.posix.basename(file) === "page.dev.tsx")
+    .map((file) => path.posix.dirname(file));
+  expect(routes).toContain("e2e-harness");
+
+  /** Which of the routes an export holds, and whether a script has the harness. */
+  const look = async (folder: string) => {
+    const files = await listFiles(folder);
+    let harness = false;
+    for (const file of files.filter((f) => f.endsWith(".js"))) {
+      const script = await readFile(path.join(folder, file), "utf8");
+      if (script.includes("apps-harness")) harness = true;
+    }
+    return {
+      routes: routes.filter((r) => files.some((f) => f.startsWith(`${r}/`))),
+      harness,
+    };
+  };
+
+  expect(await look(outDir)).toEqual({ routes: [], harness: false });
+  // A page renamed to page.tsx leaves the list above, so go by the name too.
+  expect((await listFiles(outDir)).filter((f) => f.startsWith("e2e-"))).toEqual(
+    [],
+  );
+  // Without the test export to compare, the line above could prove nothing.
+  // Under E2E_SERVER=dev there is none.
+  if (process.env.E2E_SERVER !== "dev") {
+    expect(await look(path.join(webRoot, TEST_EXPORT))).toEqual({
+      routes,
+      harness: true,
+    });
+  }
 });
 
 // -- What counts as a failure -------------------------------------------------

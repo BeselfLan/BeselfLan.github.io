@@ -1,5 +1,13 @@
 import { content } from "@beself/content";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import {
+  expect,
+  fadedIn,
+  openDesktop,
+  rect,
+  test,
+  type Locator,
+  type Page,
+} from "./fixtures";
 import { expectNoSeriousAxe } from "./axe";
 
 // The Terminal in Chromium (#182, for #172): opened by its deep link and by the
@@ -7,21 +15,7 @@ import { expectNoSeriousAxe } from "./axe";
 // expected values come from the content package, as about.spec.ts reads them.
 // A deep link fast-boots (D16), so these specs need no boot init script, and the
 // ones that start from the desktop set `beselfos:booted` as desktop.spec.ts does.
-test.setTimeout(60_000); // The first request compiles the route.
 test.use({ viewport: { width: 1440, height: 900 } });
-
-const errors: string[] = [];
-test.beforeEach(({ page }) => {
-  errors.length = 0;
-  page.on("console", (msg) => {
-    if (msg.type() === "error") errors.push(msg.text());
-  });
-  page.on("pageerror", (err) => errors.push(err.message));
-});
-test.afterEach(() => {
-  // A missing image logs a failed request, and a hydration mismatch logs too.
-  expect(errors).toEqual([]);
-});
 
 // What the engine prints, as in commands.ts, written out so a change to the
 // words fails here and not silently.
@@ -57,38 +51,12 @@ const newestOf = (page: Page) =>
   logOf(page).locator("[data-terminal-entry]").last();
 const echoOf = (entry: Locator) => entry.locator("[data-terminal-echo]");
 
-/** The window's enter fade is over. axe reads a fading element at its current opacity. */
-const faded = (page: Page) =>
-  expect(terminalWindow(page).locator(":scope > div")).toHaveCSS(
-    "opacity",
-    "1",
-  );
-
-async function rect(locator: Locator) {
-  const box = await locator.boundingBox();
-  if (!box) throw new Error("element has no bounding box");
-  return box;
-}
-
 /** Opens the Terminal by its deep link, after the fast boot a deep link gets. */
 async function openTerminal(page: Page) {
   await page.goto("/?app=terminal");
   await expect(terminalWindow(page)).toBeVisible({ timeout: 15_000 });
   // The app loads lazily: the window shows first, with a skeleton.
   await expect(inputOf(page)).toBeVisible({ timeout: 15_000 });
-}
-
-/** The desktop with nothing open and no welcome toast, as desktop.spec.ts opens it. */
-async function openDesktop(page: Page) {
-  await page.addInitScript(() => {
-    sessionStorage.setItem("beselfos:booted", "1");
-    sessionStorage.setItem("beselfos:welcomed", "1");
-  });
-  await page.goto("/");
-  await expect(page.locator("[data-desktop]")).toBeVisible({ timeout: 15_000 });
-  await expect(page.locator("[data-boot-stage]")).toHaveCount(0, {
-    timeout: 5_000,
-  });
 }
 
 /** Types a line, presses Enter, and waits until it is echoed as the newest entry. */
@@ -151,7 +119,7 @@ test("the desktop menu's Open in Terminal is enabled and opens it", async ({
   await expect(inputOf(page)).toBeVisible({ timeout: 15_000 });
 });
 
-test("help lists the ten commands", async ({ page }) => {
+test("help lists the ten commands @dev", async ({ page }) => {
   await openTerminal(page);
   await runLine(page, "help");
   const rows = await newestOf(page)
@@ -323,7 +291,7 @@ test("exit closes the window", async ({ page }) => {
   await expect(terminalWindow(page)).toHaveCount(0);
 });
 
-test("neofetch puts the logo left of the counts", async ({ page }) => {
+test("neofetch puts the logo left of the counts @dev", async ({ page }) => {
   await openTerminal(page);
   await runLine(page, "neofetch");
   const pre = newestOf(page).locator("[data-terminal-neofetch] > pre");
@@ -345,7 +313,7 @@ test.describe("axe", () => {
       "href",
       "https://www.linkedin.com/in/beselflan/",
     );
-    await faded(page);
+    await fadedIn(terminalWindow(page));
     await expectNoSeriousAxe(page, "terminal with output", {
       include: ['[data-window-id="terminal"]'],
     });
@@ -359,7 +327,7 @@ test.describe("a phone", () => {
     page,
   }) => {
     await openTerminal(page);
-    await faded(page);
+    await fadedIn(terminalWindow(page));
 
     // Maximised (D4): the whole work area, below the 32 unit top bar and above
     // the 64 unit dock. The scale is 1 on a phone.

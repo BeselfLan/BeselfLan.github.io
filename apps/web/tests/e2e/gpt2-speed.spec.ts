@@ -1,22 +1,9 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, fadedIn, test, type Locator, type Page } from "./fixtures";
 import { expectNoSeriousAxe } from "./axe";
 
 // GPT-2 Speed Test in Chromium (#198), opened by its deep link. The race is
 // real, so nothing here checks which loop won: this server is shared.
-test.setTimeout(90_000); // The first request compiles the route and a worker.
 test.use({ viewport: { width: 1440, height: 900 } });
-
-const errors: string[] = [];
-test.beforeEach(({ page }) => {
-  errors.length = 0;
-  page.on("console", (msg) => {
-    if (msg.type() === "error") errors.push(msg.text());
-  });
-  page.on("pageerror", (err) => errors.push(err.message));
-});
-test.afterEach(() => {
-  expect(errors).toEqual([]);
-});
 
 const HEADING = "I made my GPT-2 program about 20x faster.";
 const INTRO =
@@ -43,10 +30,7 @@ async function open(page: Page) {
   await page.goto("/?app=gpt2-speed");
   // The app loads lazily: the window shows first, with a skeleton.
   await expect(raceButton(page)).toBeVisible({ timeout: 30_000 });
-  await expect(appWindow(page).locator(":scope > div")).toHaveCSS(
-    "opacity",
-    "1",
-  );
+  await fadedIn(appWindow(page));
 }
 
 /** What a visitor must see without scrolling, before pressing anything. */
@@ -95,7 +79,9 @@ test("shows what was done and the button before anything runs", async ({
   expect(page.workers()).toHaveLength(0);
 });
 
-test("races in a worker, and the page stays responsive", async ({ page }) => {
+test("races in a worker, and the page stays responsive @dev", async ({
+  page,
+}) => {
   await open(page);
   await page.evaluate(() => {
     const seen = window as unknown as { longTasks: number };

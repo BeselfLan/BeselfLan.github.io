@@ -1,5 +1,5 @@
 import { content } from "@beself/content";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "./fixtures";
 import { expectNoSeriousAxe } from "./axe";
 
 // The Projects window in Chromium: the chips, the count, the selection and the
@@ -7,27 +7,17 @@ import { expectNoSeriousAxe } from "./axe";
 // drag and keys (#95), the detail panel with Play (#117), and the row of
 // buttons under the title (#199).
 
-test.setTimeout(60_000); // The first request compiles the route.
 test.use({ viewport: { width: 1440, height: 900 } });
 
 // A missing icon file is a 404 on /icons/, which the browser also logs as a
 // console error. Recording the response names the file.
-const errors: string[] = [];
-test.beforeEach(({ page }) => {
-  errors.length = 0;
-  page.on("console", (msg) => {
-    if (msg.type() === "error") errors.push(msg.text());
-  });
-  page.on("pageerror", (err) => errors.push(err.message));
+test.beforeEach(({ page, errors }) => {
   page.on("response", (res) => {
     const { pathname } = new URL(res.url());
     if (pathname.startsWith("/icons/") && res.status() >= 400) {
       errors.push(`${res.status()} ${res.url()}`);
     }
   });
-});
-test.afterEach(() => {
-  expect(errors).toEqual([]);
 });
 
 const win = (page: Page) => page.locator('[data-window-id="projects"]');
@@ -85,7 +75,7 @@ test("every icon loads", async ({ page }) => {
       ),
     )
     .toBe(true);
-  // The afterEach fails on a console error or an /icons/ response of 400 or
+  // The error guard fails on a console error or an /icons/ response of 400 or
   // more, so a file that is missing fails twice.
 });
 
@@ -378,7 +368,7 @@ test("wheel 3 notches changes the front item", async ({ page }) => {
   expect(Math.abs(front.x - frame.x)).toBeLessThanOrEqual(2);
 });
 
-test("a drag follows the pointer and snaps", async ({ page }) => {
+test("a drag follows the pointer and snaps @dev", async ({ page }) => {
   await openProjects(page);
   await settle(entry(page, "gpt2-cpp"));
   await dragLeft(page, true);
@@ -447,7 +437,7 @@ test("the keys step the ring and move focus", async ({ page }) => {
 // The detail panel and Play (#117). No demo file has to exist: a test that
 // opens an entry with a video routes the manifest to a fixture first. Without
 // a route the manifest is a 404, which Chromium also logs as a console error,
-// and the afterEach above fails. Keep these helpers after the tests above and
+// and the error guard fails. Keep these helpers after the tests above and
 // reuse them in the video player's tests (#118).
 
 // Routes only the manifest, by exact path. A glob such as **/media/** would
@@ -477,7 +467,7 @@ const panel = (page: Page) => win(page).locator("[data-detail-panel]");
 const play = (page: Page) =>
   panel(page).getByRole("button", { name: "Play demo", exact: true });
 
-test("clicking an item opens the panel beside the ring, and a tech chip opens Skills", async ({
+test("clicking an item opens the panel beside the ring, and a tech chip opens Skills @dev", async ({
   page,
 }) => {
   await openProjects(page);
@@ -591,7 +581,7 @@ test("Play opens a window whose title contains Demo, and it closes", async ({
   await expect(player).toHaveCount(0);
 });
 
-test("Play says Demo offline when the media is unavailable", async ({
+test("Play says Demo offline when the media is unavailable @dev", async ({
   page,
 }) => {
   await routeManifest(page, []);
@@ -755,7 +745,9 @@ test("the demo window is titled after the entry, with minimise and close, and sh
   ).toBeVisible();
 });
 
-test("one window per demo, and two demos side by side", async ({ page }) => {
+test("one window per demo, and two demos side by side @dev", async ({
+  page,
+}) => {
   await routeManifest(page, FIXTURE_MANIFEST);
   await openProjects(page, "&item=deadknight");
   await expect(play(page)).toHaveAttribute("data-media", "ready", {
@@ -854,7 +846,7 @@ test("the keyboard reaches the offline Play", async ({ page }) => {
   await expect(play(page)).toHaveAttribute("aria-disabled", "true");
 });
 
-test("Retry keeps keyboard focus in the demo window", async ({ page }) => {
+test("Retry keeps keyboard focus in the demo window @dev", async ({ page }) => {
   await routeManifest(page, FIXTURE_MANIFEST);
   await openProjects(page, "&item=deadknight");
   await expect(play(page)).toHaveAttribute("data-media", "ready", {
@@ -1015,8 +1007,6 @@ for (const { entry: entryId, media } of DEMOS) {
 // The Play tooltip is portaled outside the window, so it is not in these scans.
 test.describe("axe", () => {
   test.use({ reducedMotion: "reduce" });
-  test.setTimeout(90_000);
-
   const settled = (frame: Locator) =>
     expect(frame.locator(":scope > div")).toHaveCSS("opacity", "1");
 
