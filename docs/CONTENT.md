@@ -30,6 +30,5 @@ example uses the invented id `my-project`.
    address.
 5. **Optional app.** If the project has its own app on this site, add
    `launch: { app: "<app id>", label: "<button text>" }`. The app must be
-   registered (`docs/APPS.md`). Nothing shows the button yet; issue #199 adds
-   it.
+   registered (`docs/APPS.md`).
 6. **Run the tests.** `npm run check`.
