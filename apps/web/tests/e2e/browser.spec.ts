@@ -310,13 +310,17 @@ for (const viewport of [
           ? note
           : win(page).locator("[data-browser-toolbar]");
       const frame = await box(frameEl(page));
-      const dock = await box(page.locator("[data-dock]"));
       expect(Math.abs(frame.x)).toBeLessThanOrEqual(1);
       expect(Math.abs(frame.width - viewport.width)).toBeLessThanOrEqual(1);
       expect(Math.abs(frame.y - (await box(above)).bottom)).toBeLessThanOrEqual(
         1,
       );
-      expect(Math.abs(frame.bottom - dock.y)).toBeLessThanOrEqual(1);
+      // The dock slides in from below, so it may not have met the frame yet.
+      await expect
+        .poll(async () =>
+          Math.abs(frame.bottom - (await box(page.locator("[data-dock]"))).y),
+        )
+        .toBeLessThanOrEqual(1);
 
       const buttons = page.locator("[data-dock] button");
       await expect(buttons).toHaveCount(6);
