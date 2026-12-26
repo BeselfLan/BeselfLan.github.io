@@ -1,6 +1,6 @@
 "use client";
 
-import { motion } from "motion/react";
+import * as m from "motion/react-m";
 import type { ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
 import "../boot/laptop.css";
@@ -9,6 +9,7 @@ import { PowerButton } from "../boot/PowerButton";
 import { useOsReducedMotion } from "../store/reducedMotion";
 import { useOS } from "../store";
 import { bootContext } from "../store/boot";
+import { OsMotion } from "../ui/OsMotion";
 import { useScreenMode } from "./Screen";
 
 // The laptop (plan 3.1, #75): a dark desk, seen from above, with a closed lid
@@ -40,6 +41,14 @@ const PERSPECTIVE = "180vmin";
 const PRESERVE_3D = { transformStyle: "preserve-3d" } as const;
 
 export function Laptop({ children }: { children: ReactNode }) {
+  return (
+    <OsMotion>
+      <LaptopBody>{children}</LaptopBody>
+    </OsMotion>
+  );
+}
+
+function LaptopBody({ children }: { children: ReactNode }) {
   const fullscreen = useScreenMode() === "fullscreen";
   const stage = useOS((s) => s.boot.stage);
   // An object selector needs useShallow under zustand 5.
@@ -59,7 +68,7 @@ export function Laptop({ children }: { children: ReactNode }) {
       className="boot-laptop absolute inset-0 overflow-hidden"
       style={flat ? undefined : { perspective: PERSPECTIVE }}
     >
-      <motion.div
+      <m.div
         data-laptop-camera=""
         className="boot-laptop-camera"
         initial={false}
@@ -76,7 +85,7 @@ export function Laptop({ children }: { children: ReactNode }) {
         >
           {/* Motion keeps the value itself, so the delay works when the base
               comes back from `display: none`; a CSS transition would not. */}
-          <motion.div
+          <m.div
             data-laptop-deck=""
             aria-hidden="true"
             className="boot-laptop-deck"
@@ -87,7 +96,7 @@ export function Laptop({ children }: { children: ReactNode }) {
           />
           <div data-laptop-base-front="" className="boot-laptop-base-front" />
         </div>
-        <motion.div
+        <m.div
           data-laptop-lid=""
           className="boot-laptop-lid"
           initial={false}
@@ -130,8 +139,8 @@ export function Laptop({ children }: { children: ReactNode }) {
               {children}
             </div>
           </div>
-        </motion.div>
-        <motion.div
+        </m.div>
+        <m.div
           data-laptop-lip=""
           aria-hidden="true"
           className="boot-laptop-lip"
@@ -140,7 +149,7 @@ export function Laptop({ children }: { children: ReactNode }) {
           animate={pose.lip}
           transition={pose.transition}
         />
-      </motion.div>
+      </m.div>
       {/* It shows when the lid has finished closing: after the pose's own
           transition, which is 0 in fullscreen and under reduced motion. */}
       {shutDown && <PowerButton delayMs={pose.transition.duration * 1000} />}

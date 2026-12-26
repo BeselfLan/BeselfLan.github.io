@@ -1,6 +1,6 @@
 "use client";
 
-import { motion } from "motion/react";
+import * as m from "motion/react-m";
 import { useEffect, useRef, type KeyboardEvent, type MouseEvent } from "react";
 import { gridApps } from "../apps/registry";
 import { os, useOS } from "../store";
@@ -97,7 +97,7 @@ function GridBody() {
   };
 
   return (
-    <motion.div
+    <m.div
       ref={dialogRef}
       role="dialog"
       aria-modal="true"
@@ -124,7 +124,7 @@ function GridBody() {
           </button>
         ))}
       </div>
-    </motion.div>
+    </m.div>
   );
 }
 

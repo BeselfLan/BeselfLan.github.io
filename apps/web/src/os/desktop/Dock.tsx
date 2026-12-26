@@ -1,6 +1,6 @@
 "use client";
 
-import { motion } from "motion/react";
+import * as m from "motion/react-m";
 import { useEffect, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { dockApps } from "../apps/registry";
@@ -118,7 +118,7 @@ export function Dock() {
 
   const bottom = mode === "fullscreen";
   return (
-    <motion.nav
+    <m.nav
       ref={navRef}
       data-dock=""
       data-dock-side={bottom ? "bottom" : "left"}
@@ -163,6 +163,6 @@ export function Dock() {
           </button>
         </Tooltip>
       </div>
-    </motion.nav>
+    </m.nav>
   );
 }

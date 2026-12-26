@@ -1,6 +1,6 @@
 "use client";
 
-import { motion } from "motion/react";
+import * as m from "motion/react-m";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useOS } from "../store";
 import { useOsReducedMotion } from "../store/reducedMotion";
@@ -45,7 +45,7 @@ export function Notifications() {
     >
       {toasts.map((t) => (
         // No exit animation: a toast leaves the DOM when its time ends.
-        <motion.div
+        <m.div
           key={t.id}
           data-toast={t.id}
           className={TOAST}
@@ -67,7 +67,7 @@ export function Notifications() {
               <path d="M18 6L6 18M6 6l12 12" />
             </Icon>
           </Button>
-        </motion.div>
+        </m.div>
       ))}
     </section>
   );

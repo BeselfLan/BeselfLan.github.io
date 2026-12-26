@@ -1,6 +1,6 @@
 "use client";
 
-import { motion } from "motion/react";
+import * as m from "motion/react-m";
 import {
   useCallback,
   useEffect,
@@ -201,7 +201,7 @@ export function SearchSheet({
           <path d="m21 21-4.3-4.3" />
         </Icon>
       </Button>
-      <motion.div
+      <m.div
         id={sheetId}
         data-search-sheet=""
         hidden={!box.open}
@@ -255,7 +255,7 @@ export function SearchSheet({
             </div>
           </>
         )}
-      </motion.div>
+      </m.div>
     </div>
   );
 }

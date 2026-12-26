@@ -1,6 +1,6 @@
 "use client";
 
-import { motion } from "motion/react";
+import * as m from "motion/react-m";
 import {
   useCallback,
   useEffect,
@@ -553,7 +553,7 @@ export function SearchField({
           {hint}
         </span>
       )}
-      <motion.div
+      <m.div
         data-search-panel=""
         hidden={!box.shown}
         // The field keeps focus: a press on the dropdown must not blur it.
@@ -566,7 +566,7 @@ export function SearchField({
         className={PANEL}
       >
         <SearchPanel box={box} listId={listId} />
-      </motion.div>
+      </m.div>
     </div>
   );
 }

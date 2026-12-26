@@ -1,4 +1,4 @@
-import { act, render } from "@testing-library/react";
+import { act, render, waitFor } from "@testing-library/react";
 import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Laptop } from "@/os/screen/Laptop";
@@ -121,6 +121,17 @@ describe("closed at off", () => {
     }
     // The screen, with the page's content, is not hidden.
     expect(q("[data-laptop-screen]").closest("[aria-hidden]")).toBeNull();
+  });
+
+  // The lid is Laptop's own element, outside the Screen: without Laptop's
+  // OsMotion it would keep the pose of the first render.
+  it("moves the lid when the stage changes", async () => {
+    mount();
+    const closed = lid().style.transform;
+    setStage("desktop");
+    await waitFor(() => expect(lid().style.transform).not.toBe(closed), {
+      timeout: 3000,
+    });
   });
 
   it("is the closed laptop in every stage before the lid moves", () => {

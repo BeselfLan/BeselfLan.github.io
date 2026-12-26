@@ -19,6 +19,7 @@ import {
   type ScreenMode,
   type WorkArea,
 } from "../store/windows";
+import { OsMotion } from "../ui/OsMotion";
 
 const VIRTUAL = { width: 1440, height: 900 };
 // Below 900 px wide, or a coarse pointer held in portrait.
@@ -84,6 +85,14 @@ function workAreaFor(mode: ScreenMode, size: typeof VIRTUAL): WorkArea {
 
 /** Fills its parent: a virtual 1440x900 box scaled to fit, or 1:1 in fullscreen. */
 export function Screen({ children }: { children: ReactNode }) {
+  return (
+    <OsMotion>
+      <ScreenBody>{children}</ScreenBody>
+    </OsMotion>
+  );
+}
+
+function ScreenBody({ children }: { children: ReactNode }) {
   const mode = useScreenMode();
   const rootRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);

@@ -1,6 +1,7 @@
 "use client";
 
-import { MotionConfig, motion } from "motion/react";
+import { MotionConfig } from "motion/react";
+import * as m from "motion/react-m";
 import { useRef, useState, useSyncExternalStore } from "react";
 import { topBar } from "../apps/extensions";
 import { getApp } from "../apps/registry";
@@ -107,7 +108,7 @@ export function TopBar() {
 
   return (
     <MotionConfig reducedMotion={REDUCED_MOTION[reducedSetting]}>
-      <motion.header
+      <m.header
         data-topbar=""
         initial={reduced ? false : { y: SLIDE_FROM }}
         animate={{ y: 0 }}
@@ -193,7 +194,7 @@ export function TopBar() {
             <BatteryIcon />
           </Button>
         </div>
-      </motion.header>
+      </m.header>
       <CalendarPopover
         open={openPopover === "calendar"}
         anchor={calendarAnchor}

@@ -10,7 +10,7 @@ import { setupBrowser, teardownBrowser } from "../window/mountLayer";
 // The desktop asks useOsReducedMotion, so "system" follows the browser. A plain
 // element stands in for the animated one and shows what it was asked to do:
 // jsdom cannot time a fade.
-vi.mock("motion/react", async (original) => {
+vi.mock("motion/react-m", () => {
   const record = (tag: string) =>
     function Recorded({
       initial,
@@ -23,10 +23,7 @@ vi.mock("motion/react", async (original) => {
         "data-motion": JSON.stringify({ initial, animate, transition }),
       });
     };
-  return {
-    ...(await original<typeof import("motion/react")>()),
-    motion: { div: record("div"), nav: record("nav") },
-  };
+  return { div: record("div"), nav: record("nav") };
 });
 
 beforeEach(() => {
