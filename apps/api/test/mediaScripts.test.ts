@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { MediaManifestSchema } from "../src/contentSchema.ts";
 import { main, type Io } from "../../../scripts/media/manifest-cli.mts";
 import {
@@ -302,10 +302,7 @@ function ffprobe(file: string) {
     .streams[0];
 }
 
-/**
- * A GIF made from a lavfi source. The default is one second at 63x35: odd
- * sides, so the even-size scale matters.
- */
+/** A GIF made from a lavfi source; the default is what defaultGif() holds. */
 function makeGif(
   dir: string,
   source = "testsrc=size=63x35:rate=10:duration=1",
@@ -320,6 +317,23 @@ function makeGif(
   expect(made.status, made.stderr).toBe(0);
   return gif;
 }
+
+/**
+ * One second at 63x35: odd sides, so the even-size scale matters. Made once,
+ * for every test that only needs some input, and only read.
+ */
+let shared: { dir: string; gif: string } | undefined;
+function defaultGif(): string {
+  if (!shared) {
+    // Not from tempDir(), which the next afterEach removes.
+    const dir = mkdtempSync(join(tmpdir(), "media-gif-"));
+    shared = { dir, gif: makeGif(dir) };
+  }
+  return shared.gif;
+}
+afterAll(() => {
+  if (shared) rmSync(shared.dir, { recursive: true, force: true });
+});
 
 /** What convert.sh prints on stderr for each file: its rate, CRF and size. */
 function settings(stderr: string) {
@@ -345,7 +359,7 @@ describe.skipIf(!has("ffmpeg") || !has("ffprobe"))("convert.sh", () => {
   it("writes mp4, webm and jpg and appends a manifest entry that passes the shared schema", () => {
     const work = tempDir();
     const out = join(work, "media");
-    const run = script("convert.sh", [makeGif(work), "demo", out]);
+    const run = script("convert.sh", [defaultGif(), "demo", out]);
     expect(run.status, run.stderr).toBe(0);
 
     // A 10 fps clip is under the cap, so it is not resampled. Each file starts
@@ -414,7 +428,7 @@ describe.skipIf(!has("ffmpeg") || !has("ffprobe"))("convert.sh", () => {
   it("re-running an id replaces its entry", () => {
     const work = tempDir();
     const out = join(work, "media");
-    const gif = makeGif(work);
+    const gif = defaultGif();
     for (const id of ["a", "b", "a"]) {
       const run = script("convert.sh", [gif, id, out]);
       expect(run.status, run.stderr).toBe(0);
@@ -428,7 +442,7 @@ describe.skipIf(!has("ffmpeg") || !has("ffprobe"))("convert.sh", () => {
   it("a bad id stops before any work", () => {
     const work = tempDir();
     const out = join(work, "never");
-    const run = script("convert.sh", [makeGif(work), "Bad_Id", out]);
+    const run = script("convert.sh", [defaultGif(), "Bad_Id", out]);
     expect(run.status).not.toBe(0);
     expect(run.stderr).toContain("Bad_Id");
     expect(existsSync(out)).toBe(false);
@@ -530,13 +544,12 @@ describe.skipIf(!has("ffmpeg") || !has("ffprobe"))("convert.sh", () => {
   }, 120_000);
 
   it("a budget it cannot meet fails at the last CRF and writes nothing", () => {
-    const work = tempDir();
     const out = goodFolder("old");
     const manifest = join(out, "manifest.json");
     const before = readFileSync(manifest);
     const files = readdirSync(out).sort();
 
-    const run = script("convert.sh", [makeGif(work), "demo", out], {
+    const run = script("convert.sh", [defaultGif(), "demo", out], {
       MEDIA_MAX_BYTES: "1",
     });
     expect(run.status).not.toBe(0);
@@ -549,7 +562,7 @@ describe.skipIf(!has("ffmpeg") || !has("ffprobe"))("convert.sh", () => {
 
   it("a re-run writes the same bytes", () => {
     const work = tempDir();
-    const gif = makeGif(work);
+    const gif = defaultGif();
     const one = join(work, "one");
     const two = join(work, "two");
     for (const out of [one, two]) {
@@ -572,7 +585,7 @@ describe.skipIf(!has("ffmpeg") || !has("ffprobe"))("convert.sh", () => {
     (env, name) => {
       const work = tempDir();
       const out = join(work, "never");
-      const run = script("convert.sh", [makeGif(work), "demo", out], env);
+      const run = script("convert.sh", [defaultGif(), "demo", out], env);
       expect(run.status).not.toBe(0);
       expect(run.stderr).toContain(name);
       expect(existsSync(out)).toBe(false);
