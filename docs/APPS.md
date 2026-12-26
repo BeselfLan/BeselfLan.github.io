@@ -308,7 +308,15 @@ bad one.
   replaces. The specs fail on any console error. Use your own port, because
   other sessions share the host: `PORT=<port> npm run test:e2e -w apps/web --
 <spec>` (`apps/web/playwright.config.ts` reads `PORT`).
-- Finish with `npm run check`.
+- A test file has its own globals but not its own process: the files of a
+  worker share `process` and Node's built-in modules, so a test that changes
+  `process.env` must change it back. Values made by Node's modules belong to
+  another realm, so `instanceof Array` or `toStrictEqual` can fail on them; copy
+  such a value (`Array.from(x)`) rather than loosen the check.
+- Finish with `npm run check`. It runs the lint, type check and test scripts of
+  every workspace, two at a time, prints each job's output when it ends, and
+  fails if any job fails. Its last lines say how to repeat a failed one, such as
+  `npm run lint -w apps/web`.
 
 ## 14. Checklist
 

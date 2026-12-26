@@ -19,7 +19,7 @@
     "test:e2e": "npm run test:e2e -w apps/web",
     "format": "npm run format --workspaces --if-present",
     "new-app": "node scripts/new-app.ts",
-    "check": "npm run lint && npm run typecheck && npm run test"
+    "check": "node scripts/check.ts"
   },
   "devDependencies": {
     "prettier": "3.9.10"

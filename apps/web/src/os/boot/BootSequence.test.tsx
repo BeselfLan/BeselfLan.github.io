@@ -1,3 +1,4 @@
+import { performance as nodePerformance } from "node:perf_hooks";
 import { StrictMode } from "react";
 import { renderToString } from "react-dom/server";
 import {
@@ -1175,8 +1176,10 @@ describe("the login stage", () => {
 });
 
 describe("boot marks (#124)", () => {
-  // Node's `performance` is shared by the tests of a worker.
+  // jsdom's `performance` has no User Timing, so these tests use Node's, which
+  // the files of a worker share: clear it. teardownBrowser() undoes the stub.
   beforeEach(() => {
+    vi.stubGlobal("performance", nodePerformance);
     performance.clearMarks();
   });
 
