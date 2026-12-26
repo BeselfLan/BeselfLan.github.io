@@ -303,11 +303,25 @@ bad one.
   `apps/web/vitest.config.mts` includes `src/**/*.test.{ts,tsx}`, and
   `apps/web/tests/unit/**` belongs to the lead. Render the component directly
   with a fake `api` made of `vi.fn()`s, as `hello.test.tsx` does.
-- The e2e spec is `apps/web/tests/e2e/<area>.spec.ts`. Open the app with
-  `/?app=<id>`, not with the Desktop stub's "Open <name>" buttons, which #16
-  replaces. The specs fail on any console error. Use your own port, because
-  other sessions share the host: `PORT=<port> npm run test:e2e -w apps/web --
-<spec>` (`apps/web/playwright.config.ts` reads `PORT`).
+- The e2e spec is `apps/web/tests/e2e/<area>.spec.ts`. Import `test` and
+  `expect` from `./fixtures`, not from `@playwright/test`: the test then fails
+  on any console error or page error. The same file has `openDesktop`,
+  `startSession`, `rect`, `fadedIn`, `touchDrag` and `endBoot`. Open the app
+  with `/?app=<id>`.
+- The specs run on a test export: the production build plus the dev-only
+  routes (ADR-0031). `E2E_SERVER` picks what a run uses:
+
+  | `E2E_SERVER` | Builds | Runs |
+  | --- | --- | --- |
+  | not set (the gate) | the test export and `out/`, each if out of date | the specs on the export, then `smoke` and `dev` on `next dev` |
+  | `export` | the test export, if out of date | the specs on the export |
+  | `dev` | nothing | every spec on `next dev`, one at a time |
+
+  While working: `E2E_SERVER=export PORT=<port> npm run test:e2e -w apps/web --
+<spec>`. A run uses `PORT` and `PORT+1`, because other sessions share the host,
+  and only one Playwright run may go at a time on it.
+- An app that is in the App Grid is opened on `next dev` by `dev.spec.ts` with
+  no edit.
 - Finish with `npm run check`.
 
 ## 14. Checklist
