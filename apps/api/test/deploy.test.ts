@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 const root = resolve(import.meta.dirname, "../../..");
 const base = join(root, "deploy/docker-compose.yml");
@@ -807,6 +807,82 @@ describe("the site image", () => {
     }
   });
 
+  it("installs no dev dependencies", () => {
+    const install = build.find((l) => l.includes("npm ci"));
+    expect(install).toContain("--omit=dev");
+  });
+
+  it("builds with a locked compiler cache of its own for each API origin", () => {
+    const at = build.findIndex((l) => l.includes("next build"));
+    const run = build[at];
+    expect(run).toMatch(/^RUN --mount=type=cache,\S+ /);
+    const mount = run.split(/\s+/)[1].split(",");
+    expect(mount).toContain("id=beselfos-next-${NEXT_PUBLIC_API_URL}");
+    expect(mount).toContain("target=/app/apps/web/.next/cache");
+    expect(mount).toContain("sharing=locked");
+    // An argument that is not declared yet expands to nothing in the id.
+    const arg = build.findIndex((l) => l.startsWith("ARG NEXT_PUBLIC_API_URL"));
+    expect(arg).toBeGreaterThan(-1);
+    expect(at).toBeGreaterThan(arg);
+    expect(
+      build.findIndex((l) => l.startsWith("ARG CLEAR_NEXT_CACHE")),
+    ).toBeGreaterThan(-1);
+    expect(run.indexOf("precompress.mts out")).toBeGreaterThan(
+      run.indexOf("next build"),
+    );
+  });
+
+  // The image calls `next build` itself. A step added to this script would not
+  // reach the image, so it has to be added in the Dockerfile too.
+  it("runs what the web workspace's build script runs", () => {
+    const { scripts } = JSON.parse(read("apps/web/package.json")) as {
+      scripts: Record<string, string>;
+    };
+    expect(scripts.build).toBe("next build");
+  });
+
+  it.each([
+    [undefined, false],
+    ["0", false],
+    ["true", false],
+    ["1", true],
+  ])("checks types unless SKIP_TYPECHECK is 1: %s", async (value, skips) => {
+    vi.stubEnv("SKIP_TYPECHECK", value);
+    vi.resetModules();
+    try {
+      const { default: config } = (await import(
+        /* @vite-ignore */ join(root, "apps/web/next.config.ts")
+      )) as {
+        default: (phase: string) => {
+          typescript?: { ignoreBuildErrors?: boolean };
+        };
+      };
+      expect(config("phase-production-build").typescript).toEqual({
+        ignoreBuildErrors: skips,
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("is the only place that turns the type check off", () => {
+    const run = spawnSync(
+      "git",
+      [
+        "grep",
+        "--untracked",
+        "-lE",
+        "SKIP_TYPECHECK[[:space:]]*[=:][[:space:]]*[\"']?1",
+        "--",
+        ".",
+        ":!docs",
+        ":!apps/api/test/deploy.test.ts",
+      ],
+      { cwd: root, encoding: "utf8" },
+    );
+    expect(run.stdout.trim().split("\n")).toEqual(["deploy/web/Dockerfile"]);
+  });
+
   it("copies only an allowlist out of the repo root", () => {
     const ignore = read("deploy/web/Dockerfile.dockerignore")
       .split("\n")
@@ -824,6 +900,7 @@ describe("the site image", () => {
       "!packages/content/package.json",
       "!packages/content/src",
       "!deploy/web/Caddyfile",
+      "!deploy/web/precompress.mts",
       "apps/web/src/**/*.test.*",
       "packages/content/src/**/*.test.*",
     ]);
