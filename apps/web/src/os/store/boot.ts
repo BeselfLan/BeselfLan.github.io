@@ -12,6 +12,8 @@ export interface BootState<K extends string = BootStage> {
   startedAt: number | null;
   lineIndex: number;
   bootLogMs: number;
+  /** A press asked this boot to speed up (ADR-0029). */
+  hurried: boolean;
 }
 
 /** What the boot actions need from the store, so tests can pass other tables. */
@@ -33,6 +35,7 @@ export const initialBoot: BootState = {
   startedAt: null,
   lineIndex: 0,
   bootLogMs: 0,
+  hurried: false,
 };
 
 /** The live values the stage table needs for durations and `when` checks. */
@@ -80,6 +83,7 @@ export function createBootActions<K extends string>(
     mode,
     startedAt: Date.now(),
     lineIndex: 0,
+    hurried: false,
   });
 
   return {
@@ -101,9 +105,21 @@ export function createBootActions<K extends string>(
     shutdown(): void {
       send("shutdown");
     },
-    /** The keypress: jumps to the entry stage. It never touches `mode`. */
+    /** Jumps to the entry stage. It never touches `mode`. */
     skip(): void {
       send("skip");
+    },
+    /**
+     * The first press: the rest of this boot plays faster (ADR-0029). The stage
+     * does not change. It is allowed where skip() is, so the table stays the one
+     * list of those stages.
+     */
+    hurry(): void {
+      const { stage } = api.getState().boot;
+      if (machine.stageForEvent("skip", stage) === null) return;
+      api.setState((s) => {
+        s.boot.hurried = true;
+      });
     },
     advance(): void {
       const next = machine.nextStage(
