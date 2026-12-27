@@ -280,6 +280,21 @@ describe("DetailPanel", () => {
     }
   });
 
+  it("leaves the Invoice Creator its links, and no button (#239)", () => {
+    const { api } = makeApi();
+    render(ui("invoice-creator", api));
+    expect(document.querySelector("[data-entry-actions]")).toBeNull();
+    const group = screen.getByRole("group", { name: "Links" });
+    expect(
+      within(group)
+        .getAllByRole("link")
+        .map((a) => a.getAttribute("href")),
+    ).toEqual([
+      "https://github.com/kevin-lann/invoice-creator",
+      "https://invoice-creator-hvac.vercel.app/",
+    ]);
+  });
+
   describe("Play", () => {
     it("opens the demo", async () => {
       const { api, openApp } = makeApi();

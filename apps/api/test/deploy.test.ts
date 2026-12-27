@@ -1225,7 +1225,6 @@ describe("no domain is hard-coded", () => {
     "deploy/web/Caddyfile": [
       "knockouts.vercel.app",
       "2dolist.org",
-      "invoice-creator-hvac.vercel.app",
     ],
   };
   // Every file under deploy/ but .env.example, which has its own tests below.

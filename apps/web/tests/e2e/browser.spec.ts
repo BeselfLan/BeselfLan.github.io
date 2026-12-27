@@ -2,14 +2,13 @@ import { expect, fadedIn, test, type Locator, type Page } from "./fixtures";
 import { expectNoSeriousAxe } from "./axe";
 
 // The Browser app in Chromium (#197): a window on the deployed project sites.
-// It never reaches a real site: the three origins are stubbed, and any other
+// It never reaches a real site: the two origins are stubbed, and any other
 // origin is recorded, aborted and fails the test.
 test.use({ viewport: { width: 1440, height: 900 } });
 
 const STUBS = {
   trivia: "https://knockouts.vercel.app",
   todo: "https://2dolist.org",
-  invoice: "https://invoice-creator-hvac.vercel.app",
 } as const;
 type Stub = keyof typeof STUBS;
 
@@ -22,7 +21,7 @@ let loads: Record<Stub, number>;
 
 test.beforeEach(async ({ page, baseURL }) => {
   strays.length = 0;
-  loads = { trivia: 0, todo: 0, invoice: 0 };
+  loads = { trivia: 0, todo: 0 };
   // First, so that the stubs, registered later, run before it.
   const own = new URL(baseURL!).origin;
   await page.route(
@@ -98,14 +97,7 @@ test("shows a site with its address, sandbox and link", async ({ page }) => {
   await expect(status(page)).toHaveText("");
 });
 
-test("only the invoice app gets the extra tokens, and the todo app the note", async ({
-  page,
-}) => {
-  await openSite(page, "invoice-creator", "invoice");
-  await expect(frameEl(page)).toHaveAttribute(
-    "sandbox",
-    `${BASE} allow-downloads allow-modals`,
-  );
+test("the todo app gets the note, and no wider sandbox", async ({ page }) => {
   await openSite(page, "todo-fullstack", "todo");
   await expect(frameEl(page)).toHaveAttribute("sandbox", BASE);
   await expect(
@@ -113,10 +105,15 @@ test("only the invoice app gets the extra tokens, and the todo app the note", as
   ).toBeVisible();
 });
 
-for (const site of ["https://example.com", "portfolio-site", "nope"]) {
+for (const site of [
+  "https://example.com",
+  "portfolio-site",
+  "nope",
+  "invoice-creator",
+]) {
   test(`shows the start page for site=${site}`, async ({ page }) => {
     await open(page, `&site=${encodeURIComponent(site)}`);
-    await expect(cards(page)).toHaveCount(3);
+    await expect(cards(page)).toHaveCount(2);
     await expect(frameEl(page)).toHaveCount(0);
   });
 }
@@ -126,7 +123,7 @@ test("Home, a card and Reload add no history entry @dev", async ({ page }) => {
   const length = await historyLength(page);
 
   await button(page, "Home").click();
-  await expect(cards(page)).toHaveCount(3);
+  await expect(cards(page)).toHaveCount(2);
   await expect(page).toHaveURL(/\?app=browser$/);
   expect(await historyLength(page)).toBe(length);
 
@@ -266,7 +263,7 @@ for (const viewport of [
   { width: 320, height: 568 },
 ]) {
   for (const [id, name] of [
-    ["invoice-creator", "invoice"],
+    ["trivia-knockouts", "trivia"],
     ["todo-fullstack", "todo"],
   ] as const) {
     test(`fits a ${viewport.width} px phone with ${id}`, async ({ page }) => {

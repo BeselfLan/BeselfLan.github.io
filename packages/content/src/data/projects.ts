@@ -124,7 +124,7 @@ export const projects: Entry[] = [
       github: "https://github.com/kevin-lann/invoice-creator",
       site: "https://invoice-creator-hvac.vercel.app/",
     },
-    embed: { sandbox: ["allow-downloads", "allow-modals"] },
+    // No `embed`, by the owner's wish (#239): a link only.
     icon: "/icons/entries/invoice-creator.svg",
     featured: true,
     order: 50,
