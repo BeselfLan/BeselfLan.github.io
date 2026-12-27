@@ -78,12 +78,9 @@ test("opens from ?app=terminal with the banner and three buttons", async ({
   await expect(inputOf(page)).toBeFocused();
 });
 
-test("is the 4th dock icon, and a click opens it", async ({ page }) => {
+test("has a dock icon, and a click opens it", async ({ page }) => {
   await openDesktop(page);
-  const icons = page.locator("[data-dock-app]");
-  await expect(icons).toHaveCount(4);
-  const icon = icons.nth(3);
-  await expect(icon).toHaveAttribute("data-dock-app", "terminal");
+  const icon = page.locator('[data-dock-app="terminal"]');
   await expect(icon).toHaveAttribute("aria-label", "Terminal");
   await expect
     .poll(() =>

@@ -209,7 +209,7 @@ test("minimise keeps the page, and close removes the dock icon", async ({
   const field = inFrame(page).getByRole("textbox", { name: "Field" });
   await field.fill("kept");
   const icon = page.locator('[data-dock-app="browser"]');
-  await expect(page.locator("[data-dock-app]")).toHaveCount(5);
+  await expect(icon).toHaveCount(1);
 
   await button(page, "Minimise").click();
   await expect(win(page)).toBeHidden();
@@ -220,7 +220,7 @@ test("minimise keeps the page, and close removes the dock icon", async ({
 
   await button(page, "Close").click();
   await expect(win(page)).toHaveCount(0);
-  await expect(page.locator("[data-dock-app]")).toHaveCount(4);
+  await expect(icon).toHaveCount(0);
 });
 
 test("works from the keyboard", async ({ page }) => {

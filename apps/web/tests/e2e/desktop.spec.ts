@@ -220,7 +220,9 @@ test.describe("the dock", () => {
     const ids = await page
       .locator("[data-dock-app]")
       .evaluateAll((els) => els.map((el) => el.getAttribute("data-dock-app")));
-    expect(ids).toEqual(["projects", "skills", "about", "terminal"]);
+    // An app added by new-app may be pinned too; these four keep their order.
+    const known = ["projects", "skills", "about", "terminal"];
+    expect(ids.filter((id) => known.includes(id!))).toEqual(known);
 
     // A missing file would fail the test through its console error as well.
     for (const id of ids) {

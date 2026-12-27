@@ -75,7 +75,7 @@ test("shows what was done and the button before anything runs", async ({
   const win = appWindow(page);
   await expect(win.getByRole("button", { name: "Close" })).toBeVisible();
   await expect(win.getByRole("button", { name: "Minimise" })).toHaveCount(0);
-  await expect(page.locator("[data-dock-app]")).toHaveCount(4);
+  await expect(page.locator('[data-dock-app="gpt2-speed"]')).toHaveCount(0);
   expect(page.workers()).toHaveLength(0);
 });
 

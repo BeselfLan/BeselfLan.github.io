@@ -79,21 +79,28 @@ const choose = (items: readonly MenuItem[], id: string) => {
   item.onSelect();
 };
 
+// A fixed dock list, so that these rules do not depend on the registry.
+const pinned: DockApp[] = ["projects", "skills", "about", "terminal"].map(
+  (id) => ({ ...extra, id, dock: { pinned: true, order: 1 } }),
+);
+const noDock = (id: string): DockApp => ({ ...extra, id, dock: null });
+
 describe("dockEntries", () => {
   it("the dock lists apps with a dock entry", () => {
-    expect(ids(dockEntries(state(), dockApps))).toEqual([
+    const list = [...pinned, noDock("hello"), noDock("video-player")];
+    expect(ids(dockEntries(state(), list))).toEqual([
       "projects",
       "skills",
       "about",
       "terminal",
     ]);
 
-    // Hello and Video Player have no dock entry: a window does not add one.
+    // An app with no dock entry does not show: a window does not add one.
     os.windows.openApp("hello");
     os.windows.openApp("video-player", { projectId: "p" });
     expect(win("hello")).toBeDefined();
     expect(win("video-player:p")).toBeDefined();
-    expect(ids(dockEntries(state(), dockApps))).toEqual([
+    expect(ids(dockEntries(state(), list))).toEqual([
       "projects",
       "skills",
       "about",
@@ -101,11 +108,11 @@ describe("dockEntries", () => {
     ]);
   });
 
-  it("returns the registry's own objects, in the list's order", () => {
-    const entries = dockEntries(state(), dockApps);
-    expect(entries[0]).toBe(dockApps[0]);
-    expect(entries[2]).toBe(dockApps[2]);
-    expect(ids(dockEntries(state(), [...dockApps].reverse()))).toEqual([
+  it("returns the list's own objects, in its order", () => {
+    const entries = dockEntries(state(), pinned);
+    expect(entries[0]).toBe(pinned[0]);
+    expect(entries[2]).toBe(pinned[2]);
+    expect(ids(dockEntries(state(), [...pinned].reverse()))).toEqual([
       "terminal",
       "about",
       "skills",
@@ -114,7 +121,7 @@ describe("dockEntries", () => {
   });
 
   it("shows an unpinned app only while it has a window", async () => {
-    const list = [...dockApps, extra];
+    const list = [...pinned, extra];
     const shown = () => ids(dockEntries(state(), list));
     expect(shown()).toEqual(["projects", "skills", "about", "terminal"]);
 
@@ -143,9 +150,8 @@ describe("dockEntries", () => {
   });
 
   it("keeps a pinned app with no window, and drops an app with no dock", () => {
-    const hidden: DockApp = { ...extra, id: "hidden", dock: null };
+    const list = [noDock("hidden"), extra, pinned[0]];
     os.windows.openApp("extra");
-    const list = [hidden, extra, projects];
     expect(ids(dockEntries(state(), list))).toEqual(["extra", "projects"]);
   });
 });

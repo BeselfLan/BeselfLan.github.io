@@ -2,7 +2,7 @@ import { StrictMode } from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { appLookup } from "@/os/apps/registry";
+import { appLookup, gridApps } from "@/os/apps/registry";
 import { installShortcuts } from "@/os/input/shortcuts";
 import { Screen } from "@/os/screen/Screen";
 import { focusedWindow, os, useOS } from "@/os/store";
@@ -11,6 +11,8 @@ import {
   teardownBrowser,
 } from "../../../tests/unit/window/mountLayer";
 import { AppGrid, type AppGridMode } from "./AppGrid";
+
+const gridNames = gridApps.map((app) => app.name);
 
 // Shortcuts installed by a test come off in afterEach.
 let uninstall: (() => void) | null = null;
@@ -76,27 +78,13 @@ describe("AppGrid", () => {
     expect(document.activeElement).toBe(tile("projects"));
     expect(within(dialog()).queryByRole("searchbox")).toBeNull();
     expect(within(dialog()).queryByRole("textbox")).toBeNull();
-    expect(tileNames()).toEqual([
-      "Projects",
-      "Skills",
-      "About",
-      "Hello",
-      "Terminal",
-      "Browser",
-    ]);
+    expect(tileNames()).toEqual(gridNames);
   });
 
   it("draws one tile per app with its icon and its name", () => {
     mount();
     setOpen(true);
-    for (const id of [
-      "projects",
-      "skills",
-      "about",
-      "hello",
-      "terminal",
-      "browser",
-    ]) {
+    for (const id of gridApps.map((app) => app.id)) {
       const tile = dialog().querySelector<HTMLElement>(
         `[data-app-grid-tile="${id}"]`,
       )!;
@@ -235,14 +223,7 @@ describe("AppGrid", () => {
     setOpen(false);
     setOpen(true);
     expect(focusedTile()).toBe("projects");
-    expect(tileNames()).toEqual([
-      "Projects",
-      "Skills",
-      "About",
-      "Hello",
-      "Terminal",
-      "Browser",
-    ]);
+    expect(tileNames()).toEqual(gridNames);
   });
 
   it.each([false, true])(
@@ -286,13 +267,6 @@ describe("AppGrid", () => {
     mount("windows");
     setOpen(true);
     expect(root().getAttribute("data-mode")).toBe("windows");
-    expect(tileNames()).toEqual([
-      "Projects",
-      "Skills",
-      "About",
-      "Hello",
-      "Terminal",
-      "Browser",
-    ]);
+    expect(tileNames()).toEqual(gridNames);
   });
 });
