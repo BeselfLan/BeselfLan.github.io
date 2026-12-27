@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { staticContent } from "@/content/static";
 import { SkillIcon } from "./SkillIcon";
+import { listedSkills } from "../../../tests/unit/helpers/listed";
 
 const python = staticContent.skill("python")!;
 
@@ -46,7 +47,7 @@ describe("SkillIcon", () => {
       </>,
     );
     const icons = [...container.querySelectorAll<HTMLElement>("span")];
-    expect(icons).toHaveLength(50);
+    expect(icons).toHaveLength(listedSkills().length);
     // Two skills that differ in colour do not share a ring.
     const rings = new Set(icons.map((el) => el.style.borderColor));
     expect(rings.size).toBeGreaterThan(20);
@@ -65,7 +66,9 @@ describe("SkillIcon", () => {
     );
     expect(container.querySelectorAll("img")).toHaveLength(0);
     expect(container.querySelectorAll("[src]")).toHaveLength(0);
-    expect(container.querySelectorAll("[data-skill-icon]")).toHaveLength(50);
+    expect(container.querySelectorAll("[data-skill-icon]")).toHaveLength(
+      listedSkills().length,
+    );
   });
 });
 

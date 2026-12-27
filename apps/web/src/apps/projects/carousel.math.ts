@@ -48,9 +48,12 @@ const n3 = (x: number): number => +x.toFixed(3);
 /** A remainder that is never negative, so `-1` wraps to `m - 1`. */
 const mod = (a: number, m: number): number => ((a % m) + m) % m;
 
-/** The angle between two items, or 0 for an empty ring. */
+// The functions of a ring need `n` of 1 or more: Carousel makes no ring for an
+// empty list.
+
+/** The angle between two items. */
 export function ringTheta(n: number): number {
-  return n >= 1 ? 360 / n : 0;
+  return 360 / n;
 }
 
 /**
@@ -87,8 +90,6 @@ export function depthStyle(d: number): DepthStyle {
 }
 
 export interface ItemPose extends DepthStyle {
-  /** The cosine of the item's angle, -1 to 1. */
-  depth: number;
   transform: string;
 }
 
@@ -105,12 +106,11 @@ export interface ItemPose extends DepthStyle {
 export function itemPose(i: number, n: number, rot: number): ItemPose {
   const theta = ringTheta(n);
   const a = i * theta + rot;
-  const depth = Math.cos(a * RAD);
-  const style = depthStyle(depth);
+  const style = depthStyle(Math.cos(a * RAD));
   const transform =
     `rotateY(${n3(i * theta)}deg) translateZ(${n3(ringRadius(n))}px) ` +
     `rotateY(${n3(-a)}deg) scale(${n3(style.scale)})`;
-  return { depth, ...style, transform };
+  return { ...style, transform };
 }
 
 /**
@@ -126,15 +126,13 @@ export function ringTransform(rot: number, n: number): string {
   return `translateZ(${n3(-ringRadius(n))}px) rotateY(${n3(rot)}deg)`;
 }
 
-/** The index of the item nearest the front, or -1 for an empty ring. */
+/** The index of the item nearest the front. */
 export function frontIndex(rot: number, n: number): number {
-  if (n <= 0) return -1;
   return mod(Math.round(-rot / ringTheta(n)), n);
 }
 
 /** `rot` rounded to the nearest whole item. */
 export function snapRotation(rot: number, n: number): number {
-  if (n <= 0) return rot;
   const theta = ringTheta(n);
   return theta * Math.round(rot / theta);
 }
@@ -148,7 +146,6 @@ export function rotationForIndex(
   rot: number,
   n: number,
 ): number {
-  if (n <= 0) return rot;
   const base = -index * ringTheta(n);
   return base + 360 * Math.round((rot - base) / 360);
 }
@@ -267,7 +264,6 @@ export function springTo(m: Motion, target: number, reduced: boolean): Motion {
  * the spring's target while one runs, so two quick presses move two items.
  */
 export function stepTarget(m: Motion, delta: number, n: number): number {
-  if (n <= 0) return m.rot;
   const from = m.mode === "spring" ? m.target : snapRotation(m.rot, n);
   return from - delta * ringTheta(n);
 }

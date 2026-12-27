@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Home from "@/app/page";
 import { showsDesktop } from "@/os/boot/BootSequence";
 import { BOOT_STAGES } from "@/os/boot/stages";
+import { WELCOME_TITLE } from "@/os/desktop/welcome";
 import { focusedWindow, os, useOS } from "@/os/store";
 import { setupBrowser, teardownBrowser } from "../window/mountLayer";
 
@@ -205,6 +206,25 @@ describe("the page", () => {
     // Opening it did not rewrite the URL; the window is the URL's own.
     expect(window.location.search).toBe("?app=skills&item=python");
     unmount();
+  });
+
+  // The link's window is open before the boot reaches the desktop, so the
+  // welcome, which is for an empty desktop, stays away.
+  it("welcomes an arrival on an empty desktop, not one by a deep link", () => {
+    const titles = () =>
+      useOS.getState().notifications.items.map((n) => n.title);
+    const arrive = (url: string) => {
+      sessionStorage.clear(); // setupBrowser keeps it
+      window.history.replaceState(null, "", url);
+      const { unmount } = render(<Home />);
+      toDesktop();
+      const got = titles();
+      unmount();
+      return got;
+    };
+    expect(arrive("/?app=skills&item=python")).toEqual([]);
+    setupBrowser();
+    expect(arrive("/")).toEqual([WELCOME_TITLE]);
   });
 
   it("the URL follows the focused window", () => {

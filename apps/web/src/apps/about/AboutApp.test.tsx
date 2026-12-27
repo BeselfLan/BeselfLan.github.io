@@ -6,13 +6,11 @@ import type { ContentProvider } from "@/content/provider";
 import AboutApp from "./AboutApp";
 import about from "./index";
 import { fakeAppApi } from "../../../tests/unit/helpers/appApi";
+import { PHONE } from "../../../../../packages/content/src/privacy.testutil";
 
 // The component is rendered directly with an api made of vi.fn()s, as the
 // Hello test does. The fake content has invented values that differ from the
 // real ones, so a hard-coded value cannot pass.
-
-// The detector from packages/content/src/content.test.ts.
-const PHONE = /(?:\+?\d[\s().-]*){10,}|(?:\d[^A-Za-z0-9]{0,3}){9,}\d/;
 
 const PROFILE: Profile = {
   name: "Ada Mary Park",

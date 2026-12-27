@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { staticContent } from "@/content/static";
 import { hasDrawnIcon } from "./entryIcon";
 import { contrast } from "../../../tests/unit/helpers/contrast";
+import { listed } from "../../../tests/unit/helpers/listed";
 
 // The drawn icons under public/icons/entries (D17, plan 5.7). The issue's art
 // rules are checked here instead of by eye: one shape for the whole set, no
@@ -92,7 +93,7 @@ const plain = entries.filter((e) => !hasDrawnIcon(e));
 
 describe("entry icon files", () => {
   it("has a file for every entry that has a drawn icon", () => {
-    expect(drawn).toHaveLength(14);
+    expect(drawn).toHaveLength(listed((e) => e.featured).length);
     for (const e of drawn) {
       expect(existsSync(`${publicDir}${e.icon}`), `${e.id}: ${e.icon}`).toBe(
         true,
@@ -101,7 +102,7 @@ describe("entry icon files", () => {
   });
 
   it("has no file for an entry without a drawn icon", () => {
-    expect(plain).toHaveLength(9);
+    expect(plain).toHaveLength(listed((e) => !e.featured).length);
     for (const e of plain) {
       expect(
         existsSync(`${publicDir}${e.icon}`),
@@ -117,7 +118,9 @@ describe("entry icon files", () => {
 
 describe("icon files are safe and small", () => {
   it("covers every file in the folder", () => {
-    expect(svgFiles.length).toBeGreaterThanOrEqual(14);
+    expect(svgFiles.length).toBeGreaterThanOrEqual(
+      listed((e) => e.featured).length,
+    );
   });
 
   it.each(svgFiles)("%s", (file) => {
