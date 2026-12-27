@@ -1,9 +1,32 @@
-import { expect, fadedIn, test, type Locator, type Page } from "./fixtures";
+import type { Recordings } from "@beself/content/gpt2";
+import file from "../../src/apps/gpt2-chat/recordings.json";
 import { expectNoSeriousAxe } from "./axe";
+import { fakeGpt2 } from "./fakeGpt2";
+import {
+  expect,
+  fadedIn,
+  openDesktop,
+  test,
+  type Locator,
+  type Page,
+} from "./fixtures";
 
-// GPT-2 Speed Test in Chromium (#198), opened by its deep link. The race is
-// real, so nothing here checks which loop won: this server is shared.
+// GPT-2 Chat in Chromium (#242), opened by its deep link. The service is a
+// stand-in (fakeGpt2.ts). The race in "How I made it fast" is real, so nothing
+// here checks which loop won: this server is shared.
 test.use({ viewport: { width: 1440, height: 900 } });
+
+const recordings = file as Recordings;
+
+const HONEST =
+  "GPT-2 is a small model from 2019 that guesses the next word. It makes things up, and it doesn't speak for me.";
+const CARD_LIVE = /^This is GPT-2 running live on this site's server\./;
+const DRAGON = "Tell me a story about a dragon.";
+const CUT = "The connection dropped, so this reply stops here.";
+const OFFLINE =
+  "GPT-2 isn't running right now. These are replies it wrote earlier.";
+// Long enough to fill a phone's log several times over.
+const LONG = "A stand-in reply that keeps going, to fill the log. ".repeat(12);
 
 const HEADING = "I made my GPT-2 program about 20x faster.";
 const INTRO =
@@ -16,45 +39,89 @@ const D5 =
   "In the C++ program this step gave 4.2x (24.0 s to 5.7 s, on a server). Compiler settings, SIMD and threads did the rest.";
 const HIDDEN = "Stopped because the page was hidden. Run it again.";
 
-const appWindow = (page: Page) => page.locator('[data-window-id="gpt2-speed"]');
+const appWindow = (page: Page) => page.locator('[data-window-id="gpt2-chat"]');
+const box = (page: Page) => appWindow(page).getByRole("textbox");
+const sendButton = (page: Page) =>
+  appWindow(page).getByRole("button", { name: /^(Send|Stop)$/ });
+const statusLine = (page: Page) => appWindow(page).locator("[data-status] p");
+const lastReply = (page: Page) =>
+  appWindow(page).locator('[data-row="gpt2"]').last();
+const suggestion = (page: Page, name = DRAGON) =>
+  appWindow(page).getByRole("button", { name, exact: true });
+const scroller = (page: Page) => appWindow(page).locator("[data-scroller]");
+const scrollTop = (page: Page) => scroller(page).evaluate((el) => el.scrollTop);
+const fromBottom = (page: Page) =>
+  scroller(page).evaluate(
+    (el) => el.scrollHeight - el.scrollTop - el.clientHeight,
+  );
+const scope = { include: ['[data-window-id="gpt2-chat"]'] };
+
+const speedButton = (page: Page) =>
+  appWindow(page).getByRole("button", { name: "How I made it fast" });
 const raceButton = (page: Page) =>
   appWindow(page).getByRole("button", {
     name: /^(Race them|Racing\.\.\.|Race again)$/,
   });
-const statusOf = (page: Page) => appWindow(page).getByRole("status");
+// The race's result. The window's own status is for screen readers only.
+const raceStatus = (page: Page) =>
+  appWindow(page).locator('[data-row="beself"] [role="status"]');
 const barOf = (page: Page, side: "original" | "swapped") =>
   appWindow(page).locator(`[data-bar="${side}"]`);
 const workers = (page: Page) => expect.poll(() => page.workers().length);
 
 async function open(page: Page) {
-  await page.goto("/?app=gpt2-speed");
+  await page.goto("/?app=gpt2-chat");
   // The app loads lazily: the window shows first, with a skeleton.
-  await expect(raceButton(page)).toBeVisible({ timeout: 30_000 });
+  await expect(box(page)).toBeVisible({ timeout: 30_000 });
   await fadedIn(appWindow(page));
 }
 
-/** What a visitor must see without scrolling, before pressing anything. */
-async function expectTopInView(page: Page) {
-  const win = appWindow(page);
-  const items: Locator[] = [
-    win.getByRole("heading", { name: HEADING }),
-    win.getByText(INTRO),
-    raceButton(page),
-    barOf(page, "original").getByText("Original loops"),
-    barOf(page, "swapped").getByText("Swapped loops"),
-  ];
+async function ask(page: Page, message: string) {
+  await box(page).fill(message);
+  await box(page).press("Enter");
+}
+
+/** Sends one message, has it answered, and opens "How I made it fast". */
+async function openSpeedCard(page: Page) {
+  const gpt2 = await fakeGpt2(page);
+  await open(page);
+  await ask(page, "Hello");
+  await gpt2.text(0, "Hi.");
+  await gpt2.done(0);
+  await speedButton(page).click();
+  await expect(raceButton(page)).toBeVisible();
+}
+
+/** Nothing in the window reaches past its right edge or scrolls sideways. */
+async function expectNotTooWide(page: Page) {
+  const tooWide = await appWindow(page).evaluate((win) =>
+    [...win.querySelectorAll<HTMLElement>("*")]
+      .filter(
+        (el) =>
+          !el.closest(".sr-only") &&
+          // A field scrolls its own text.
+          el.tagName !== "INPUT" &&
+          (el.getBoundingClientRect().right >
+            win.getBoundingClientRect().right + 0.5 ||
+            (el.clientWidth > 0 && el.scrollWidth > el.clientWidth)),
+      )
+      .map((el) => el.outerHTML.slice(0, 80)),
+  );
+  expect(tooWide).toEqual([]);
+}
+
+async function expectInView(...items: Locator[]) {
   for (const item of items) await expect(item).toBeInViewport({ ratio: 0.99 });
 }
 
 async function expectResult(page: Page) {
-  const lines = statusOf(page).locator("p");
+  const lines = raceStatus(page).locator("p");
   await expect(lines).toHaveCount(3, { timeout: 20_000 });
   await expect(lines.nth(0)).toHaveText(RESULT);
   await expect(lines.nth(1)).toHaveText(ANSWER);
   await expect(lines.nth(2)).toHaveText(D5);
-  for (const line of await lines.all()) {
-    await expect(line).toBeInViewport({ ratio: 0.99 });
-  }
+  await lines.nth(2).scrollIntoViewIfNeeded();
+  await expectInView(...(await lines.all()));
 }
 
 /** Says the page is hidden or shown, as a browser does when a tab changes. */
@@ -67,22 +134,336 @@ const setVisibility = (page: Page, state: "hidden" | "visible") =>
     document.dispatchEvent(new Event("visibilitychange"));
   }, state);
 
-test("shows what was done and the button before anything runs", async ({
+for (const [width, height] of [
+  [1440, 900],
+  [390, 844],
+  [320, 568],
+]) {
+  const phone = width < 900;
+
+  test.describe(`at ${width}x${height}`, () => {
+    test.use({
+      viewport: { width, height },
+      hasTouch: phone,
+      isMobile: phone,
+    });
+
+    test("keeps the box in sight while GPT-2 wakes", async ({ page }) => {
+      await fakeGpt2(page, { wake: "wait" });
+      await open(page);
+      await expect(statusLine(page)).toContainText("Waking GPT-2 up.");
+      await expectInView(statusLine(page), box(page), sendButton(page));
+      expect(await scrollTop(page)).toBe(0);
+    });
+
+    test("opens on the honest line and the card, and takes focus on a laptop only", async ({
+      page,
+    }) => {
+      await fakeGpt2(page);
+      await open(page);
+      const win = appWindow(page);
+      await expectInView(
+        win.getByText(HONEST),
+        win.getByText(CARD_LIVE),
+        suggestion(page),
+      );
+      expect(await scrollTop(page)).toBe(0);
+      if (phone) await expect(box(page)).not.toBeFocused();
+      else await expect(box(page)).toBeFocused();
+      // 16 px, or a phone zooms in on it.
+      await expect(box(page)).toHaveCSS("font-size", "16px");
+      await expectNotTooWide(page);
+      await expectNoSeriousAxe(page, "the first view", scope);
+    });
+
+    test("a reply grows, and ends with what was measured", async ({ page }) => {
+      const gpt2 = await fakeGpt2(page);
+      await open(page);
+      await suggestion(page).click();
+      expect(await gpt2.messages(0)).toEqual([
+        { from: "visitor", text: DRAGON },
+      ]);
+      await gpt2.send(0, "state", { state: "writing" });
+      await expect(statusLine(page)).toHaveText("GPT-2 is writing...");
+      await gpt2.text(0, "Once upon");
+      await expect(lastReply(page)).toContainText("Once upon");
+      await gpt2.text(0, " a time.");
+      await expect(lastReply(page)).toContainText("Once upon a time.");
+      await gpt2.done(0);
+      await expect(lastReply(page)).toContainText(
+        "21 tokens · 27 a second · 1 thread",
+      );
+      await expect(statusLine(page)).toHaveCount(0);
+      await expectInView(sendButton(page), box(page), speedButton(page));
+      await expectNotTooWide(page);
+      await expectNoSeriousAxe(page, "after a reply", scope);
+    });
+
+    test("Stop, by button and by Escape, ends the request", async ({
+      page,
+    }) => {
+      const gpt2 = await fakeGpt2(page);
+      await open(page);
+      await ask(page, "one");
+      await gpt2.text(0, "Some words");
+      await expect(sendButton(page)).toHaveText("Stop");
+      await sendButton(page).click();
+      await gpt2.expectAborted(0);
+      await expect(lastReply(page)).toContainText("GPT-2 · live · stopped");
+
+      await ask(page, "two");
+      await gpt2.text(1, "More words");
+      await page.keyboard.press("Escape");
+      await gpt2.expectAborted(1);
+      await expect(lastReply(page)).toContainText("GPT-2 · live · stopped");
+      await expect(appWindow(page)).toBeVisible();
+    });
+
+    test("closing the window ends the request", async ({ page }) => {
+      const gpt2 = await fakeGpt2(page);
+      await open(page);
+      await ask(page, "one");
+      await gpt2.text(0, "Some words");
+      await appWindow(page).getByRole("button", { name: "Close" }).click();
+      await gpt2.expectAborted(0);
+      await expect(appWindow(page)).toHaveCount(0);
+    });
+
+    test("minimising does not, and the reply is there afterwards", async ({
+      page,
+    }) => {
+      const gpt2 = await fakeGpt2(page);
+      await open(page);
+      await ask(page, "one");
+      await gpt2.text(0, "Some words");
+      await appWindow(page).getByRole("button", { name: "Minimise" }).click();
+      await expect(appWindow(page)).toBeHidden();
+      await gpt2.text(0, ", and the rest.");
+      await gpt2.done(0);
+      await gpt2.expectAborted(0, false);
+      await page.locator('[data-dock-app="gpt2-chat"]').click();
+      await expect(lastReply(page)).toContainText("Some words, and the rest.");
+      await expectInView(lastReply(page));
+    });
+
+    test("a cut reply stays, and can be tried again", async ({ page }) => {
+      const gpt2 = await fakeGpt2(page);
+      await open(page);
+      await ask(page, "one");
+      await gpt2.text(0, "Some words");
+      await gpt2.drop(0);
+      await expect(statusLine(page)).toHaveText(CUT);
+      await expect(lastReply(page)).toContainText("GPT-2 · live · cut off");
+      await expectNotTooWide(page);
+      await appWindow(page).getByRole("button", { name: "Try again" }).click();
+      expect(await gpt2.messages(1)).toEqual([
+        { from: "visitor", text: "one" },
+      ]);
+      await gpt2.text(1, "Whole words.");
+      await gpt2.done(1);
+      await expect(appWindow(page).locator('[data-row="gpt2"]')).toHaveCount(1);
+      await expect(lastReply(page)).toContainText("Whole words.");
+    });
+
+    test("a refused message is back in the box", async ({ page, errors }) => {
+      const gpt2 = await fakeGpt2(page);
+      await open(page);
+      await ask(page, "one");
+      await gpt2.refuse(0, 503, "busy");
+      await expect(statusLine(page)).toHaveText(
+        "GPT-2 is busy. Try again in a minute.",
+      );
+      await expect(box(page)).toHaveValue("one");
+      await expectNotTooWide(page);
+      expect(errors).toEqual([]);
+    });
+
+    test("with no backend, plays the three recordings", async ({ page }) => {
+      await fakeGpt2(page, { wake: "none" });
+      await open(page);
+      await expect(statusLine(page)).toHaveText(OFFLINE);
+      await expect(box(page)).toBeDisabled();
+      await expect(box(page)).toHaveAttribute(
+        "placeholder",
+        "GPT-2 is offline",
+      );
+      await expectNotTooWide(page);
+      await expectNoSeriousAxe(page, "with no backend", scope);
+
+      // Waits for recordings.json (#241), which only the service writes.
+      test.skip(recordings.replies.length === 0, "no recordings yet");
+      for (const { question, text } of recordings.replies) {
+        await suggestion(page, question).click();
+        const row = appWindow(page).locator('[data-row="recorded"]').last();
+        await expect(row).toContainText("GPT-2 · recorded");
+        await expect(row.locator("[data-row-text]")).toHaveText(text);
+      }
+      await expectNoSeriousAxe(page, "after the recordings", scope);
+    });
+
+    test("scrolled up while a reply grows, the log stays put", async ({
+      page,
+    }) => {
+      const gpt2 = await fakeGpt2(page);
+      await open(page);
+      await ask(page, "one");
+      await gpt2.text(0, LONG);
+      await gpt2.done(0);
+      await ask(page, "two");
+      await gpt2.text(1, LONG);
+      // It follows the bottom until the visitor leaves it.
+      await expect.poll(() => fromBottom(page)).toBeLessThan(2);
+      await scroller(page).evaluate((el) => (el.scrollTop = 0));
+      // One frame, so that the scroll is heard before the next piece.
+      await page.evaluate(() => new Promise(requestAnimationFrame));
+      await gpt2.text(1, LONG);
+      await expect(lastReply(page)).toContainText(LONG.trim().repeat(1));
+      expect(await scrollTop(page)).toBe(0);
+    });
+
+    test("How I made it fast shows its top, and races", async ({ page }) => {
+      await openSpeedCard(page);
+      const win = appWindow(page);
+      // Its top, not the log's bottom.
+      await expectInView(
+        win.getByText("From Beself").last(),
+        win.getByRole("heading", { name: HEADING }),
+        win.getByText(INTRO),
+        raceButton(page),
+      );
+      await expect(win.locator('[data-row="beself"]').last()).toBeFocused();
+      await expect(speedButton(page)).toHaveCount(0);
+      await expectNotTooWide(page);
+      await raceButton(page).click();
+      // The box stays at the bottom, so the bars must be above it.
+      await expect
+        .poll(async () => {
+          const bar = await barOf(page, "swapped").boundingBox();
+          const field = await box(page).boundingBox();
+          return bar!.y + bar!.height <= field!.y;
+        })
+        .toBe(true);
+      await expectResult(page);
+      await win.getByText("Show the two loops").click();
+      await expectNotTooWide(page);
+      const [first, second] = await win.locator("figure").all();
+      const above = (await first.boundingBox())!;
+      const below = (await second.boundingBox())!;
+      if (phone) {
+        expect(below.y).toBeGreaterThanOrEqual(above.y + above.height);
+      }
+    });
+
+    test("a race moves nothing under the result", async ({ page }) => {
+      await openSpeedCard(page);
+      // From the card's own top, so that scrolling does not count.
+      const top = () =>
+        appWindow(page)
+          .locator("[data-cache]")
+          .evaluate((el) => (el as HTMLElement).offsetTop);
+      await expect(raceStatus(page)).toHaveText(HINT);
+      const before = await top();
+
+      await raceButton(page).click();
+      await expect(
+        barOf(page, "swapped").locator("[data-bar-count]"),
+      ).not.toHaveText("0 rows");
+      await expect(raceStatus(page)).toHaveText(HINT);
+      await expect(raceButton(page)).toHaveText("Racing...");
+      expect(await top()).toBe(before);
+
+      await expectResult(page);
+      expect(await top()).toBe(before);
+    });
+
+    // axe skips what is scrolled out of sight, so the bottom is scanned too.
+    test("with the card open, has no serious axe finding", async ({ page }) => {
+      await openSpeedCard(page);
+      await expectNoSeriousAxe(page, "the card's top", scope);
+      await appWindow(page).getByText("Show the two loops").click();
+      const link = appWindow(page).getByRole("link", {
+        name: /optimization report/,
+      });
+      await link.scrollIntoViewIfNeeded();
+      await expectInView(link);
+      await expectNoSeriousAxe(page, "the card's bottom", scope);
+    });
+  });
+}
+
+test("is in the App Grid, and in the dock only while open", async ({
   page,
 }) => {
+  await fakeGpt2(page);
+  await openDesktop(page);
+  const dock = page.locator('[data-dock-app="gpt2-chat"]');
+  await expect(dock).toHaveCount(0);
+  await page.getByRole("button", { name: "Show Applications" }).click();
+  await page.locator('[data-app-grid-tile="gpt2-chat"]').click();
+  await expect(appWindow(page)).toBeVisible();
+  await expect(dock).toHaveCount(1);
+  await appWindow(page).getByRole("button", { name: "Close" }).click();
+  await expect(dock).toHaveCount(0);
+});
+
+// Strict Mode runs the effects twice: the first wake is aborted, which must not
+// read as no backend.
+test("wakes and answers under React's development build @dev", async ({
+  page,
+}) => {
+  const gpt2 = await fakeGpt2(page, { wake: "wait" });
   await open(page);
-  await expectTopInView(page);
-  const win = appWindow(page);
-  await expect(win.getByRole("button", { name: "Close" })).toBeVisible();
-  await expect(win.getByRole("button", { name: "Minimise" })).toHaveCount(0);
-  await expect(page.locator('[data-dock-app="gpt2-speed"]')).toHaveCount(0);
-  expect(page.workers()).toHaveLength(0);
+  await expect(statusLine(page)).toHaveText(
+    "Waking GPT-2 up. About 5 seconds the first time.",
+  );
+  await gpt2.wake(true);
+  await expect(statusLine(page)).toHaveCount(0);
+  await ask(page, "one");
+  await gpt2.text(0, "Some words.");
+  await gpt2.done(0);
+  await speedButton(page).click();
+  await expect(raceButton(page)).toBeVisible();
+});
+
+test("by keyboard alone, from the project's button to a second question", async ({
+  page,
+}) => {
+  const gpt2 = await fakeGpt2(page);
+  await page.goto("/?app=projects&item=gpt2-cpp");
+  const chat = page
+    .locator('[data-window-id="projects"]')
+    .getByRole("button", { name: "Chat with GPT-2", exact: true });
+  await expect(chat).toBeVisible({ timeout: 30_000 });
+  await fadedIn(page.locator('[data-window-id="projects"]'));
+  await chat.focus();
+  await page.keyboard.press("Enter");
+  await expect(box(page)).toBeFocused({ timeout: 15_000 });
+  await page.keyboard.type("First question");
+  await page.keyboard.press("Enter");
+  await gpt2.text(0, "An answer.");
+  await gpt2.done(0);
+  await expect(box(page)).toBeFocused();
+  await page.keyboard.type("Second question");
+  await page.keyboard.press("Tab");
+  await expect(sendButton(page)).toBeFocused();
+  // Past the half second in which a press meant for Stop is ignored.
+  await page.waitForTimeout(600);
+  await page.keyboard.press("Enter");
+  expect(await gpt2.messages(1)).toEqual([
+    { from: "visitor", text: "First question" },
+    { from: "gpt2", text: "An answer." },
+    { from: "visitor", text: "Second question" },
+  ]);
+  // The same button, now Stop, still has the keyboard.
+  await expect(sendButton(page)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await gpt2.expectAborted(1);
 });
 
 test("races in a worker, and the page stays responsive @dev", async ({
   page,
 }) => {
-  await open(page);
+  await openSpeedCard(page);
   await page.evaluate(() => {
     const seen = window as unknown as { longTasks: number };
     seen.longTasks = 0;
@@ -104,10 +485,10 @@ test("races in a worker, and the page stays responsive @dev", async ({
     const count = await barOf(page, side)
       .locator("[data-bar-count]")
       .innerText();
-    const box = await barOf(page, side)
+    const bar = await barOf(page, side)
       .locator("[data-bar-fill]")
       .boundingBox();
-    return { rows: Number(count.replace(/\D/g, "")), width: box!.width };
+    return { rows: Number(count.replace(/\D/g, "")), width: bar!.width };
   };
   await expect
     .poll(async () => {
@@ -118,13 +499,11 @@ test("races in a worker, and the page stays responsive @dev", async ({
 
   await workers(page).toBe(0);
   await expect(raceButton(page)).toHaveText("Race again");
-  await expectNoSeriousAxe(page, "after a race", {
-    include: ['[data-window-id="gpt2-speed"]'],
-  });
+  await expectNoSeriousAxe(page, "after a race", scope);
 });
 
 test("closing the window stops the worker", async ({ page }) => {
-  await open(page);
+  await openSpeedCard(page);
   await raceButton(page).click();
   await workers(page).toBe(1);
   // The window fades out after the press. Note whether it ever says the page
@@ -150,12 +529,27 @@ test("closing the window stops the worker", async ({ page }) => {
   ).toBe(false);
 });
 
+test("minimising stops the worker, and the race can run again", async ({
+  page,
+}) => {
+  await openSpeedCard(page);
+  await raceButton(page).click();
+  await workers(page).toBe(1);
+  await appWindow(page).getByRole("button", { name: "Minimise" }).click();
+  await workers(page).toBe(0);
+  await page.locator('[data-dock-app="gpt2-chat"]').click();
+  await expect(raceButton(page)).toHaveText("Race them");
+  await raceButton(page).click();
+  await workers(page).toBe(1);
+  await expectResult(page);
+});
+
 test("hiding the page throws the run away", async ({ page }) => {
-  await open(page);
+  await openSpeedCard(page);
   await raceButton(page).click();
   await workers(page).toBe(1);
   await setVisibility(page, "hidden");
-  await expect(statusOf(page)).toHaveText(HIDDEN);
+  await expect(raceStatus(page)).toHaveText(HIDDEN);
   await workers(page).toBe(0);
   await setVisibility(page, "visible");
   await raceButton(page).click();
@@ -166,9 +560,22 @@ test("hiding the page throws the run away", async ({ page }) => {
 test.describe("with reduced motion", () => {
   test.use({ contextOptions: { reducedMotion: "reduce" } });
 
-  test("runs from the keyboard alone", async ({ page }) => {
+  test("has no blinking caret", async ({ page }) => {
+    const gpt2 = await fakeGpt2(page);
     await open(page);
-    await appWindow(page).getByRole("button", { name: "Close" }).focus();
+    await ask(page, "one");
+    await gpt2.text(0, "Some words");
+    await expect(appWindow(page).locator("[data-caret]")).toHaveCSS(
+      "animation-name",
+      "none",
+    );
+  });
+
+  test("the race runs from the keyboard alone, with no transition", async ({
+    page,
+  }) => {
+    await openSpeedCard(page);
+    // The card has the focus, so the next Tab is its button.
     await page.keyboard.press("Tab");
     await expect(raceButton(page)).toBeFocused();
     await page.keyboard.press("Enter");
@@ -189,79 +596,3 @@ test.describe("with reduced motion", () => {
     await expect(raceButton(page)).toBeFocused();
   });
 });
-
-test.describe("on a phone", () => {
-  test.use({
-    viewport: { width: 390, height: 844 },
-    hasTouch: true,
-    isMobile: true,
-  });
-
-  test("shows the top and then the result, and nothing is too wide", async ({
-    page,
-  }) => {
-    await open(page);
-    await expectTopInView(page);
-    await raceButton(page).tap();
-    await expectResult(page);
-
-    const tooWide = await appWindow(page).evaluate((win) =>
-      [...win.querySelectorAll<HTMLElement>("*")]
-        .filter(
-          (el) =>
-            !el.classList.contains("sr-only") &&
-            (el.getBoundingClientRect().right >
-              win.getBoundingClientRect().right + 0.5 ||
-              (el.clientWidth > 0 && el.scrollWidth > el.clientWidth)),
-        )
-        .map((el) => el.outerHTML.slice(0, 80)),
-    );
-    expect(tooWide).toEqual([]);
-
-    const [first, second] = await appWindow(page).locator("figure").all();
-    const above = (await first.boundingBox())!;
-    const below = (await second.boundingBox())!;
-    expect(below.y).toBeGreaterThanOrEqual(above.y + above.height);
-  });
-});
-
-for (const [width, height] of [
-  [1440, 900],
-  [390, 844],
-]) {
-  test.describe(`at ${width}x${height}`, () => {
-    test.use({ viewport: { width, height } });
-
-    test("a race moves nothing under the result", async ({ page }) => {
-      await open(page);
-      const top = async () =>
-        (await appWindow(page).locator("[data-cache]").boundingBox())!.y;
-      await expect(statusOf(page)).toHaveText(HINT);
-      const before = await top();
-
-      await raceButton(page).click();
-      await expect(
-        barOf(page, "swapped").locator("[data-bar-count]"),
-      ).not.toHaveText("0 rows");
-      await expect(statusOf(page)).toHaveText(HINT);
-      await expect(raceButton(page)).toHaveText("Racing...");
-      expect(await top()).toBeCloseTo(before, 0);
-
-      await expectResult(page);
-      expect(await top()).toBeCloseTo(before, 0);
-    });
-
-    // axe skips what is scrolled out of sight, so the bottom is scanned too.
-    test("has no serious axe finding, top or bottom", async ({ page }) => {
-      await open(page);
-      const scope = { include: ['[data-window-id="gpt2-speed"]'] };
-      await expectNoSeriousAxe(page, "the top, before a race", scope);
-      const link = appWindow(page).getByRole("link", {
-        name: /optimization report/,
-      });
-      await link.scrollIntoViewIfNeeded();
-      await expect(link).toBeInViewport({ ratio: 0.99 });
-      await expectNoSeriousAxe(page, "the bottom, before a race", scope);
-    });
-  });
-}

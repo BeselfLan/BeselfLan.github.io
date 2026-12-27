@@ -1,3 +1,4 @@
+import { fakeGpt2 } from "./fakeGpt2";
 import { endBoot, expect, fadedIn, test } from "./fixtures";
 
 // The project `dev`, on `next dev` (ADR-0031): only React's development build
@@ -14,6 +15,8 @@ test("the full boot @dev", async ({ page }) => {
 
 // The launcher lists the registry, so a new app is opened here with no edit.
 test("every app in the launcher @dev", async ({ page }) => {
+  // GPT-2 Chat asks its service as it opens.
+  await fakeGpt2(page);
   await page.goto("/e2e-apps/");
   const launchers = page
     .getByRole("navigation", { name: "Harness launcher" })
@@ -56,10 +59,10 @@ test("what the launcher does not reach @dev", async ({ page }) => {
     timeout: 30_000,
   });
 
-  // No race: it is long, and gpt2-speed.spec.ts runs it.
-  await page.goto("/?app=gpt2-speed");
-  await expect(
-    win("gpt2-speed").getByRole("button", { name: "Race them" }),
-  ).toBeVisible({ timeout: 30_000 });
-  await fadedIn(win("gpt2-speed"));
+  await fakeGpt2(page);
+  await page.goto("/?app=gpt2-chat");
+  await expect(win("gpt2-chat").getByRole("textbox")).toBeVisible({
+    timeout: 30_000,
+  });
+  await fadedIn(win("gpt2-chat"));
 });
