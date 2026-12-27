@@ -2,8 +2,9 @@
 import { execFileSync } from "node:child_process";
 import { constants } from "node:os";
 
-export const docker = (args: string[]): string => {
+export const docker = (args: string[], env = process.env): string => {
   const options = {
+    env,
     encoding: "utf8" as const,
     stdio: ["ignore" as const, "pipe" as const, "pipe" as const],
     // Its own process group, so that Ctrl+C does not stop Docker's client half
