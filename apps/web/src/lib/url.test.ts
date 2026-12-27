@@ -13,6 +13,10 @@ describe("handleOf and bareUrl", () => {
     expect(handleOf("https://github.com")).toBe("github.com");
   });
 
+  it("takes the last segment of a URL that does not parse, too", () => {
+    expect(handleOf("github.com/Zed/")).toBe("Zed");
+  });
+
   it("drops a leading www. and nothing that only starts like it", () => {
     expect(bareUrl("https://www.linkedin.com/in/x/")).toBe("linkedin.com/in/x");
     expect(bareUrl("https://wwwx.dev")).toBe("wwwx.dev");

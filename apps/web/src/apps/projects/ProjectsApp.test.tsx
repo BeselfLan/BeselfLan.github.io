@@ -660,10 +660,8 @@ describe("ProjectsApp detail panel", () => {
     }
   });
 
-  it("never adds a second heading that matches /Projects/", () => {
-    // registry.test.ts looks the app's heading up by /Projects/. A title or a
-    // panel subheading with that word would break it for that entry. The media
-    // never settles here, so no state is set after a test step.
+  it("opens the panel for every entry, with one Projects heading", () => {
+    // The media never settles here, so no state is set after a test step.
     const { api } = makeApi(staticContent, () => new Promise(() => {}));
     for (const entry of staticContent.entries()) {
       const { container, unmount } = render(ui(api, { item: entry.id }));

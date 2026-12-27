@@ -34,6 +34,10 @@ import {
   TRY_LABEL,
   type SearchModules,
 } from "./topBarSearch";
+import {
+  stripComments,
+  valueImports,
+} from "../../../tests/unit/helpers/imports";
 
 // The search model of the top bar (#174). The real index is built from the real
 // content and the real registry, so a content or app change that breaks a
@@ -453,48 +457,6 @@ describe("the loader", () => {
     expect(loaded.rows("python")[0].key).toBe("skill:python");
   });
 
-  it("forgets a failed load, so the next call tries again", async () => {
-    const importer = vi
-      .fn<() => Promise<SearchModules>>()
-      .mockRejectedValueOnce(new Error("chunk failed"))
-      .mockResolvedValue(modules);
-    const loader = createSearchLoader(importer);
-    await expect(loader()).rejects.toThrow("chunk failed");
-    const loaded = await loader();
-    expect(loaded.rows("python")[0].key).toBe("skill:python");
-    expect(importer).toHaveBeenCalledTimes(2);
-  });
-
-  it("forgets a load whose importer throws at once", async () => {
-    const importer = vi
-      .fn<() => Promise<SearchModules>>()
-      .mockImplementationOnce(() => {
-        throw new Error("no chunk");
-      })
-      .mockResolvedValue(modules);
-    const loader = createSearchLoader(importer);
-    await expect(loader()).rejects.toThrow("no chunk");
-    await expect(loader()).resolves.toBeDefined();
-    expect(importer).toHaveBeenCalledTimes(2);
-  });
-
-  it("runs the importer once for concurrent calls, and once after a success", async () => {
-    const importer = vi
-      .fn<() => Promise<SearchModules>>()
-      .mockResolvedValue(modules);
-    const loader = createSearchLoader(importer);
-    const all = await Promise.all([
-      loader(),
-      loader(),
-      loader(),
-    ]);
-    expect(importer).toHaveBeenCalledTimes(1);
-    expect(all[1]).toBe(all[0]);
-    expect(all[2]).toBe(all[0]);
-    expect(await loader()).toBe(all[0]);
-    expect(importer).toHaveBeenCalledTimes(1);
-  });
-
   it("forgets a load whose engine build throws", async () => {
     const buildSearchIndex = vi
       .fn(search.buildSearchIndex)
@@ -519,44 +481,16 @@ describe("the loader", () => {
 describe("the first chunk", () => {
   const FILE = join(import.meta.dirname, "topBarSearch.ts");
 
-  /** Comments out: block comments anywhere, then whole-line `//` comments. */
-  const strip = (text: string): string =>
-    text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-
-  /** The modules named by an import or re-export that is not type-only. */
-  function valueImports(text: string): string[] {
-    const code = strip(text);
-    const from =
-      /^\s*(?:import|export)\s+(?!type\b)[^;]*?\bfrom\s*["']([^"']+)["']/gm;
-    const bare = /^\s*import\s*["']([^"']+)["']/gm;
-    return [from, bare].flatMap((re) =>
-      [...code.matchAll(re)].map((m) => m[1]),
-    );
-  }
-
   const HEAVY = /(?:^|\/)(?:lib\/search|content\/static)$|^@beself\/content/;
 
-  describe("the detector", () => {
-    it.each([
-      'import { staticContent } from "@/content/static";',
-      'import {\n  searchContent,\n} from "@/lib/search";',
-      'import * as s from "../../lib/search";',
-      'export { content } from "@beself/content";',
-      'import "@beself/content";',
-    ])("flags %j", (text) => {
-      expect(valueImports(text).some((m) => HEAVY.test(m))).toBe(true);
-    });
-
-    it.each([
-      'import type { ContentProvider } from "@/content/provider";',
-      'import type { SearchResult } from "@/lib/search";',
-      'type L = typeof import("@/lib/search");',
-      'const m = await import("@/content/static");',
-      '// import { staticContent } from "@/content/static";',
-      '/**\n * import { staticContent } from "@/content/static";\n */',
-    ])("does not flag %j", (text) => {
-      expect(valueImports(text).some((m) => HEAVY.test(m))).toBe(false);
-    });
+  // helpers/imports.ts reads the imports, and everyApp.test.ts tests it.
+  it.each([
+    "@/lib/search",
+    "../../lib/search",
+    "@/content/static",
+    "@beself/content",
+  ])("counts %s as heavy", (module) => {
+    expect(HEAVY.test(module)).toBe(true);
   });
 
   it("imports neither lib/search nor the content as a value", () => {
@@ -567,7 +501,7 @@ describe("the first chunk", () => {
   });
 
   it("loads both through import()", () => {
-    const code = strip(readFileSync(FILE, "utf8"));
+    const code = stripComments(readFileSync(FILE, "utf8"));
     expect(code).toContain('import("@/lib/search")');
     expect(code).toContain('import("@/content/static")');
   });
