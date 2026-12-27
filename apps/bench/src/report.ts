@@ -45,7 +45,7 @@ export const show = (key: string, value: number): string =>
     : Math.round(value).toLocaleString("en-US");
 
 /** One figure as a cell; empty when the target does not have it. */
-function figure(samples: Samples, key: string): string {
+export function figure(samples: Samples, key: string): string {
   const values = valuesOf(samples, key);
   if (values.length === 0) return "";
   const [mid, low, high] = [
@@ -99,7 +99,7 @@ function rows(apps: AppInfo[]): Row[] {
   ];
 }
 
-const markdown = (table: string[][]): string =>
+export const markdown = (table: string[][]): string =>
   [table[0], table[0].map(() => "---"), ...table.slice(1)]
     .map((row) => `| ${row.join(" | ")} |`)
     .join("\n");
