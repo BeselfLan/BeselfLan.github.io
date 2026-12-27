@@ -11,8 +11,30 @@ export interface Budgets {
 export const BUDGETS: Budgets = {
   processor: "AMD EPYC-Rome Processor",
   limits: {
-    desktop: {},
-    phone: {},
+    desktop: {
+      "load.firstPaintMs": 290,
+      "load.readyMs": 1010,
+      "link.projects.ms": 1150,
+      "link.about.ms": 1150,
+      "open.first.drawnMs": 260,
+      "open.first.seenMs": 260,
+      "open.again.drawnMs": 260,
+      "open.again.seenMs": 260,
+      "load.bytes.scripts": 233 * 1024,
+      "load.bytes.beforeReady": 358 * 1024,
+    },
+    phone: {
+      "load.firstPaintMs": 490,
+      "load.readyMs": 3270,
+      "link.projects.ms": 3620,
+      "link.about.ms": 3600,
+      "open.first.drawnMs": 490,
+      "open.first.seenMs": 490,
+      "open.again.drawnMs": 130,
+      "open.again.seenMs": 230,
+      "load.bytes.scripts": 233 * 1024,
+      "load.bytes.beforeReady": 336 * 1024,
+    },
   },
 };
 
