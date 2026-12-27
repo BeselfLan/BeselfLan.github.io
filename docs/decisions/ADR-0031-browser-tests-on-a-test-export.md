@@ -44,9 +44,9 @@ and twelve tests sat through the real 15 s boot, plus one more in a
 5. **`E2E_SERVER=export`** runs one spec on the test export only, and
    **`E2E_SERVER=dev`** runs every spec on `next dev`, one worker, no build.
 6. **A plan names the one test level that owns each rule** (#228). What node
-   or jsdom can check is owned there, because CI runs `npm run check` and not
-   this suite; a browser test joins the parts or checks what only a browser
-   can: layout, focus, paint and real time.
+   or jsdom can check is owned there, because that is quicker to run and to
+   read; a browser test joins the parts or checks what only a browser can:
+   layout, focus, paint and real time. GitHub runs both levels (ADR-0037).
 
 ### The boot, test by test
 
