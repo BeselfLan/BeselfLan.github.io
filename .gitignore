@@ -4,6 +4,8 @@ out/
 apps/web/build/
 media-src/
 apps/api/media/
+apps/gpt2/build/
+apps/gpt2/weights/
 deploy/media/
 .env*
 !.env.example
