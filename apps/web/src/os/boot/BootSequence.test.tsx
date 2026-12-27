@@ -1166,12 +1166,17 @@ describe("the login stage", () => {
     toDesktop();
     // The default, written out as the precondition, not as a seed.
     expect(useOS.getState().settings.showLogin).toBe(false);
+    register({ id: "notes" });
+    open("notes");
+    const before = windowItems();
     act(() => {
       power.lock();
     });
     expect(notices()).toEqual([expect.objectContaining(LOCK_NOTICE)]);
     expect(stage()).toBe("desktop");
     expect(root()).toBeNull();
+    // Lock did not lock, so it leaves the visitor's windows alone.
+    expect(windowItems()).toEqual(before);
   });
 });
 
