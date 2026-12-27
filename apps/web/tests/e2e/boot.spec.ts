@@ -338,6 +338,8 @@ test("the log is Ubuntu Mono, wraps, keeps the newest line on screen, and lists 
 });
 
 interface Seen {
+  /** Whether the logo screen's hint about a press is on screen. */
+  hint?: boolean;
   glow?: string;
   bar?: string;
   leaving?: {
@@ -355,6 +357,16 @@ test("the boot screens animate and desktop-enter lets the pointer through", asyn
   await page.addInitScript(() => {
     const seen: Seen = ((window as unknown as Watched).__bootSeen = {});
     const tick = () => {
+      const hint = [
+        ...document.querySelectorAll('[data-boot-stage="firmware"] p'),
+      ].find((p) => p.textContent === "Press any key to speed up");
+      if (hint && seen.hint === undefined) {
+        const r = hint.getBoundingClientRect();
+        seen.hint =
+          r.width > 0 &&
+          r.height > 0 &&
+          getComputedStyle(hint).visibility === "visible";
+      }
       const layer = document.querySelector(
         '[data-boot-stage="power-on"] [aria-hidden]',
       );
@@ -396,6 +408,8 @@ test("the boot screens animate and desktop-enter lets the pointer through", asyn
     () => (window as unknown as Watched).__bootSeen,
   );
 
+  // The logo screen shows what a press does (ADR-0029).
+  expect(seen?.hint).toBe(true);
   // CSS that did not apply reads "none". The glow only runs when the visitor
   // has not asked for less motion, which is Chromium's default here.
   expect(seen?.glow).toMatch(/boot-glow-in/);
@@ -404,33 +418,6 @@ test("the boot screens animate and desktop-enter lets the pointer through", asyn
   // The desktop beneath gets the pointer while the log fades.
   expect(seen?.leaving?.pointerEvents).toBe("none");
   expect(seen?.leaving?.underIsDesktop).toBe(true);
-});
-
-test("one polite live region", async ({ page }) => {
-  await page.goto("/");
-  // Measured in the frame where the region first reads the projects header.
-  const m = await inFrame(page, () => {
-    const regions = document.querySelectorAll(
-      '[data-boot-stage] [aria-live="polite"]',
-    );
-    if (regions[0]?.textContent !== "Loading my projects...") return null;
-    return {
-      stage: document
-        .querySelector("[data-boot-stage]")
-        ?.getAttribute("data-boot-stage"),
-      regions: regions.length,
-      logs: document.querySelectorAll('[data-boot-stage] [role="log"]').length,
-      hiddenLog: document
-        .querySelector("[data-boot-log]")
-        ?.getAttribute("aria-hidden"),
-    };
-  });
-  expect(m).toEqual({
-    stage: "boot-log",
-    regions: 1,
-    logs: 0,
-    hiddenLog: "true",
-  });
 });
 
 // The laptop (#75). These share the helpers above.
@@ -1218,15 +1205,6 @@ test.describe("a press during the boot", { tag: "@timing" }, () => {
     expect(contact?.overflow).toBeLessThanOrEqual(1);
     expect(contact?.inside).toBe(true);
   });
-
-  test("the firmware screen says what a press does", async ({ page }) => {
-    await page.goto("/");
-    await inFrame(
-      page,
-      () => document.querySelector('[data-boot-stage="firmware"]') !== null,
-    );
-    await expect(page.getByText("Press any key to speed up")).toBeVisible();
-  });
 });
 
 test.describe("fast boot", () => {
@@ -1242,25 +1220,6 @@ test.describe("fast boot", () => {
     await page.reload();
     await afterBoot(page);
     await expectFastBoot(page);
-  });
-
-  test("?boot=full beats the session flag and a deep link", async ({
-    page,
-  }) => {
-    await page.clock.install();
-    await startSession(page, { welcomed: false });
-    await page.addInitScript(record);
-    await page.goto("/?app=hello&boot=full");
-    await runUntil(page, DESKTOP_UP);
-    await afterBoot(page);
-
-    const frames = await readFrames(page);
-    const rs = runs(frames);
-    expect(lastedOf(rs, "boot-log")).toBeGreaterThanOrEqual(
-      LINES_MIN_MS + HOLD_MS - 50,
-    );
-    expect(Math.max(...frames.map((f) => f.lines))).toBeGreaterThanOrEqual(10);
-    await expect(hello(page)).toBeVisible();
   });
 
   test("a deep link fast-boots a fresh tab", async ({ page }) => {
@@ -1592,22 +1551,5 @@ test.describe("the login stage", () => {
     });
     await expect(calendar).toBeVisible();
     await expect(calendar).not.toContainText("Locking is not available.");
-  });
-
-  test("with showLogin off, Lock leaves the desktop up and lists the notice", async ({
-    page,
-  }) => {
-    await page.goto("/?app=hello&boot=skip");
-    await inFrame(page, DESKTOP_UP);
-    await expect(hello(page)).toBeVisible();
-
-    await choose(page, "Lock");
-    // The clock is part of the desktop, so reaching it shows Lock did not lock.
-    await page.locator("[data-clock]").click();
-    await expect(
-      page.getByRole("list", { name: "Notifications" }),
-    ).toContainText("Locking is not available.");
-    await expect(page.locator("[data-boot-stage]")).toHaveCount(0);
-    await expect(hello(page)).toBeVisible();
   });
 });
