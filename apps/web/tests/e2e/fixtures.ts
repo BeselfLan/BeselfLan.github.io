@@ -70,17 +70,19 @@ export async function startSession(
 }
 
 /**
- * Waits for the desktop to show, and then for the boot to finish. The desktop
- * is mounted during desktop-enter while the boot overlay fades for 400 ms, and
- * the stage table accepts Restart and Power Off only from desktop, the one
- * stage where BootSequence renders nothing.
+ * Opens the desktop without the boot's fade (`?boot=skip`), unless `path` names
+ * a boot itself. Then it waits for the desktop to show, and for the boot to
+ * finish. In a fading boot the desktop is mounted during desktop-enter while
+ * the boot overlay fades for 400 ms, and the stage table accepts Restart and
+ * Power Off only from desktop, the one stage where BootSequence renders nothing.
  */
 export async function openDesktop(
   page: Page,
   { path = "/", allowWelcome = false } = {},
 ) {
   await startSession(page, { welcomed: !allowWelcome });
-  await page.goto(path);
+  const skip = `${path}${path.includes("?") ? "&" : "?"}boot=skip`;
+  await page.goto(path.includes("boot=") ? path : skip);
   await expect(page.locator("[data-desktop]")).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("[data-boot-stage]")).toHaveCount(0, {
     timeout: 5_000,

@@ -313,7 +313,7 @@ describe("safety", () => {
     const d = "9".repeat(3);
     expect(phoneShaped("9".repeat(10))).toBe(true);
     expect(phoneShaped([d, d, "9".repeat(4)].join("-"))).toBe(true);
-    for (const sep of ["/", "_", "–"]) {
+    for (const sep of [" ", "/", "_", "–"]) {
       expect(phoneShaped([d, d, "9".repeat(4)].join(sep))).toBe(true);
     }
     // Wide spacing: only the first alternative catches it.

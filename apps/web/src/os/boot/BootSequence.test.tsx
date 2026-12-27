@@ -798,6 +798,20 @@ describe("the first press speeds the boot up (ADR-0029)", () => {
     expect(stage()).toBe("desktop-enter");
   });
 
+  it("presses work in the boot after a Restart", () => {
+    render(<BootSequence />);
+    toDesktop();
+    act(() => os.boot.restart());
+    walk(600);
+    walk(300);
+    walk(500);
+    expect(stage()).toBe("boot-log");
+    press.key();
+    expect(boot().hurried).toBe(true);
+    press.key();
+    expect(stage()).toBe("desktop-enter");
+  });
+
   it("a hurried log still stops at the login card", () => {
     os.settings.update({ showLogin: true });
     toLineFive();
@@ -1166,12 +1180,17 @@ describe("the login stage", () => {
     toDesktop();
     // The default, written out as the precondition, not as a seed.
     expect(useOS.getState().settings.showLogin).toBe(false);
+    register({ id: "notes" });
+    open("notes");
+    const before = windowItems();
     act(() => {
       power.lock();
     });
     expect(notices()).toEqual([expect.objectContaining(LOCK_NOTICE)]);
     expect(stage()).toBe("desktop");
     expect(root()).toBeNull();
+    // Lock did not lock, so it leaves the visitor's windows alone.
+    expect(windowItems()).toEqual(before);
   });
 });
 

@@ -1,4 +1,5 @@
 import { content } from "@beself/content";
+import { listedSkills } from "../unit/helpers/listed";
 import { expect, fadedIn, test, type Page } from "./fixtures";
 import { expectNoSeriousAxe } from "./axe";
 
@@ -61,12 +62,14 @@ async function centreOf(page: Page, id: string) {
   return point;
 }
 
-const PRACTICES = [
-  "Object Oriented Programming",
-  "Agile development",
-  "REST API design",
-  "Google OAuth / JWT",
-];
+// The skills come from the content, in its order, so a new one breaks nothing
+// here (#228). The practices are chips in the footer and have no icon.
+const emblems = listedSkills((s) => s.category !== "practice");
+const tools = listedSkills((s) => s.category === "tool");
+const PRACTICES = listedSkills((s) => s.category === "practice").map(
+  (s) => s.name,
+);
+const [firstSkill, secondSkill] = emblems;
 
 test("a deep link opens Skills on All", async ({ page }) => {
   await openSkills(page);
@@ -74,14 +77,17 @@ test("a deep link opens Skills on All", async ({ page }) => {
   for (const other of ["Languages", "Frameworks", "Libraries", "Tools"]) {
     await expect(chip(page, other)).toHaveAttribute("aria-pressed", "false");
   }
-  await expect(icons(page)).toHaveCount(46);
-  await expect(icons(page).first()).toHaveAttribute("data-skill-id", "python");
+  await expect(icons(page)).toHaveCount(emblems.length);
+  await expect(icons(page).first()).toHaveAttribute(
+    "data-skill-id",
+    firstSkill.id,
+  );
   await expect(icons(page).last()).toHaveAttribute(
     "data-skill-id",
-    "sharepoint",
+    emblems.at(-1)!.id,
   );
   await expect(win(page).locator("[data-selected]")).toHaveCount(0);
-  // The four practices are toggle chips in the footer, none of them pressed.
+  // The practices are toggle chips in the footer, none of them pressed.
   const practices = win(page).getByRole("group", { name: "Practices" });
   for (const name of PRACTICES) {
     await expect(
@@ -89,18 +95,23 @@ test("a deep link opens Skills on All", async ({ page }) => {
     ).toHaveAttribute("aria-pressed", "false");
   }
   // Every emblem is drawn (no image to fail).
-  await expect(win(page).locator("[data-skill-icon]")).toHaveCount(46);
+  await expect(win(page).locator("[data-skill-icon]")).toHaveCount(
+    emblems.length,
+  );
 });
 
 test("tab Tools reduces the icon count", async ({ page }) => {
   await openSkills(page);
-  await expect(icons(page)).toHaveCount(46);
+  await expect(icons(page)).toHaveCount(emblems.length);
   await chip(page, "Tools").click();
   await expect(chip(page, "Tools")).toHaveAttribute("aria-pressed", "true");
-  await expect(icons(page)).toHaveCount(17);
-  await expect(icons(page).first()).toHaveAttribute("data-skill-id", "git");
+  await expect(icons(page)).toHaveCount(tools.length);
+  await expect(icons(page).first()).toHaveAttribute(
+    "data-skill-id",
+    tools[0].id,
+  );
   await chip(page, "All").click();
-  await expect(icons(page)).toHaveCount(46);
+  await expect(icons(page)).toHaveCount(emblems.length);
 });
 
 test("every icon sits inside the stage", async ({ page }) => {
@@ -183,20 +194,22 @@ test("keyboard", async ({ page }) => {
   await openSkills(page);
   const stop = win(page).locator('[data-skill-id][tabindex="0"]');
   await expect(stop).toHaveCount(1);
-  await expect(stop).toHaveAttribute("data-skill-id", "python");
+  await expect(stop).toHaveAttribute("data-skill-id", firstSkill.id);
   await stop.focus();
-  await expect(icon(page, "python")).toBeFocused();
+  await expect(icon(page, firstSkill.id)).toBeFocused();
 
   await page.keyboard.press("ArrowRight");
-  await expect(icon(page, "java")).toBeFocused();
-  await expect(stop).toHaveAttribute("data-skill-id", "java");
+  await expect(icon(page, secondSkill.id)).toBeFocused();
+  await expect(stop).toHaveAttribute("data-skill-id", secondSkill.id);
 
   await page.keyboard.press("Enter");
-  await expect(icon(page, "java")).toHaveAttribute("data-selected", "");
+  await expect(icon(page, secondSkill.id)).toHaveAttribute("data-selected", "");
   await expect(win(page).locator("[data-selected]")).toHaveCount(1);
 
   // The label is the name, and shows with the focus ring.
-  await expect(icon(page, "java")).toHaveAccessibleName("Java");
+  await expect(icon(page, secondSkill.id)).toHaveAccessibleName(
+    secondSkill.name,
+  );
 
   await page.keyboard.press("End");
   await expect(icons(page).last()).toBeFocused();
@@ -216,9 +229,26 @@ test("an item and a tab link press the tab and select the item", async ({
 }) => {
   await openSkills(page, "&item=git&tab=tool");
   await expect(chip(page, "Tools")).toHaveAttribute("aria-pressed", "true");
-  await expect(icons(page)).toHaveCount(17);
+  await expect(icons(page)).toHaveCount(tools.length);
   await expect(icon(page, "git")).toHaveAttribute("data-selected", "");
 });
+
+/**
+ * The icons that reach behind the panel. While the panel is still sliding in,
+ * its edge is not where it will be, so this answers that it is sliding.
+ */
+const iconsBehindPanel = (page: Page) =>
+  page.evaluate(() => {
+    const root = document.querySelector('[data-window-id="skills"]')!;
+    const panel = root.querySelector("[data-skill-panel]")!;
+    if (panel.getAnimations().some((a) => a.playState !== "finished")) {
+      return ["the panel is sliding"];
+    }
+    const left = panel.getBoundingClientRect().left;
+    return [...root.querySelectorAll("[data-skill-id]")]
+      .filter((el) => el.getBoundingClientRect().right > left + 2)
+      .map((el) => el.getAttribute("data-skill-id"));
+  });
 
 test("click Python opens the panel, the wall clears it, Escape closes it @dev", async ({
   page,
@@ -239,22 +269,10 @@ test("click Python opens the panel, the wall clears it, Escape closes it @dev", 
   await expect(panel(page)).toContainText(python.howIUsedIt!);
   await expect(icon(page, "python")).toHaveAttribute("aria-expanded", "true");
 
-  // The wall has had 1.5 s of frames to push every icon out from behind the
-  // panel (the world moves on every frame, so wait on the page's own frames).
-  const t = await page.evaluate(() => performance.now());
-  await page.waitForFunction((t0) => performance.now() - t0 >= 1500, t, {
-    polling: "raf",
-  });
-  const behind = await page.evaluate(() => {
-    const root = document.querySelector('[data-window-id="skills"]')!;
-    const left = root
-      .querySelector("[data-skill-panel]")!
-      .getBoundingClientRect().left;
-    return [...root.querySelectorAll("[data-skill-id]")]
-      .filter((el) => el.getBoundingClientRect().right > left + 2)
-      .map((el) => el.getAttribute("data-skill-id"));
-  });
-  expect(behind).toEqual([]);
+  // The wall pushes every icon out from behind the panel.
+  await expect
+    .poll(() => iconsBehindPanel(page), { timeout: 5_000 })
+    .toEqual([]);
 
   // Escape is the app's only while DOM focus is inside it. Chromium focuses a
   // button on mousedown and the stage does not prevent that, so the icon that
@@ -291,13 +309,13 @@ test("list view shows the same skills as cards @dev", async ({ page }) => {
   await expect(win(page).locator("[data-skills-stage]")).toHaveCount(0);
 
   const cards = win(page).locator("[data-skill-cards] [data-skill-card]");
-  await expect(cards).toHaveCount(46);
+  await expect(cards).toHaveCount(emblems.length);
   await chip(page, "Tools").click();
-  await expect(cards).toHaveCount(17);
-  await expect(cards.first()).toHaveAttribute("data-skill-card", "git");
+  await expect(cards).toHaveCount(tools.length);
+  await expect(cards.first()).toHaveAttribute("data-skill-card", tools[0].id);
   await expect(
     win(page).locator("[data-skill-practices] [data-skill-card]"),
-  ).toHaveCount(4);
+  ).toHaveCount(PRACTICES.length);
 
   await win(page).locator('[data-skill-card="git"]').click();
   await expect(
@@ -474,10 +492,10 @@ test.describe("a phone", () => {
     await test.step("the list view and the tabs still work", async () => {
       await win(page).getByRole("button", { name: "List view" }).click();
       const cards = win(page).locator("[data-skill-cards] [data-skill-card]");
-      await expect(cards).toHaveCount(46);
+      await expect(cards).toHaveCount(emblems.length);
       // Playwright scrolls Tools into view first: it starts past the group.
       await chip(page, "Tools").click();
-      await expect(cards).toHaveCount(17);
+      await expect(cards).toHaveCount(tools.length);
       await expect(chip(page, "Tools")).toHaveAttribute("aria-pressed", "true");
     });
   });

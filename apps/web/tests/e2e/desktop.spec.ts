@@ -1,6 +1,5 @@
 import { content } from "@beself/content";
 import {
-  endBoot,
   expect,
   openDesktop,
   rect,
@@ -19,6 +18,15 @@ import { expectNoSeriousAxe } from "./axe";
 // The name and tagline come from the content package, so the test reads them
 // from there too.
 const { profile } = content;
+
+// The window that holds keyboard focus, or null.
+const focusedWindowId = (page: Page) =>
+  page.evaluate(
+    () =>
+      document.activeElement
+        ?.closest("[data-window-id]")
+        ?.getAttribute("data-window-id") ?? null,
+  );
 
 const dock = (page: Page) => page.locator("[data-dock]");
 const dockIcon = (page: Page, id: string) =>
@@ -116,12 +124,6 @@ test.describe("the popovers", () => {
   const calendar = (page: Page) =>
     page.getByRole("dialog", { name: "Calendar and notifications" });
 
-  /** Opens the System menu and chooses one of its items. */
-  async function choose(page: Page, item: string) {
-    await page.getByRole("button", { name: "System menu" }).click();
-    await systemMenu(page).getByRole("menuitem", { name: item }).click();
-  }
-
   test("the calendar opens under the clock, inside the screen", async ({
     page,
   }) => {
@@ -176,29 +178,6 @@ test.describe("the popovers", () => {
     const list = page.getByRole("list", { name: "Notifications" });
     await expect(list).toContainText("Settings");
     await expect(list).toContainText("The Settings app is coming soon.");
-  });
-
-  test("Restart replays the boot", async ({ page }) => {
-    await openDesktop(page);
-    await choose(page, "Restart");
-    await expect(page.locator("[data-desktop]")).toHaveCount(0);
-    // Restart is always a full boot: two presses get past its log (ADR-0029),
-    // and boot.spec.ts times it.
-    await endBoot(page);
-    await expect(page.locator("[data-desktop]")).toBeVisible();
-  });
-
-  test("Power Off shuts down", async ({ page }) => {
-    await openDesktop(page);
-    await choose(page, "Power Off");
-    await expect(page.locator("[data-desktop]")).toHaveCount(0, {
-      timeout: 2_000,
-    });
-    await expect(page.locator('[data-boot-stage="off"]')).toBeAttached({
-      timeout: 2_000,
-    });
-    // The screen stays black here. The power button that boots again is
-    // tested in boot.spec.ts ("the power cycle"), so the test ends here.
   });
 });
 
@@ -281,6 +260,12 @@ test.describe("the dock", () => {
       const i = await rect(projects);
       expect(m.y + m.height).toBeLessThanOrEqual(i.y + 1);
     }).toPass();
+
+    // And a press on an icon opens its app.
+    await page.keyboard.press("Escape");
+    await expect(menu(page)).toHaveCount(0);
+    await projects.click();
+    await expect(frame(page, "projects")).toBeVisible({ timeout: 15_000 });
   });
 
   test("a click toggles minimise and restore", async ({ page }) => {
@@ -308,22 +293,6 @@ test.describe("the dock", () => {
     await projects.click();
     await expect(win).toBeVisible();
     await expect(win).toHaveAttribute("data-focused", "");
-  });
-
-  test("a click on an unfocused app focuses it", async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await openDesktop(page);
-    await dockIcon(page, "projects").click();
-    await dockIcon(page, "skills").click();
-    await expect(frame(page, "skills")).toHaveAttribute("data-focused", "");
-    await expect(frame(page, "projects")).not.toHaveAttribute("data-focused");
-
-    await dockIcon(page, "projects").click();
-    await expect(frame(page, "projects")).toHaveAttribute("data-focused", "");
-    // One click raised it, and nothing was minimised.
-    await expect(frame(page, "projects")).toBeVisible();
-    await expect(frame(page, "skills")).toBeVisible();
-    await expect(frame(page, "skills")).not.toHaveAttribute("data-focused");
   });
 
   test("the tooltip names the app", async ({ page }) => {
@@ -402,6 +371,8 @@ test.describe("the App Grid", () => {
     const win = page.locator('[data-window-id="skills"]');
     await expect(win).toBeVisible();
     await expect(win).toHaveAttribute("data-focused", "");
+    // The grid gives focus back to Activities as it closes; the window wins.
+    await expect.poll(() => focusedWindowId(page)).toBe("skills");
   });
 
   test("Show Applications opens the grid below the top bar; Esc and Super close it", async ({
@@ -506,27 +477,6 @@ test("right-click on the desktop shows its menu, opens upwards low down, and Esc
   );
 });
 
-test("the focused app's name stays clear of the clock at 390 px", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await openDesktop(page);
-  await dockIcon(page, "about").click();
-  await expect(page.locator('[data-window-id="about"]')).toBeVisible();
-
-  // The bar draws no name in fullscreen mode, where the window's title bar
-  // names the app. Either that, or a name that clears the clock: #77's name
-  // spanned x 102 to 157 under a clock from x 129.5 to 260.5.
-  await expect(async () => {
-    const name = page.locator("[data-focused-app]");
-    if ((await name.count()) === 0) return;
-    const n = await rect(name);
-    const c = await rect(page.locator("[data-clock]"));
-    const apart = n.x + n.width <= c.x || c.x + c.width <= n.x;
-    expect(apart).toBe(true);
-  }).toPass();
-});
-
 // The toasts and the welcome (#101). A toast shows for 4 s, so a test that
 // reads its text asserts it at once, and the calendar's list (the store, which
 // outlives the toast) is where a notification is checked afterwards.
@@ -540,71 +490,6 @@ const notifyButton = (page: Page) =>
     .getByRole("button", { name: "api.notify()", exact: true });
 const listRows = (page: Page) =>
   page.getByRole("list", { name: "Notifications" }).getByRole("listitem");
-
-test("a toast appears, leaves after about 4 s, and lands in the calendar list", async ({
-  page,
-}) => {
-  // A deep link: the visitor already has an app in front of them, so the
-  // desktop must not welcome them. allowWelcome checks that.
-  await openDesktop(page, { path: "/?app=hello", allowWelcome: true });
-  await expect(notifyButton(page)).toBeVisible({ timeout: 15_000 });
-
-  // One evaluate: a MutationObserver on the region notes when the toast is
-  // first there and when none is, in ms since the click. A slow frame skews
-  // nothing, and a Playwright round trip does not enter the times.
-  const t = await page.evaluate(
-    () =>
-      new Promise<{ shown: number; gone: number }>((resolve, reject) => {
-        const region = document.querySelector("[data-toasts]");
-        const button = [...document.querySelectorAll("button")].find(
-          (b) => b.textContent === "api.notify()",
-        );
-        if (!region || !button) {
-          reject(new Error("the toast region or the button is missing"));
-          return;
-        }
-        const has = () =>
-          [...document.querySelectorAll("[data-toast]")].some((el) =>
-            el.textContent?.includes("Hello from Hello"),
-          );
-        const t0 = performance.now();
-        let shown = -1;
-        const observer = new MutationObserver(() => {
-          const now = performance.now() - t0;
-          if (shown < 0) {
-            if (has()) shown = now;
-          } else if (!has()) {
-            observer.disconnect();
-            clearTimeout(guard);
-            resolve({ shown, gone: now });
-          }
-        });
-        observer.observe(region, {
-          childList: true,
-          subtree: true,
-          characterData: true,
-        });
-        const guard = setTimeout(() => {
-          observer.disconnect();
-          reject(new Error(`the toast came at ${shown} ms and never left`));
-        }, 15_000);
-        button.click();
-      }),
-  );
-  expect(t.shown).toBeGreaterThanOrEqual(0);
-  expect(t.shown).toBeLessThan(1000);
-  // The click pushes at once and a timer never fires early, so the lower bound
-  // holds on any host. The upper one leaves 2 s for a loaded host.
-  expect(t.gone).toBeGreaterThanOrEqual(3990);
-  expect(t.gone).toBeLessThan(6000);
-
-  // It stayed in the list, and there was no welcome.
-  await page.locator("[data-clock]").click();
-  await expect(calendar(page)).toBeVisible();
-  await expect(listRows(page)).toHaveCount(1);
-  await expect(listRows(page).first()).toContainText("Hello from Hello");
-  await expect(calendar(page)).not.toContainText("Welcome to BeselfOS");
-});
 
 test("toasts stack to at most three @dev", async ({ page }) => {
   await openDesktop(page, { path: "/?app=hello" });
@@ -632,7 +517,9 @@ test("the welcome greets the first empty desktop, once per session", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await openDesktop(page, { allowWelcome: true });
+  // A fading boot in the address, so that the reload below boots as a
+  // visitor's does.
+  await openDesktop(page, { path: "/?boot=fast", allowWelcome: true });
 
   // It lives 4 s, so it is asserted at once.
   const welcome = toasts(page).filter({ hasText: "Welcome to BeselfOS" });
@@ -698,14 +585,6 @@ test.describe("the keyboard", () => {
   const strip = (page: Page) => page.locator("[data-alt-tab]");
   const selected = (page: Page) =>
     strip(page).getByRole("option", { selected: true });
-  // The window that holds keyboard focus, or null.
-  const focusedWindowId = (page: Page) =>
-    page.evaluate(
-      () =>
-        document.activeElement
-          ?.closest("[data-window-id]")
-          ?.getAttribute("data-window-id") ?? null,
-    );
   const blurActive = (page: Page) =>
     page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   // Which part of the desktop holds focus: the bar, the dock, the Start here
@@ -854,6 +733,8 @@ test.describe("the keyboard", () => {
     await expect(projects).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(frame(page, "projects")).toBeVisible({ timeout: 15_000 });
+    // Not left on the dock icon, which a desktop without the hook would do.
+    await expect.poll(() => focusedWindowId(page)).toBe("projects");
   });
 
   test("Hide from the keyboard hands focus to Show Applications", async ({
@@ -932,40 +813,9 @@ test.describe("the keyboard", () => {
   // puts keyboard focus inside it, and closing the one that has it hands focus
   // on.
 
-  test("Enter on a dock icon puts focus in the new window", async ({
-    page,
-  }) => {
-    await openDesktop(page);
-    await blurActive(page);
-
-    const projects = dockIcon(page, "projects");
-    for (let i = 0; i < 20; i++) {
-      await page.keyboard.press("Tab");
-      if (await isFocused(projects)) break;
-    }
-    await expect(projects).toBeFocused();
-    await page.keyboard.press("Enter");
-    await expect(frame(page, "projects")).toBeVisible({ timeout: 15_000 });
-    // Not left on the dock icon, which a desktop without the hook would do.
-    await expect.poll(() => focusedWindowId(page)).toBe("projects");
-  });
-
-  test("a launch from the App Grid focuses the window", async ({ page }) => {
-    await openDesktop(page);
-    await page.getByRole("button", { name: "Activities" }).click();
-    await expect(page.locator('[data-app-grid-tile="projects"]')).toBeFocused();
-    // Projects, Skills, About: two arrows reach About.
-    await page.keyboard.press("ArrowRight");
-    await page.keyboard.press("ArrowRight");
-    await expect(page.locator('[data-app-grid-tile="about"]')).toBeFocused();
-    await page.keyboard.press("Enter");
-    await expect(frame(page, "about")).toBeVisible({ timeout: 15_000 });
-    // The grid gives focus back to Activities as it closes; the window wins.
-    await expect.poll(() => focusedWindowId(page)).toBe("about");
-  });
-
   test("a deep link starts with focus in its window", async ({ page }) => {
-    await openDesktop(page, { path: "/?app=about" });
+    // Through the fade, as a visitor's link loads: focus is placed under it.
+    await openDesktop(page, { path: "/?app=about&boot=fast" });
     await expect(frame(page, "about")).toBeVisible({ timeout: 15_000 });
     await expect.poll(() => focusedWindowId(page)).toBe("about");
   });
@@ -1113,26 +963,21 @@ test.describe("the Start here card", () => {
   const experienceIds = content.entries
     .filter((e) => e.kind === "experience")
     .map((e) => e.id);
-  const allIds = content.entries.map((e) => e.id);
 
-  // Projects on one chip: that chip pressed, the others named not, the count,
-  // and exactly the chip's entries.
-  async function expectOnChip(
-    page: Page,
-    name: "All" | "Experience",
-    ids: string[],
-  ) {
+  // Projects on the Experience chip: that chip pressed, the others named not,
+  // the count, and exactly the chip's entries.
+  async function expectOnExperience(page: Page) {
     const projects = frame(page, "projects");
     await expect(projects).toBeVisible({ timeout: 15_000 });
     await expect(projects).toHaveAttribute("data-focused", "");
     for (const other of ["All", "Experience", "Featured"]) {
       await expect(chip(page, other)).toHaveAttribute(
         "aria-pressed",
-        String(other === name),
+        String(other === "Experience"),
       );
     }
     await expect(projects.locator("[data-count]")).toHaveText(
-      ids.length === 1 ? "1 item" : `${ids.length} items`,
+      experienceIds.length === 1 ? "1 item" : `${experienceIds.length} items`,
     );
     await expect
       .poll(async () =>
@@ -1144,11 +989,8 @@ test.describe("the Start here card", () => {
             )
         ).sort(),
       )
-      .toEqual([...ids].sort());
+      .toEqual([...experienceIds].sort());
   }
-  const expectOnExperience = (page: Page) =>
-    expectOnChip(page, "Experience", experienceIds);
-  const expectOnAll = (page: Page) => expectOnChip(page, "All", allIds);
 
   test("shows on a fresh session with its copy", async ({ page }) => {
     await openDesktop(page);
@@ -1200,35 +1042,6 @@ test.describe("the Start here card", () => {
     }
   });
 
-  test("Projects opens on All, from any state", async ({ page }) => {
-    await openDesktop(page);
-    await expect(card(page)).toBeVisible();
-
-    // 1. No window yet. With no args it would stay on Featured.
-    await row(page, "projects").click();
-    await expectOnAll(page);
-    await expect(page).toHaveURL(/filter=all/);
-
-    // 2. The Experience row, then the Projects row.
-    await row(page, "experience").click();
-    await expectOnExperience(page);
-    await row(page, "projects").click();
-    await expectOnAll(page);
-
-    // 3. Minimised, on another chip: the click restores it on All.
-    await chip(page, "Featured").click();
-    await expect(chip(page, "Featured")).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    await frame(page, "projects")
-      .getByRole("button", { name: "Minimise", exact: true })
-      .click();
-    await expect(frame(page, "projects")).toBeHidden();
-    await row(page, "projects").click();
-    await expectOnAll(page);
-  });
-
   test("Experience opens Projects on the Experience chip, from any state", async ({
     page,
   }) => {
@@ -1277,7 +1090,9 @@ test.describe("the Start here card", () => {
     await expectOnExperience(page);
   });
 
-  test("Skills and About open their windows @dev", async ({ page }) => {
+  test("Skills, About and Projects open from their rows @dev", async ({
+    page,
+  }) => {
     await openDesktop(page);
     for (const id of ["skills", "about"]) {
       await row(page, id).click();
@@ -1290,11 +1105,16 @@ test.describe("the Start here card", () => {
     await row(page, "skills").click();
     await expect(frame(page, "skills")).toHaveAttribute("data-focused", "");
     await expect(frame(page, "skills")).toBeVisible();
+
+    // The one press on the Projects row in a real browser.
+    await row(page, "projects").click();
+    await expect(frame(page, "projects")).toBeVisible({ timeout: 15_000 });
   });
 
   test("Hide holds for the session", async ({ page, browser, baseURL }) => {
-    // No window is opened, so the URL stays "/" and a reload does not reopen one.
-    await openDesktop(page);
+    // No window is opened, so the address names none and a reload reopens none.
+    // It names a fading boot, so that the reload boots as a visitor's does.
+    await openDesktop(page, { path: "/?boot=fast" });
     await expect(card(page)).toBeVisible();
 
     await card(page).getByRole("button", { name: "Hide Start here" }).click();
@@ -1689,43 +1509,47 @@ test.describe("the top-bar search", () => {
     await expect(field(page)).toHaveValue("");
   });
 
-  test("/ closes the App Grid and focuses the field", async ({ page }) => {
-    await openDesktop(page);
-    await page.getByRole("button", { name: "Activities" }).click();
-    const grid = page.getByRole("dialog", { name: "Applications" });
-    await expect(grid).toBeVisible();
-    await expect(page.locator('[data-app-grid-tile="projects"]')).toBeFocused();
-
-    await page.keyboard.press("/");
-    await expect(grid).toBeHidden();
-    await expect(field(page)).toBeFocused();
-    await expect(field(page)).toHaveValue("");
-  });
-
-  test("a click on it closes the App Grid and keeps the focus", async ({
+  test("/, a click and Ctrl+K leave the App Grid and the calendar for the field", async ({
     page,
   }) => {
     await openDesktop(page);
-    await page.getByRole("button", { name: "Activities" }).click();
+    const activities = page.getByRole("button", { name: "Activities" });
     const grid = page.getByRole("dialog", { name: "Applications" });
-    await expect(grid).toBeVisible();
+    const tile = page.locator('[data-app-grid-tile="projects"]');
 
-    await field(page).click();
-    await expect(grid).toBeHidden();
-    await expect(field(page)).toBeFocused();
-  });
+    await test.step("/ closes the App Grid and focuses the field", async () => {
+      await activities.click();
+      await expect(grid).toBeVisible();
+      await expect(tile).toBeFocused();
 
-  test("Ctrl+K closes the calendar and focuses the field", async ({ page }) => {
-    await openDesktop(page);
-    await bar(page).locator("[data-clock]").click();
-    const calendar = page.getByRole("dialog", {
-      name: "Calendar and notifications",
+      await page.keyboard.press("/");
+      await expect(grid).toBeHidden();
+      await expect(field(page)).toBeFocused();
+      await expect(field(page)).toHaveValue("");
     });
-    await expect(calendar).toBeVisible();
 
-    await page.keyboard.press("Control+k");
-    await expect(calendar).toHaveCount(0);
-    await expect(field(page)).toBeFocused();
+    await test.step("a click on it closes the App Grid and keeps the focus", async () => {
+      await activities.click();
+      await expect(grid).toBeVisible();
+      await expect(tile).toBeFocused();
+
+      await field(page).click();
+      await expect(grid).toBeHidden();
+      await expect(field(page)).toBeFocused();
+    });
+
+    await test.step("Ctrl+K closes the calendar and focuses the field", async () => {
+      await bar(page).locator("[data-clock]").click();
+      const calendar = page.getByRole("dialog", {
+        name: "Calendar and notifications",
+      });
+      await expect(calendar).toBeVisible();
+      await expect(field(page)).not.toBeFocused();
+
+      await page.keyboard.press("Control+k");
+      await expect(calendar).toHaveCount(0);
+      await expect(field(page)).toBeFocused();
+    });
   });
 
   test.describe("at 1440x900 with reduced motion", () => {

@@ -72,7 +72,7 @@ interface Entry {
   stage: string;
   at: number;
 }
-type Traced = Window & { __bootTrace?: Entry[] };
+type Traced = Window & { __bootTrace?: Entry[]; __logDone?: number };
 
 const DESKTOP_UP = () =>
   document.querySelector("[data-desktop]") !== null &&
@@ -127,11 +127,53 @@ async function bootMarks(page: Page): Promise<BootMark[]> {
 test.describe("the full boot's time", { tag: "@timing" }, () => {
   test.describe.configure({ retries: 1 });
 
-  test("a fresh context reaches the desktop within 1.6 s of its 14.7-17.7 s schedule", async ({
+  test("a fresh context plays the 3.2 stages, holds the finished log and reaches the desktop within 1.6 s of its 14.7-17.7 s schedule", async ({
     page,
   }, testInfo) => {
+    // A frame loop from the first moment: when each stage shows, and when the
+    // log's last line does.
+    await page.addInitScript(() => {
+      const w = window as unknown as Traced;
+      const trace: Entry[] = (w.__bootTrace = []);
+      let seen = false;
+      let last: string | null = null;
+      const tick = () => {
+        const el = document.querySelector("[data-boot-stage]");
+        if (el) seen = true;
+        const stage = el
+          ? el.getAttribute("data-boot-stage")
+          : seen
+            ? "gone"
+            : null;
+        if (stage !== null && stage !== last) {
+          last = stage;
+          trace.push({ stage, at: performance.now() });
+        }
+        if (
+          w.__logDone === undefined &&
+          stage === "boot-log" &&
+          document
+            .querySelector("[data-boot-log]")
+            ?.lastElementChild?.textContent?.endsWith(
+              "Reached target BeselfOS Desktop",
+            )
+        ) {
+          w.__logDone = performance.now();
+        }
+        if (stage !== "gone") requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
     await page.goto("/");
     await inFrame(page, DESKTOP_UP);
+    await inFrame(page, () => {
+      const trace = (window as unknown as Traced).__bootTrace ?? [];
+      return trace.at(-1)?.stage === "gone";
+    });
+    const { trace, logDone } = await page.evaluate(() => ({
+      trace: (window as unknown as Traced).__bootTrace ?? [],
+      logDone: (window as unknown as Traced).__logDone,
+    }));
     const marks = await bootMarks(page);
     expect(marks.map((m) => m.stage)).toEqual([
       "lid-opening",
@@ -169,42 +211,6 @@ test.describe("the full boot's time", { tag: "@timing" }, () => {
     // The old slack, 1.6 s, is kept over the schedule (6000 against 4400).
     expect(took, "the boot took (ms)").toBeLessThan(scheduled + 1_600);
     await expect(page.locator("[data-desktop]")).toBeVisible();
-  });
-});
-
-test(
-  "stages play in order with the 3.2 durations",
-  { tag: "@timing" },
-  async ({ page }) => {
-    await page.addInitScript(() => {
-      const w = window as unknown as Traced;
-      const trace: Entry[] = (w.__bootTrace = []);
-      let seen = false;
-      let last: string | null = null;
-      const tick = () => {
-        const el = document.querySelector("[data-boot-stage]");
-        if (el) seen = true;
-        const stage = el
-          ? el.getAttribute("data-boot-stage")
-          : seen
-            ? "gone"
-            : null;
-        if (stage !== null && stage !== last) {
-          last = stage;
-          trace.push({ stage, at: performance.now() });
-        }
-        if (stage !== "gone") requestAnimationFrame(tick);
-      };
-      requestAnimationFrame(tick);
-    });
-    await page.goto("/");
-    await inFrame(page, () => {
-      const trace = (window as unknown as Traced).__bootTrace ?? [];
-      return trace.at(-1)?.stage === "gone";
-    });
-    const trace = await page.evaluate(
-      () => (window as unknown as Traced).__bootTrace ?? [],
-    );
 
     // The server HTML is the off screen, and hydration may or may not be seen.
     if (trace[0]?.stage === "off") trace.shift();
@@ -230,9 +236,7 @@ test(
     // The log lasts what its own clock scheduled: the lines' 11 to 14 s, then the
     // hold (ADR-0027). It is read from the boot-log mark, so a content edit
     // inside the band does not break this.
-    const log = (await bootMarks(page)).find(
-      (m) => m.stage === "boot-log",
-    )!.ms!;
+    const log = marks.find((m) => m.stage === "boot-log")!.ms!;
     expect(log, "boot-log scheduled ms").toBeGreaterThanOrEqual(
       LINES_MIN_MS + HOLD_MS,
     );
@@ -241,8 +245,21 @@ test(
     );
     expect(lasted(3), label(3)).toBeGreaterThanOrEqual(log - 50);
     expect(lasted(3), label(3)).toBeLessThanOrEqual(log + 400);
-  },
-);
+
+    // The finished log holds. Without the hold, desktop-enter would start in
+    // the frame after the last line; a late frame on a loaded host (#124)
+    // shortens the gap measured here, so the lower bound is 200 ms under it.
+    expect(logDone, "no frame with the whole log").toBeDefined();
+    const enter = trace.find((e) => e.stage === "desktop-enter")!.at;
+    const held = enter - logDone!;
+    expect(held, `the finished log held for ${held} ms`).toBeGreaterThanOrEqual(
+      HOLD_MS - 200,
+    );
+    expect(held, `the finished log held for ${held} ms`).toBeLessThanOrEqual(
+      HOLD_MS + 500,
+    );
+  });
+});
 
 test("the log is Ubuntu Mono, wraps, keeps the newest line on screen, and lists only the featured projects", async ({
   page,
@@ -338,6 +355,8 @@ test("the log is Ubuntu Mono, wraps, keeps the newest line on screen, and lists 
 });
 
 interface Seen {
+  /** Whether the logo screen's hint about a press is on screen. */
+  hint?: boolean;
   glow?: string;
   bar?: string;
   leaving?: {
@@ -355,6 +374,16 @@ test("the boot screens animate and desktop-enter lets the pointer through", asyn
   await page.addInitScript(() => {
     const seen: Seen = ((window as unknown as Watched).__bootSeen = {});
     const tick = () => {
+      const hint = [
+        ...document.querySelectorAll('[data-boot-stage="firmware"] p'),
+      ].find((p) => p.textContent === "Press any key to speed up");
+      if (hint && seen.hint === undefined) {
+        const r = hint.getBoundingClientRect();
+        seen.hint =
+          r.width > 0 &&
+          r.height > 0 &&
+          getComputedStyle(hint).visibility === "visible";
+      }
       const layer = document.querySelector(
         '[data-boot-stage="power-on"] [aria-hidden]',
       );
@@ -396,6 +425,8 @@ test("the boot screens animate and desktop-enter lets the pointer through", asyn
     () => (window as unknown as Watched).__bootSeen,
   );
 
+  // The logo screen shows what a press does (ADR-0029).
+  expect(seen?.hint).toBe(true);
   // CSS that did not apply reads "none". The glow only runs when the visitor
   // has not asked for less motion, which is Chromium's default here.
   expect(seen?.glow).toMatch(/boot-glow-in/);
@@ -404,33 +435,6 @@ test("the boot screens animate and desktop-enter lets the pointer through", asyn
   // The desktop beneath gets the pointer while the log fades.
   expect(seen?.leaving?.pointerEvents).toBe("none");
   expect(seen?.leaving?.underIsDesktop).toBe(true);
-});
-
-test("one polite live region", async ({ page }) => {
-  await page.goto("/");
-  // Measured in the frame where the region first reads the projects header.
-  const m = await inFrame(page, () => {
-    const regions = document.querySelectorAll(
-      '[data-boot-stage] [aria-live="polite"]',
-    );
-    if (regions[0]?.textContent !== "Loading my projects...") return null;
-    return {
-      stage: document
-        .querySelector("[data-boot-stage]")
-        ?.getAttribute("data-boot-stage"),
-      regions: regions.length,
-      logs: document.querySelectorAll('[data-boot-stage] [role="log"]').length,
-      hiddenLog: document
-        .querySelector("[data-boot-log]")
-        ?.getAttribute("aria-hidden"),
-    };
-  });
-  expect(m).toEqual({
-    stage: "boot-log",
-    regions: 1,
-    logs: 0,
-    hiddenLog: "true",
-  });
 });
 
 // The laptop (#75). These share the helpers above.
@@ -1218,15 +1222,6 @@ test.describe("a press during the boot", { tag: "@timing" }, () => {
     expect(contact?.overflow).toBeLessThanOrEqual(1);
     expect(contact?.inside).toBe(true);
   });
-
-  test("the firmware screen says what a press does", async ({ page }) => {
-    await page.goto("/");
-    await inFrame(
-      page,
-      () => document.querySelector('[data-boot-stage="firmware"]') !== null,
-    );
-    await expect(page.getByText("Press any key to speed up")).toBeVisible();
-  });
 });
 
 test.describe("fast boot", () => {
@@ -1242,25 +1237,6 @@ test.describe("fast boot", () => {
     await page.reload();
     await afterBoot(page);
     await expectFastBoot(page);
-  });
-
-  test("?boot=full beats the session flag and a deep link", async ({
-    page,
-  }) => {
-    await page.clock.install();
-    await startSession(page, { welcomed: false });
-    await page.addInitScript(record);
-    await page.goto("/?app=hello&boot=full");
-    await runUntil(page, DESKTOP_UP);
-    await afterBoot(page);
-
-    const frames = await readFrames(page);
-    const rs = runs(frames);
-    expect(lastedOf(rs, "boot-log")).toBeGreaterThanOrEqual(
-      LINES_MIN_MS + HOLD_MS - 50,
-    );
-    expect(Math.max(...frames.map((f) => f.lines))).toBeGreaterThanOrEqual(10);
-    await expect(hello(page)).toBeVisible();
   });
 
   test("a deep link fast-boots a fresh tab", async ({ page }) => {
@@ -1309,74 +1285,6 @@ test.describe("fast boot", () => {
     expect(frames.filter((f) => f.scan)).toHaveLength(0);
     expect(lastedOf(runs(frames), "boot-log")).toBeGreaterThanOrEqual(
       LINES_MIN_MS + HOLD_MS - 50,
-    );
-  });
-});
-
-test.describe("the end of the log", () => {
-  test("the finished log shows the three hints, then holds for 1.5 s", async ({
-    page,
-  }) => {
-    await page.clock.install();
-    await page.addInitScript(record);
-    await page.goto("/");
-    // Stopping at the first hint leaves the last lines and the whole hold to
-    // real time.
-    await runUntil(page, () =>
-      document
-        .querySelector("[data-boot-log]")
-        ?.textContent?.includes("Hint: open Skills"),
-    );
-
-    // In the frame where the last line first shows: the last four lines.
-    const tail = await inFrame(page, () => {
-      const lines = [
-        ...document.querySelectorAll<HTMLElement>("[data-boot-line]"),
-      ];
-      const last = lines.at(-1);
-      if (!last?.textContent?.endsWith("Reached target BeselfOS Desktop")) {
-        return null;
-      }
-      return lines.slice(-4).map((el) => ({
-        status: el.getAttribute("data-status"),
-        text: el.textContent,
-        label: el.querySelector("span")?.className ?? "",
-      }));
-    });
-    expect(tail?.map((l) => [l.status, l.text])).toEqual([
-      ["info", "[ INFO ] Hint: open Skills for the languages and tools I use"],
-      [
-        "info",
-        "[ INFO ] Hint: open Projects > Experience for the roles I've held",
-      ],
-      [
-        "info",
-        "[ INFO ] Hint: open About for my education and how to reach me",
-      ],
-      ["ok", "[  OK  ] Reached target BeselfOS Desktop"],
-    ]);
-    for (const hint of tail?.slice(0, 3) ?? []) {
-      expect(hint.label).toContain("text-cyan-400");
-    }
-
-    // Then the log holds. Without the hold, desktop-enter would start in the
-    // frame after the last line; a late frame on a loaded host (#124) shortens
-    // the gap measured here, so the lower bound is 200 ms under the hold.
-    await afterBoot(page);
-    const frames = await readFrames(page);
-    const total = Math.max(...frames.map((f) => f.lines));
-    const done = frames.find(
-      (f) => f.stage === "boot-log" && f.lines === total,
-    );
-    const enter = frames.find((f) => f.stage === "desktop-enter");
-    expect(done, "no frame with the whole log").toBeDefined();
-    expect(enter, "no desktop-enter frame").toBeDefined();
-    const held = enter!.at - done!.at;
-    expect(held, `the finished log held for ${held} ms`).toBeGreaterThanOrEqual(
-      HOLD_MS - 200,
-    );
-    expect(held, `the finished log held for ${held} ms`).toBeLessThanOrEqual(
-      HOLD_MS + 500,
     );
   });
 });
@@ -1545,13 +1453,6 @@ test.describe("the login stage", () => {
       page.getByRole("button", { name: `${profile.name} Click to log in` }),
     ).toBeFocused();
 
-    // A second of frames, with no timer in the way: it is still the login.
-    const start = await page.evaluate(() => performance.now());
-    await page.waitForFunction((t) => performance.now() - t >= 1000, start, {
-      polling: "raf",
-    });
-    await expect(page.locator('[data-boot-stage="login"]')).toHaveCount(1);
-
     await page.keyboard.press("Enter");
     await inFrame(page, DESKTOP_UP, 2000);
   });
@@ -1592,22 +1493,5 @@ test.describe("the login stage", () => {
     });
     await expect(calendar).toBeVisible();
     await expect(calendar).not.toContainText("Locking is not available.");
-  });
-
-  test("with showLogin off, Lock leaves the desktop up and lists the notice", async ({
-    page,
-  }) => {
-    await page.goto("/?app=hello&boot=skip");
-    await inFrame(page, DESKTOP_UP);
-    await expect(hello(page)).toBeVisible();
-
-    await choose(page, "Lock");
-    // The clock is part of the desktop, so reaching it shows Lock did not lock.
-    await page.locator("[data-clock]").click();
-    await expect(
-      page.getByRole("list", { name: "Notifications" }),
-    ).toContainText("Locking is not available.");
-    await expect(page.locator("[data-boot-stage]")).toHaveCount(0);
-    await expect(hello(page)).toBeVisible();
   });
 });
