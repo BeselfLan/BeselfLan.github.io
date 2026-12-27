@@ -4,12 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppHost, createRenderContent } from "@/os/apps/AppHost";
 import { lazyApp } from "@/os/apps/lazyApp";
 import {
-  defineApp,
   type AnyAppDefinition,
   type AppDefinition,
   type AppProps,
 } from "@/os/apps/types";
 import { os, useOS } from "@/os/store";
+import { fakeApp } from "../helpers/fakeApp";
 
 type Args = { name: string };
 
@@ -21,21 +21,7 @@ function addApp<A>(
   component: AppDefinition<A>["component"],
   over: Partial<AppDefinition<A>> = {},
 ): void {
-  registry.set(
-    id,
-    defineApp<A>({
-      id,
-      name: `${id} app`,
-      icon: "",
-      window: { width: 400, height: 300, resizable: false },
-      capabilities: { minimize: true, maximize: false, close: true },
-      singleton: true,
-      dock: null,
-      showInAppGrid: false,
-      component,
-      ...over,
-    }),
-  );
+  registry.set(id, fakeApp<A>(id, { name: `${id} app`, component, ...over }));
 }
 const loaded = <A,>(Comp: ComponentType<AppProps<A>>) =>
   lazyApp<A>(() => Promise.resolve({ default: Comp }));

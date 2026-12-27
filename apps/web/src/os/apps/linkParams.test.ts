@@ -27,7 +27,8 @@ const good: Row[] = [
     { item: "pong", filter: "volunteer" },
   ],
   ["projects", `item=${at64}`, { item: at64 }],
-  ["skills", "item=python", { item: "python" }],
+  ["skills", "app=skills&item=python", { item: "python" }],
+  ["skills", "tab=all", { tab: "all" }],
   ["skills", "tab=tool", { tab: "tool" }],
   ["skills", "tab=tool&item=git", { item: "git", tab: "tool" }],
   ["skills", `item=${at64}`, { item: at64 }],
@@ -53,6 +54,8 @@ const rejected = [
   "%00",
   "python%0A",
   "__proto__",
+  "https://example.com",
+  "//x",
 ];
 
 /** Each app's parameters that check what they take. */
@@ -65,6 +68,9 @@ const checked: [app: string, param: string][] = [
 ];
 
 const bad: Row[] = [
+  ["projects", "", {}],
+  ["skills", "boot=full&app=skills&x=1", {}],
+  ["browser", "app=browser", {}],
   ["projects", "filter=Hackathon", {}],
   ["projects", "filter=bogus", {}],
   ["skills", "tab=practice", {}],
@@ -107,11 +113,20 @@ describe("parse", () => {
   });
 });
 
+it("parses what it formats back to the same args", () => {
+  for (const [app, query] of [...good, ...bad]) {
+    const args = parse(app, query);
+    const back = new URLSearchParams(linkOf(app).format(args));
+    expect(linkOf(app).parse(back), query.slice(0, 80)).toStrictEqual(args);
+  }
+});
+
 describe("format", () => {
   it.each<[string, Record<string, unknown>, Record<string, string>]>([
     ["projects", {}, {}],
     ["projects", { item: "pong" }, { item: "pong" }],
     ["projects", { filter: "all" }, { filter: "all" }],
+    ["projects", { item: "x", filter: "all" }, { item: "x", filter: "all" }],
     ["projects", { item: undefined, filter: undefined }, {}],
     ["projects", { item: "", filter: "" }, {}],
     ["projects", { other: "x" }, {}],

@@ -6,14 +6,10 @@ import {
   startUrlSync,
   urlFor,
 } from "@/os/apps/deepLink";
-import { lazyApp } from "@/os/apps/lazyApp";
 import { apps, appLookup } from "@/os/apps/registry";
-import {
-  defineApp,
-  type AnyAppDefinition,
-  type AppDefinition,
-} from "@/os/apps/types";
+import type { AnyAppDefinition, AppDefinition } from "@/os/apps/types";
 import { os, useOS } from "@/os/store";
+import { fakeApp } from "../helpers/fakeApp";
 
 // The real registry is the lookup. The URL lives in jsdom's history, so each
 // test starts at "/" and spies on replaceState and pushState.
@@ -33,20 +29,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function fake<A>(id: string, deepLink: AppDefinition<A>["deepLink"]) {
-  return defineApp<A>({
-    id,
-    name: id,
-    icon: "",
-    window: { width: 100, height: 100, resizable: false },
-    capabilities: { minimize: true, maximize: false, close: true },
-    singleton: true,
-    dock: null,
-    showInAppGrid: false,
-    component: lazyApp<A>(() => Promise.resolve({ default: () => null })),
-    deepLink,
-  });
-}
+const fake = <A>(id: string, deepLink: AppDefinition<A>["deepLink"]) =>
+  fakeApp<A>(id, { deepLink });
 const lookupOf = (...list: AnyAppDefinition[]) => {
   const byId = new Map(list.map((a) => [a.id, a]));
   return (id: string) => byId.get(id);

@@ -3,11 +3,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-// Every fact in the Terminal comes from the content package through
-// `env.content`. The folder reads no private file, imports no content module
-// for a value, and has no phone link (D6). The command engine is also pure: its
-// only value imports are lib/labels and lib/url, which are pure too, and it
-// reaches for no browser or process state.
+// The Terminal's command engine is pure: its only value imports are lib/labels
+// and lib/url, which are pure too, and it reaches for no browser or process
+// state. tests/unit/apps/everyApp.test.ts checks what every app folder reads.
 // `searchLoader.ts` is the one file that loads code, and it loads only
 // `lib/search` and the app registry, through `import()`. The one other
 // `import()` is the definition's lazy `import("./TerminalApp")` in `index.ts`.
@@ -16,13 +14,6 @@ const dir = fileURLToPath(new URL(".", import.meta.url));
 const files = readdirSync(dir)
   .filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f))
   .map((f) => [f, readFileSync(`${dir}${f}`, "utf8")] as const);
-
-// A value import: not `import type`, from either content module. `[^;]`
-// crosses a line break, so a multi-line import list matches.
-const VALUE_IMPORT =
-  /\b(?:import|export)\s+(?!type\b)[^;]*?from\s+["'](?:@beself\/content|@\/content\/static)["']/;
-const BARE_IMPORT =
-  /\bimport\s*\(?\s*["'](?:@beself\/content|@\/content\/static)["']/;
 
 // The purity checks read `commands.ts` after comments are stripped, so a
 // sentence in a comment cannot trip them and cannot hide an import.
@@ -40,47 +31,6 @@ const OUTSIDE_REACH =
 /** Every import statement that is not `import type`. */
 const valueImports = (code: string): string[] =>
   (code.match(IMPORT_STATEMENT) ?? []).filter((s) => !TYPE_IMPORT.test(s));
-
-describe("the Terminal folder reads no private file and no content module directly", () => {
-  it("has the files this test is meant to guard", () => {
-    const names = files.map(([name]) => name);
-    expect(names).toEqual(
-      expect.arrayContaining([
-        "index.ts",
-        "commands.ts",
-        "searchLoader.ts",
-        "TerminalApp.tsx",
-        "TerminalOutput.tsx",
-        "history.ts",
-        "screenMode.ts",
-      ]),
-    );
-  });
-
-  it.each(files)("%s names no private file", (_, text) => {
-    expect(text).not.toContain("info.txt");
-  });
-
-  it.each(files)("%s has no value import of a content module", (_, text) => {
-    expect(VALUE_IMPORT.test(text)).toBe(false);
-    expect(BARE_IMPORT.test(text)).toBe(false);
-  });
-
-  it.each(files)("%s makes no phone link", (_, text) => {
-    expect(text).not.toMatch(/tel:/i);
-  });
-
-  it("the import check sees a value import and lets a type import pass", () => {
-    const value = 'import { staticContent } from "@/content/static";';
-    const multi =
-      'import {\n  content,\n  bootGroups,\n} from "@beself/content";';
-    const type = 'import type { Profile } from "@beself/content";';
-    expect(VALUE_IMPORT.test(value)).toBe(true);
-    expect(VALUE_IMPORT.test(multi)).toBe(true);
-    expect(VALUE_IMPORT.test(type)).toBe(false);
-    expect(BARE_IMPORT.test('import "@beself/content";')).toBe(true);
-  });
-});
 
 describe("the command engine is pure", () => {
   const code = readFileSync(`${dir}commands.ts`, "utf8").replace(COMMENTS, "");

@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { dockApps, getApp, gridApps } from "@/os/apps/registry";
 import gpt2Speed from "./index";
@@ -49,31 +47,5 @@ describe("the deep link", () => {
       deepLink.parse(new URLSearchParams("app=gpt2-speed&item=x")),
     ).toEqual({});
     expect(deepLink.format({})).toEqual({});
-  });
-});
-
-describe("the eager chunk", () => {
-  // registry.ts imports index.ts into the page's first chunk, so it must not
-  // pull in the window, the loops or the worker.
-  const COMMENTS = /\/\*[\s\S]*?\*\/|\/\/[^\n]*/g;
-  // jsdom gives import.meta a URL that is not a file URL, so use its dirname.
-  const text = readFileSync(
-    join(import.meta.dirname, "index.ts"),
-    "utf8",
-  ).replace(COMMENTS, "");
-
-  it("stays small: index.ts imports the loader and the contract", () => {
-    const lines = [...text.matchAll(/^\s*import\b.*$/gm)];
-    expect(lines).toHaveLength(2);
-    const values = [
-      ...text.matchAll(
-        /^\s*import\s+(?!type\b)[^;]*?\bfrom\s*["']([^"']+)["']/gm,
-      ),
-    ].map((m) => m[1]);
-    expect(values.sort()).toEqual(["@/os/apps/lazyApp", "@/os/apps/types"]);
-    const dynamic = [
-      ...text.matchAll(/\bimport\(\s*["']([^"']+)["']\s*\)/g),
-    ].map((m) => m[1]);
-    expect(dynamic).toEqual(["./Gpt2SpeedApp"]);
   });
 });
