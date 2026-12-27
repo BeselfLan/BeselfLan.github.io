@@ -40,6 +40,16 @@ export function tidy(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
 
+/** What GPT-2 reads of an earlier reply of its own: one line, cut. */
+export function asRead(reply: string): string {
+  return (
+    tidy(reply)
+      .slice(0, LIMITS.replyChars)
+      // Half an emoji, left by the cut.
+      .replace(/[\uD800-\uDBFF]$/, "")
+  );
+}
+
 /** The ids of the introduction, the exchanges that fit and the question. */
 export function promptIds(
   tokenizer: Tokenizer,
@@ -52,10 +62,7 @@ export function promptIds(
   const exchanges: number[][] = [];
   for (let i = 0; i + 2 < messages.length; i += 2) {
     const asked = tidy(messages[i]!.text);
-    const answer = tidy(messages[i + 1]!.text)
-      .slice(0, LIMITS.replyChars)
-      // Half an emoji, left by the cut.
-      .replace(/[\uD800-\uDBFF]$/, "");
+    const answer = asRead(messages[i + 1]!.text);
     exchanges.push(tokenizer.encode(`Visitor: ${asked}\nGPT-2: ${answer}\n`));
   }
   let length = exchanges.reduce((sum, ids) => sum + ids.length, last.length);

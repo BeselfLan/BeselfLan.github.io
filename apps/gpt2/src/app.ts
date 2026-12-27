@@ -14,7 +14,7 @@ import type { Config } from "./config.ts";
 import { ApiError, errorHandler, notFound } from "./errors.ts";
 import { refusal } from "./filter.ts";
 import { Line, type Release } from "./line.ts";
-import { tidy, type Model, type Tally } from "./model.ts";
+import { asRead, tidy, type Model, type Tally } from "./model.ts";
 import { reply } from "./reply.ts";
 import { eventStream } from "./stream.ts";
 import { loadTokenizer } from "./tokenizer.ts";
@@ -67,7 +67,7 @@ const ChatSchema = z.object({
     .array(
       z.object({
         from: z.enum(["visitor", "gpt2"]),
-        text: z.string().refine((text) => tidy(text) !== ""),
+        text: z.string().regex(/\S/),
       }),
     )
     .max(2 * LIMITS.exchanges + 1)
@@ -133,7 +133,12 @@ export function createApp(deps: AppDeps): express.Express {
       (text.length > LIMITS.messageChars ||
         tokenizer.encode(tidy(text)).length > LIMITS.messageTokens);
     if (messages.some(long)) throw refuse("too_long");
-    const hits = messages.map((m) => refusal(m.text, m.from));
+    // Only what GPT-2 will read is looked at, or a long earlier reply would
+    // cost far more than any other message, and a refused one counts for
+    // nobody.
+    const hits = messages.map(({ from, text }) =>
+      refusal(from === "gpt2" ? asRead(text) : text, from),
+    );
     if (hits.includes("owner")) throw refuse("owner");
     if (hits.includes("topic")) throw refuse("topic");
     const code = notNow();

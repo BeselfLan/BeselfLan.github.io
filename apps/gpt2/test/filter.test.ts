@@ -1,5 +1,6 @@
 // The word lists against the real matchers, and what of a growing reply goes.
-import { describe, expect, it } from "vitest";
+import { RegExpMatcher } from "obscenity";
+import { describe, expect, it, vi } from "vitest";
 import { SUGGESTIONS } from "../../../packages/content/src/gpt2.ts";
 import { refusal, sendable } from "../src/filter.ts";
 import { ALLOWED } from "../src/words.ts";
@@ -14,6 +15,7 @@ describe("what a visitor may not ask", () => {
     "Jews",
     "you Jews!",
     "(sex)",
+    "kill (yourself)",
     "$ex",
     // A Cyrillic е.
     "j\u0435ws",
@@ -28,6 +30,14 @@ describe("what a visitor may not ask", () => {
       expect(refusal(text, "visitor")).toBe("owner");
     },
   );
+
+  it("tries a text once when it has no second form", () => {
+    const tried = vi.spyOn(RegExpMatcher.prototype, "hasMatch");
+    refusal("hello there", "visitor");
+    // The name, the questions, the offensive words and the other lists.
+    expect(tried).toHaveBeenCalledTimes(4);
+    tried.mockRestore();
+  });
 
   it("keeps only the owner's name from GPT-2, not the questions", () => {
     expect(refusal("who made you", "gpt2")).toBeUndefined();

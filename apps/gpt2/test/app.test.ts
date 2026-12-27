@@ -113,8 +113,12 @@ describe("a refusal", () => {
   it("is not met by a long reply of GPT-2's own", async () => {
     const { url, model } = await setup();
     model.auto = "Yes.";
-    const answer = await ask(url, chat("a", "word ".repeat(100), "b")).done;
-    expect(answer.status).toBe(200);
+    // Nor by what comes after the part that GPT-2 will read.
+    const long = `${"word ".repeat(100)} jews`;
+    expect((await ask(url, chat("a", long, "b")).done).status).toBe(200);
+    // Spaces do not push a word out of that part.
+    const spaced = `${" ".repeat(500)}jews`;
+    expect(await refused(ask(url, chat("a", spaced, "b")))).toBe("topic");
   });
 
   it("is unavailable after a failed start", async () => {

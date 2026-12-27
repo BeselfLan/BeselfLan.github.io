@@ -66,9 +66,15 @@ export function refusal(
   text: string,
   from: ChatMessage["from"],
 ): "owner" | "topic" | undefined {
-  // One space between words, or a phrase would be missed.
-  const line = text.replace(/\s+/g, " ");
-  const forms = [line, line.replace(READ_AS_LETTERS, " ")];
+  // One space between words, or a phrase would be missed: after punctuation
+  // has gone, which leaves two. The same form is not tried twice.
+  const forms = [
+    ...new Set(
+      [text, text.replace(READ_AS_LETTERS, " ")].map((form) =>
+        form.replace(/\s+/g, " "),
+      ),
+    ),
+  ];
   const has = (rules: RegExpMatcher) => forms.some((f) => rules.hasMatch(f));
   if (has(name) || (from === "visitor" && has(questions))) return "owner";
   if (has(offensive) || has(words)) return "topic";
