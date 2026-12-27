@@ -8,7 +8,8 @@ The contract with the chat window: `packages/content/src/gpt2.ts`.
 
 ## Run it
 
-It needs Node 24, `g++` and about 600 MB of memory while GPT-2 is loaded.
+It needs Node 24, `g++` and, while GPT-2 is loaded, about 700 MB of memory:
+550 for the program and 150 for Node.
 
 ```sh
 npm ci
@@ -23,11 +24,11 @@ the header that holds a visitor's address, such as `CF-Connecting-IP`. Unset,
 the connection's address counts, so behind a proxy all visitors share one
 limit.
 
-| Request | Answer |
-| --- | --- |
-| `GET /health` | `{"ok":true,"state":"asleep"}`, or `waking` or `ready`. Never starts GPT-2. |
-| `POST /api/gpt2/wake` | Starts GPT-2 and answers `{"state":"ready"}` when it can reply |
-| `POST /api/gpt2/chat` | The reply as `text/event-stream`, or a refusal |
+| Request               | Answer                                                                      |
+| --------------------- | --------------------------------------------------------------------------- |
+| `GET /health`         | `{"ok":true,"state":"asleep"}`, or `waking` or `ready`. Never starts GPT-2. |
+| `POST /api/gpt2/wake` | Starts GPT-2 and answers `{"state":"ready"}` when it can reply              |
+| `POST /api/gpt2/chat` | The reply as `text/event-stream`, or a refusal                              |
 
 ```sh
 curl -N http://127.0.0.1:8090/api/gpt2/chat -H 'content-type: application/json' \
@@ -36,7 +37,8 @@ curl -N http://127.0.0.1:8090/api/gpt2/chat -H 'content-type: application/json' 
 
 GPT-2 is loaded when someone asks and unloaded after 10 idle minutes. It writes
 one reply at a time and three visitors wait. A visitor gets 30 messages an
-hour, everyone together 2,000 replies a day, both counted in memory. The log
+hour. Everyone together gets 2,000 replies a day, where a reply counts once
+GPT-2 has written a word of it. Both are counted in memory. The log
 has one line for each reply and nothing a visitor wrote or is.
 
 `npm run -s record -w apps/gpt2 -- --seed <n>`, with `GPT2_WEIGHTS` and
@@ -48,9 +50,19 @@ The words it stops are in `src/words.ts` and in the lists of
 [obscenity](https://github.com/jo3-l/obscenity) and
 [leo-profanity](https://github.com/jojoee/leo-profanity).
 
-- Letters with spaces between them pass.
-- An ugly sentence made of clean words passes.
-- Some first names are stopped as a topic, such as Christian.
+The filter stops plain cases, not somebody who tries. These pass:
+
+- anything put between the letters of a word (spaces, dots, hyphens,
+  invisible characters), a digit or underscore stuck to a listed word, and a
+  doubled letter in a topic word;
+- a listed phrase joined by a hyphen, comma or underscore (`kill-yourself`);
+- other forms of a listed word (`nazism`, `killed myself`), and every other
+  language;
+- the owner's name in two parts (`be self`), and other questions about the
+  owner (`Whose website is this?`);
+- an ugly sentence made of clean words.
+
+It also stops some harmless text, such as the first name Christian.
 
 ## Who made what
 

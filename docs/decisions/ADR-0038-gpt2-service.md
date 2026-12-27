@@ -29,6 +29,10 @@ writes. It only continues text and checks none of its limits.
 ## Consequences
 
 - A visitor may wait for up to three replies before theirs.
+- Waking has no limit of its own: one caller can keep GPT-2 loaded, and the
+  server's memory is set aside for that.
+- A reply starts sooner when GPT-2 has just read the same words, so its timing
+  can confirm a guess at the previous visitor's question. Accepted.
 - The counts of the limits start again with the service.
 - The filter has known limits (`apps/gpt2/README.md`). A better one would be
   a second model, which this server has no room for.
