@@ -12,6 +12,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 COPY apps/api/package.json apps/api/
 COPY apps/bench/package.json apps/bench/
+COPY apps/gpt2/package.json apps/gpt2/
 COPY apps/web/package.json apps/web/
 COPY packages/content/package.json packages/content/
 RUN --mount=type=cache,target=/root/.npm npm ci --workspace web --omit=dev --ignore-scripts --no-audit --no-fund

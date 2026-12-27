@@ -4,6 +4,7 @@
 !package-lock.json
 !apps/api/package.json
 !apps/bench/package.json
+!apps/gpt2/package.json
 !apps/api/tsconfig.json
 !apps/api/tsconfig.build.json
 !apps/api/src

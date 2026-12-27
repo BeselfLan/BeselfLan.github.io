@@ -19,7 +19,7 @@
     "apps/web/tests/e2e/fixtures.ts", "apps/web/tests/e2e/exportServer.ts",
     "apps/web/tests/e2e/dev.spec.ts", "apps/web/tests/e2e/tools.spec.ts",
     "packages/content/*", "packages/content/src/schema.ts", "packages/content/src/index.ts",
-    "packages/content/src/*.test.ts", "packages/content/src/privacy.testutil.ts", "packages/content/src/media.ts", "packages/content/src/validate.ts", "packages/content/src/data/**",
+    "packages/content/src/*.test.ts", "packages/content/src/privacy.testutil.ts", "packages/content/src/gpt2.ts", "packages/content/src/media.ts", "packages/content/src/validate.ts", "packages/content/src/data/**",
     "scripts/new-app.ts", "scripts/check.ts", "scripts/check-ownership.ts", "scripts/gh/**",
     "docs/decisions/**", "docs/APPS.md", "docs/DEPLOY.md", "docs/OWNERSHIP.json"
   ],
@@ -43,7 +43,7 @@
     "apps/web/src/apps/skills/**", "apps/web/public/icons/skills/**", "apps/web/tests/e2e/skills.spec.ts"
   ],
   "backend-infra": [
-    "apps/api/**", "deploy/**", "scripts/media/**", ".github/workflows/api.yml",
+    "apps/api/**", "apps/gpt2/**", "deploy/**", "scripts/media/**", ".github/workflows/api.yml",
     "apps/web/Dockerfile", "apps/web/.dockerignore", "docs/DEPLOY.md", "package-lock.json"
   ],
   "qa-docs": [

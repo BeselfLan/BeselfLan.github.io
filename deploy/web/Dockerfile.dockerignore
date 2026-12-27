@@ -4,6 +4,7 @@
 !package-lock.json
 !apps/api/package.json
 !apps/bench/package.json
+!apps/gpt2/package.json
 !apps/web/package.json
 !apps/web/next.config.ts
 !apps/web/tsconfig.json
