@@ -15,7 +15,7 @@ import { Chip } from "@/os/ui/Chip";
 import type { SkillsArgs } from "./index";
 import { FOOTER_HEIGHT, PANEL_WIDTH, TOOLBAR_HEIGHT } from "./layout";
 import { ICON_RADIUS } from "./physics/constants";
-import { useFullscreen } from "./screenMode";
+import { useFullscreen } from "@/lib/screenMode";
 import { SkillList } from "./SkillList";
 import { SkillPanel } from "./SkillPanel";
 import { SkillsStage } from "./SkillsStage";
