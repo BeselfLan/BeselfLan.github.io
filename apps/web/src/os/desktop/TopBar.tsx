@@ -113,7 +113,7 @@ export function TopBar() {
         initial={reduced ? false : { y: SLIDE_FROM }}
         animate={{ y: 0 }}
         transition={{ duration: 0.3, ease: "easeOut" }}
-        className="absolute inset-x-0 top-0 flex h-top-bar items-center bg-black/90 px-2 text-sm text-white"
+        className="absolute inset-x-0 top-1 flex h-top-bar items-center bg-black/90 px-2 text-sm text-white"
       >
         <div
           data-topbar-left=""
