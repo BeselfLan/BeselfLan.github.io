@@ -3,7 +3,7 @@ name: web
 on:
   pull_request:
   push:
-    branches: [v2]
+    branches: [v2, feat/233-browser-tests-on-github]  # TEMPORARY (#233): a run on the rebased code
 
 permissions:
   contents: read
