@@ -373,6 +373,7 @@ describe.skipIf(!composeAvailable)("Compose files", () => {
     // The API origin is baked in at build time, so the site runs with none.
     expect(site.environment).toBeUndefined();
     expect(site.ports).toBeUndefined();
+    expect(site.mem_limit).toBe(String(128 * 1024 * 1024));
     expect(site.build?.args?.NEXT_PUBLIC_API_URL).toBe(
       "http://127.0.0.1:18999",
     );

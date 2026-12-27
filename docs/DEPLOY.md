@@ -7,7 +7,7 @@ Commands say where they run. "Workstation" is your own machine, in a checkout of
 ## 1. Before you start
 
 **You need:**
-- an Ubuntu 24.04 or later VPS with at least 1 GB of RAM (256 MB for the API, 128 MB for Caddy, 64 MB for the site in (b), and 900 MB more for GPT-2 Chat's backend, section 16);
+- an Ubuntu 24.04 or later VPS with at least 1 GB of RAM (256 MB for the API, 128 MB for Caddy, 128 MB for the site in (b), and 900 MB more for GPT-2 Chat's backend, section 16);
 - a domain you can add DNS records to;
 - an SSH key pair for the deploy user;
 - optionally, a Resend account, for the contact form's mail;
