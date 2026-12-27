@@ -886,7 +886,7 @@ describe("cat an entry, with the real content", () => {
   });
 
   it("prints the same detail line as the search does, for every entry and skill", async () => {
-    // lib/search has its own copy of the labels and of `years`. This ties them.
+    // The search and the Terminal word the line from lib/labels. This ties them.
     for (const e of staticContent.entries()) {
       const rows = linesOf(await execute(`cat ${e.id}`, real));
       expect(lineText(rows[1]), e.id).toBe(recordOf(`entry:${e.id}`).detail);

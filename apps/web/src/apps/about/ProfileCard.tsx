@@ -4,7 +4,8 @@ import type { Profile } from "@beself/content";
 import { useId, useState, type ReactNode } from "react";
 import type { AppApi } from "@/os/apps/types";
 import { Button } from "@/os/ui/Button";
-import { bareUrl, handleOf, initials } from "./format";
+import { bareUrl, handleOf } from "@/lib/url";
+import { initials } from "./format";
 
 // A neofetch-style card (plan 8). Every row is a field of the profile: there
 // is no "Uptime" or "Kernel", because a made-up row would be a made-up claim.

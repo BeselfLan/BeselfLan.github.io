@@ -1,8 +1,8 @@
 // Content search, shared by the top-bar search (#171) and the Terminal (#172).
 //
 // It is a pure module (#169, D1): no React, no DOM, no store and no registry
-// import. Every import below is `import type`, so loading it pulls in only the
-// code in this file. Callers load it with a dynamic `import()`, so neither this
+// import. Its only value imports are labels.ts and url.ts, which have only type
+// imports, so loading it pulls in only these three files. Callers load it with a dynamic `import()`, so neither this
 // file nor the content package it is given sits in the page's first chunk
 // (plan 8.3). The app list comes in as an argument for the same reason: the
 // registry imports React.
@@ -18,16 +18,13 @@
 // shows the email. An entry's bullets match at
 // the lowest rank. The Hello template app is left out.
 
-import type {
-  Entry,
-  EntryKind,
-  EntryPeriod,
-  SkillCategory,
-} from "@beself/content";
+import type { Entry, EntryKind } from "@beself/content";
 import type { ProjectsArgs } from "@/apps/projects";
 import type { SkillsArgs } from "@/apps/skills";
 import type { ContentProvider } from "@/content/provider";
 import type { AnyAppDefinition } from "@/os/apps/types";
+import { CATEGORY_LABEL, KIND_LABEL, SEPARATOR, withYears } from "./labels";
+import { handleOf } from "./url";
 
 /** The group a result belongs to. A competition counts as a project. */
 export type SearchKind =
@@ -148,14 +145,6 @@ const KIND: Readonly<Record<EntryKind, SearchKind>> = {
   volunteer: "volunteer",
 };
 
-const KIND_LABEL: Readonly<Record<EntryKind, string>> = {
-  project: "Project",
-  competition: "Competition",
-  hackathon: "Hackathon",
-  experience: "Experience",
-  volunteer: "Volunteer",
-};
-
 // The Projects chip that lists each kind (filters.ts). A competition has no
 // chip of its own, so it sits under Projects. The type fails the build if a
 // chip is not one of the app's filters.
@@ -166,18 +155,6 @@ const CHIP: Readonly<Record<EntryKind, NonNullable<ProjectsArgs["filter"]>>> = {
   experience: "experience",
   volunteer: "volunteer",
 };
-
-// The singular category names of the Skills panel (skills/tabs.ts), repeated
-// because lib imports only types from app folders.
-const CATEGORY_LABEL: Readonly<Record<SkillCategory, string>> = {
-  language: "Language",
-  framework: "Framework",
-  library: "Library",
-  tool: "Tool",
-  practice: "Practice",
-};
-
-const SEPARATOR = " · ";
 
 /**
  * Lower case, no accents, one space between words, no space at the ends. The
@@ -192,44 +169,11 @@ function fold(s: string): string {
     .trim();
 }
 
-/**
- * "2026", "2021–2024" or "2026–present", as in projects/detail.ts
- * `periodLabel` (copied, because lib imports no app code at runtime). Null for
- * an unknown start.
- */
-function years(period: EntryPeriod): string | null {
-  if (period.start === "unknown") return null;
-  const from = period.start.slice(0, 4);
-  if (period.end === undefined) return from;
-  if (period.end === "present") return `${from}–present`;
-  const to = period.end.slice(0, 4);
-  return to === from ? from : `${from}–${to}`;
-}
-
-/**
- * The last non-empty path segment of a profile URL: `BeselfLan` for
- * `https://github.com/BeselfLan`. Copied from about/format.ts `handleOf`,
- * because lib imports no app code at runtime, as `years` is.
- */
-function handleOf(url: string): string {
-  try {
-    const { pathname, hostname } = new URL(url);
-    return pathname.split("/").filter(Boolean).at(-1) ?? hostname;
-  } catch {
-    return url.split("/").filter(Boolean).at(-1) ?? url;
-  }
-}
-
 // The Contact record. Its title and detail never hold the email: a result row
 // shows them, and the email is found by typing it.
 const CONTACT_ID = "contact";
 const CONTACT_TITLE = "Contact";
 const CONTACT_WORDS: readonly string[] = ["contact", "email", "github"];
-
-function detailOf(label: string, period?: EntryPeriod): string {
-  const range = period ? years(period) : null;
-  return range === null ? label : `${label}${SEPARATOR}${range}`;
-}
 
 /** The skill id to its folded aliases. Skills with none are absent. */
 function aliasesBySkill(): Map<string, string[]> {
@@ -333,7 +277,7 @@ export function buildSearchIndex(
       source: "entry",
       id: entry.id,
       title: entry.title,
-      detail: detailOf(KIND_LABEL[entry.kind], entry.period),
+      detail: withYears(KIND_LABEL[entry.kind], entry.period),
       appId: "projects",
       args: { item: entry.id, filter: CHIP[entry.kind] },
       names: [
@@ -380,7 +324,7 @@ export function buildSearchIndex(
       source: "education",
       id: school.id,
       title: school.school,
-      detail: detailOf("Education", school.period),
+      detail: withYears("Education", school.period),
       appId: "about",
       names: [fold(school.school), fold(school.program), fold(school.id)],
       tech: [],
@@ -416,7 +360,7 @@ export function buildSearchIndex(
       source: "hobby",
       id: hobby.id,
       title: hobby.name,
-      detail: detailOf("Hobby", hobby.period),
+      detail: withYears("Hobby", hobby.period),
       appId: "about",
       names: [fold(hobby.name), fold(hobby.id)],
       tech: [],

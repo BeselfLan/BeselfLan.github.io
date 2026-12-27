@@ -4,12 +4,13 @@ import type { Entry } from "@beself/content";
 import { useReducedMotionConfig } from "motion/react";
 import * as m from "motion/react-m";
 import { useId } from "react";
+import { KIND_LABEL, years } from "@/lib/labels";
 import type { AppApi } from "@/os/apps/types";
 import { Button, type ButtonVariant } from "@/os/ui/Button";
 import { Chip } from "@/os/ui/Chip";
 import { Icon } from "@/os/ui/Icon";
 import { Tooltip } from "@/os/ui/Tooltip";
-import { entryLinks, KIND_LABELS, PANEL_WIDTH, periodLabel } from "./detail";
+import { entryLinks, PANEL_WIDTH } from "./detail";
 import { EntryIcon } from "./EntryIcon";
 import { useMediaAvailability } from "./useMediaAvailability";
 
@@ -56,7 +57,7 @@ export function DetailPanel({ id, entry, api, onClose }: DetailPanelProps) {
   const techId = useId();
   const linksId = useId();
 
-  const years = periodLabel(entry.period);
+  const range = years(entry.period);
   const whoAndWhere = [entry.role, entry.org].filter(Boolean).join(" · ");
   const links = entryLinks(entry.links);
   const video = entry.media?.video;
@@ -136,8 +137,8 @@ export function DetailPanel({ id, entry, api, onClose }: DetailPanelProps) {
         )}
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <Chip>{KIND_LABELS[entry.kind]}</Chip>
-          {years !== null && <span className="opacity-70">{years}</span>}
+          <Chip>{KIND_LABEL[entry.kind]}</Chip>
+          {range !== null && <span className="opacity-70">{range}</span>}
         </div>
 
         {whoAndWhere !== "" && (

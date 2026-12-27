@@ -878,13 +878,37 @@ describe("the first chunk", () => {
     });
   });
 
-  it("lib/search.ts has only type imports and no import()", () => {
+  it("lib/search.ts imports values from labels and url only, and no import()", () => {
     const code = stripComments(readFileSync(at("lib/search.ts"), "utf8"));
-    const statements = code.match(/^\s*import\b[^;]*;/gm) ?? [];
-    expect(statements.length).toBeGreaterThan(0);
-    for (const s of statements) expect(s).toMatch(/^\s*import\s+type\b/);
     expect(code).not.toMatch(/\bimport\s*\(/);
-    expect(valueImportsOf(code, at("lib/search.ts"))).toEqual([]);
+    expect(valueImportsOf(code, at("lib/search.ts")).sort()).toEqual([
+      "src/lib/labels",
+      "src/lib/url",
+    ]);
+  });
+
+  it.each(["lib/labels.ts", "lib/url.ts"])(
+    "%s has no value import and no import()",
+    (file) => {
+      const code = stripComments(readFileSync(at(file), "utf8"));
+      expect(valueImportsOf(code, at(file))).toEqual([]);
+      expect(code).not.toMatch(/\bimport\s*\(/);
+    },
+  );
+
+  // Everything under os/ and app/ can end up in the page's first chunk.
+  it("nothing under os/ or app/ imports search, labels or url as a value", () => {
+    const files = readdirSync(SRC, { recursive: true, encoding: "utf8" })
+      .map((f) => f.split(path.sep).join("/"))
+      .filter((f) => /^(os|app)\/.*\.tsx?$/.test(f) && !/\.test\./.test(f));
+    expect(files.length).toBeGreaterThan(50);
+    const banned = [SEARCH, "src/lib/labels", "src/lib/url"];
+    const offenders = files.filter((f) =>
+      valueImportsOf(readFileSync(at(f), "utf8"), at(f)).some((spec) =>
+        banned.includes(spec),
+      ),
+    );
+    expect(offenders).toEqual([]);
   });
 
   it("no source file imports lib/search except as a type or with import()", () => {

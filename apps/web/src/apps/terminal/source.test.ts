@@ -5,8 +5,9 @@ import { describe, expect, it } from "vitest";
 
 // Every fact in the Terminal comes from the content package through
 // `env.content`. The folder reads no private file, imports no content module
-// for a value, and has no phone link (D6). The command engine is also pure: it
-// has only type imports and reaches for no browser or process state.
+// for a value, and has no phone link (D6). The command engine is also pure: its
+// only value imports are lib/labels and lib/url, which are pure too, and it
+// reaches for no browser or process state.
 // `searchLoader.ts` is the one file that loads code, and it loads only
 // `lib/search` and the app registry, through `import()`. The one other
 // `import()` is the definition's lazy `import("./TerminalApp")` in `index.ts`.
@@ -84,10 +85,9 @@ describe("the Terminal folder reads no private file and no content module direct
 describe("the command engine is pure", () => {
   const code = readFileSync(`${dir}commands.ts`, "utf8").replace(COMMENTS, "");
 
-  it("commands.ts has only type imports", () => {
-    // A check that matched no import would pass for any file.
-    expect(code.match(IMPORT_STATEMENT)?.length).toBeGreaterThan(0);
-    expect(valueImports(code)).toEqual([]);
+  it("commands.ts imports values from lib/labels and lib/url only", () => {
+    const from = valueImports(code).map((s) => /["']([^"']+)["']/.exec(s)?.[1]);
+    expect(from.sort()).toEqual(["@/lib/labels", "@/lib/url"]);
   });
 
   it("commands.ts has no import() and no re-export of a value", () => {

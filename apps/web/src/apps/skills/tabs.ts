@@ -9,7 +9,7 @@
 // under every tab. Override: a sixth { id: "practice", label: "Practices" } tab
 // and a `practice` case in `skillsFor`.
 
-import type { Skill, SkillCategory } from "@beself/content";
+import type { Skill } from "@beself/content";
 import type { ContentProvider } from "@/content/provider";
 
 export const TABS = [
@@ -28,15 +28,6 @@ export const DEFAULT_TAB: TabId = "all";
 export function isTabId(value: unknown): value is TabId {
   return TABS.some((t) => t.id === value);
 }
-
-/** The singular label of a category, for the panel. */
-export const CATEGORY_LABEL: Readonly<Record<SkillCategory, string>> = {
-  language: "Language",
-  framework: "Framework",
-  library: "Library",
-  tool: "Tool",
-  practice: "Practice",
-};
 
 /** The part of the provider this file reads. */
 export type TabSource = Pick<ContentProvider, "skills" | "skill">;

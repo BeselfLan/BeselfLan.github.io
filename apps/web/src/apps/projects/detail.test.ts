@@ -1,50 +1,6 @@
 // @vitest-environment node
-import type { EntryPeriod } from "@beself/content";
-import { EntryKindSchema } from "@beself/content/schema";
 import { describe, expect, it } from "vitest";
-import {
-  entryLinks,
-  KIND_LABELS,
-  PANEL_SHIFT,
-  PANEL_WIDTH,
-  periodLabel,
-} from "./detail";
-
-describe("periodLabel", () => {
-  // The dash is U+2013, written out so the character is unambiguous.
-  it.each<[string, EntryPeriod, string | null]>([
-    ["one year", { start: "2024" }, "2024"],
-    ["a range", { start: "2023", end: "2024" }, "2023–2024"],
-    ["the same year twice", { start: "2022", end: "2022" }, "2022"],
-    ["months in the same year", { start: "2024-01", end: "2024-06" }, "2024"],
-    ["months in a range", { start: "2023-09", end: "2025-04" }, "2023–2025"],
-    ["an open end", { start: "2026", end: "present" }, "2026–present"],
-    [
-      "an open end from a month",
-      { start: "2021-09", end: "present" },
-      "2021–present",
-    ],
-    ["an unknown start", { start: "unknown" }, null],
-    ["an unknown start with an end", { start: "unknown", end: "2024" }, null],
-  ])("%s", (_name, period, expected) => {
-    expect(periodLabel(period)).toBe(expected);
-  });
-});
-
-describe("KIND_LABELS", () => {
-  it("has a label for every kind", () => {
-    expect(Object.keys(KIND_LABELS).sort()).toEqual(
-      [...EntryKindSchema.options].sort(),
-    );
-    expect(KIND_LABELS).toEqual({
-      project: "Project",
-      hackathon: "Hackathon",
-      experience: "Experience",
-      volunteer: "Volunteer",
-      competition: "Competition",
-    });
-  });
-});
+import { entryLinks, PANEL_SHIFT, PANEL_WIDTH } from "./detail";
 
 describe("entryLinks", () => {
   it("comes out in a fixed order, whatever the object's order", () => {

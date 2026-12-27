@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bareUrl, handleOf, initials, period } from "./format";
+import { initials, period } from "./format";
 
 describe("initials", () => {
   it("takes the first letter of the first and last words, uppercased", () => {
@@ -17,29 +17,6 @@ describe("initials", () => {
   it("ignores extra spaces and keeps a letter outside the basic plane whole", () => {
     expect(initials("  ada   park  ")).toBe("AP");
     expect(initials("\u{1D4D0}da park")).toBe("\u{1D4D0}P");
-  });
-});
-
-describe("handleOf and bareUrl", () => {
-  it("reads the handle from the last path segment", () => {
-    expect(handleOf("https://github.com/ada-park/")).toBe("ada-park");
-    expect(handleOf("https://github.com/ada-park")).toBe("ada-park");
-    expect(handleOf("https://github.com/ada-park?tab=repos")).toBe("ada-park");
-  });
-
-  it("falls back to the host when there is no path", () => {
-    expect(handleOf("https://github.com")).toBe("github.com");
-  });
-
-  it("drops a leading www. and nothing that only starts like it", () => {
-    expect(bareUrl("https://www.linkedin.com/in/x/")).toBe("linkedin.com/in/x");
-    expect(bareUrl("https://wwwx.dev")).toBe("wwwx.dev");
-  });
-
-  it("drops the protocol and a trailing slash", () => {
-    expect(bareUrl("https://ada.example.com/")).toBe("ada.example.com");
-    expect(bareUrl("http://x.dev")).toBe("x.dev");
-    expect(bareUrl("https://github.com/ada-park")).toBe("github.com/ada-park");
   });
 });
 

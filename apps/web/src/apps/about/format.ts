@@ -15,24 +15,6 @@ export function initials(name: string): string {
   return (first + last).toUpperCase();
 }
 
-/** The last non-empty path segment of a profile URL: the handle on GitHub. */
-export function handleOf(url: string): string {
-  try {
-    const { pathname, hostname } = new URL(url);
-    return pathname.split("/").filter(Boolean).at(-1) ?? hostname;
-  } catch {
-    return url.split("/").filter(Boolean).at(-1) ?? url;
-  }
-}
-
-/** A link as it reads on a card: no protocol, `www.` or trailing slash. */
-export function bareUrl(url: string): string {
-  return url
-    .replace(/^[a-z][a-z0-9+.-]*:\/\//i, "")
-    .replace(/^www\./i, "")
-    .replace(/\/+$/, "");
-}
-
 /**
  * "2024–2029", or "Since 2014" while it is current or has no end, or one year
  * when it starts and ends in the same year. Only the year part is read, so a

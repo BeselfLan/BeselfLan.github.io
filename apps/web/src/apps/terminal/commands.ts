@@ -1,17 +1,13 @@
-// The Terminal's command engine (#172): pure TypeScript with only type imports,
-// no React, no DOM and no store. Every fact comes from env: env.content, which
-// the app is meant to fill from api.content (D9), and env.search, which
-// searchLoader.ts builds over that content. Only tests import it at runtime so
-// far.
+// The Terminal's command engine (#172): pure TypeScript, no React, no DOM and no
+// store. Its only value imports are lib/labels and lib/url. Every fact comes from
+// env: env.content, which the app is meant to fill from api.content (D9), and
+// env.search, which searchLoader.ts builds over that content. Only tests import
+// it at runtime so far.
 import type { ContentProvider } from "@/content/provider";
 import type { SearchResult } from "@/lib/search";
-import type {
-  Entry,
-  EntryKind,
-  EntryPeriod,
-  Skill,
-  SkillCategory,
-} from "@beself/content";
+import type { Entry, EntryKind, Skill, SkillCategory } from "@beself/content";
+import { CATEGORY_LABEL, KIND_LABEL, withYears, years } from "@/lib/labels";
+import { bareUrl } from "@/lib/url";
 
 export type Tone = "prompt" | "bold";
 /** A piece of a printed line. */
@@ -99,14 +95,6 @@ const link = (label: string, href: string): Segment => ({
 const lines = (rows: readonly Line[]): CommandResult => ({
   blocks: [{ type: "lines", lines: rows }],
 });
-
-/** A link as it reads on a card: no protocol, `www.` or trailing slash. */
-function bareUrl(url: string): string {
-  return url
-    .replace(/^[a-z][a-z0-9+.-]*:[/][/]/i, "")
-    .replace(/^www[.]/i, "")
-    .replace(/\/+$/, "");
-}
 
 /** The first line the terminal prints. `help`, `ls` and `cat bash-shell` are buttons. */
 export const BANNER: Line = [
@@ -391,43 +379,6 @@ async function search({ args, env }: Call): Promise<CommandResult> {
   );
 }
 
-// The next four are copied from lib/search.ts, as it copies from the apps:
-// plan 3.4 lets a file repeat a small helper and forbids reaching into another
-// module for it, and this file has no value imports. A test ties each copy to
-// the text the search prints, so they cannot drift apart unnoticed.
-
-// U+00B7 with a space on each side.
-const SEPARATOR = " · ";
-
-const KIND_LABEL: Readonly<Record<EntryKind, string>> = {
-  project: "Project",
-  competition: "Competition",
-  hackathon: "Hackathon",
-  experience: "Experience",
-  volunteer: "Volunteer",
-};
-
-const CATEGORY_LABEL: Readonly<Record<SkillCategory, string>> = {
-  language: "Language",
-  framework: "Framework",
-  library: "Library",
-  tool: "Tool",
-  practice: "Practice",
-};
-
-/**
- * "2026", "2021–2024" or "2026–present", with an en dash (U+2013). A range in
- * one year collapses to the year. Null for an unknown start.
- */
-function years(period: EntryPeriod): string | null {
-  if (period.start === "unknown") return null;
-  const from = period.start.slice(0, 4);
-  if (period.end === undefined) return from;
-  if (period.end === "present") return `${from}–present`;
-  const to = period.end.slice(0, 4);
-  return to === from ? from : `${from}–${to}`;
-}
-
 // The folder `ls` lists each kind under. A competition sits with the projects.
 // The type fails the build when a kind has no folder. `complete` has no
 // `entriesByKind`, so it reads this map, and a test ties it to `ls`.
@@ -452,11 +403,9 @@ const catRun = (id: string): Segment => run(id, `cat ${id}`);
 
 /** An entry: title, kind and years, summary, bullets, then tech and links. */
 function entryRows(entry: Entry, content: TerminalContent): Line[] {
-  const range = years(entry.period);
-  const kind = KIND_LABEL[entry.kind];
   const rows: Line[] = [
     [bold(entry.title)],
-    [text(range === null ? kind : `${kind}${SEPARATOR}${range}`)],
+    [text(withYears(KIND_LABEL[entry.kind], entry.period))],
     [],
     [text(entry.summary)],
   ];

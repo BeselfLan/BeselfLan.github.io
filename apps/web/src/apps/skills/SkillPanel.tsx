@@ -14,7 +14,7 @@ import { Chip } from "@/os/ui/Chip";
 import { Icon } from "@/os/ui/Icon";
 import { PANEL_MS, PANEL_WIDTH } from "./layout";
 import { SkillIcon } from "./SkillIcon";
-import { CATEGORY_LABEL } from "./tabs";
+import { CATEGORY_LABEL } from "@/lib/labels";
 
 // The skill's detail panel (plan 6.5, D16, D23): the emblem, the name and the
 // category, what the skill is, how it was used (when the content has that text,
