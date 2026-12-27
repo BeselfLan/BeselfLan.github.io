@@ -806,7 +806,8 @@ test.describe("the keyboard", () => {
   // on.
 
   test("a deep link starts with focus in its window", async ({ page }) => {
-    await openDesktop(page, { path: "/?app=about" });
+    // Through the fade, as a visitor's link loads: focus is placed under it.
+    await openDesktop(page, { path: "/?app=about&boot=fast" });
     await expect(frame(page, "about")).toBeVisible({ timeout: 15_000 });
     await expect.poll(() => focusedWindowId(page)).toBe("about");
   });
