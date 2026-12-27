@@ -17,7 +17,8 @@ import {
 // The groups run in this order: the sources are read, then every app's code is
 // loaded, and only then is one rendered. An app that was rendered may leave a
 // timer behind, which would fail the app loaded after it. So nothing above the
-// third group may render, and nothing else may load an app's code first.
+// third group may render, and nothing else may load an app's code first. The
+// preload() in the third group comes after that, and is there for `-t`.
 
 const APPS_DIR = join(import.meta.dirname, "../../../src/apps");
 const folders = readdirSync(APPS_DIR, { withFileTypes: true })
@@ -46,9 +47,12 @@ function firstChunkProblems(folder: string): string[] {
     const file = join(folder, `${spec}.ts`);
     if (spec.startsWith("./") && existsSync(join(APPS_DIR, file))) {
       const code = read(file);
-      if (valueImports(code).length + dynamicImports(code).length === 0) {
-        continue;
+      const inner = [...valueImports(code), ...dynamicImports(code)];
+      if (inner.length > 0) {
+        const names = inner.map((name) => name ?? "a computed path");
+        out.push(`${spec}, which imports ${names.join(", ")}`);
       }
+      continue;
     }
     out.push(spec);
   }
@@ -61,11 +65,17 @@ function firstChunkProblems(folder: string): string[] {
 
 describe("the first chunk", () => {
   it("has a folder for every app", () => {
-    expect(folders).toHaveLength(apps.length);
+    expect(folders, "one folder in src/apps per registered app").toHaveLength(
+      apps.length,
+    );
   });
 
   it.each(folders)("%s/index.ts brings no more than it may", (folder) => {
-    expect(firstChunkProblems(folder)).toEqual([]);
+    expect(
+      firstChunkProblems(folder),
+      "index.ts is in the first load. Use these in the component, or import " +
+        "only their types, and keep one import() of a local file",
+    ).toEqual([]);
   });
 
   it("reads an import however it is written", () => {
@@ -120,7 +130,10 @@ describe("loading an app's code", () => {
     async (_id, app) => {
       await app.component.preload();
       for (const [name, spy] of Object.entries(calls)) {
-        expect(spy.mock.calls, name).toEqual([]);
+        expect(
+          spy.mock.calls,
+          `${name} was called as the code loaded. Do this once the app mounts`,
+        ).toEqual([]);
       }
     },
     30_000,
@@ -128,7 +141,9 @@ describe("loading an app's code", () => {
 });
 
 // With its code there, an app is drawn when its window is (ADR-0032): no
-// skeleton or blank fallback of its own, and no delay. Nothing here waits.
+// skeleton or blank fallback of its own, and no delay, so nothing is awaited
+// before these checks. A short wait follows them, for an app that draws and then
+// crashes.
 describe("the first commit", () => {
   beforeEach(() => {
     localStorage.clear();
@@ -136,7 +151,9 @@ describe("the first commit", () => {
     os.windows.setAppLookup(appLookup);
   });
 
-  it.each(byId)("draws the app: %s", (id, app) => {
+  it.each(byId)("draws the app: %s", async (id, app) => {
+    // The group above has loaded it, unless `-t` left that group out.
+    await app.component.preload();
     if (app.defaultArgs === undefined && !(id in ARGS)) {
       expect.fail(
         `${id} has no defaultArgs: add its args to ARGS in this file`,
@@ -154,10 +171,28 @@ describe("the first commit", () => {
         renderContent(windowId),
       ),
     );
-    expect(view.container.querySelector("[data-app-skeleton]")).toBeNull();
+    expect(
+      view.container.querySelector("[data-app-skeleton]"),
+      "a skeleton of its own: draw the app in its first render",
+    ).toBeNull();
     // The crash screen is text with no skeleton, so it is ruled out by role.
-    expect(view.queryByRole("alert")).toBeNull();
-    expect(view.container.textContent).toMatch(/\S{3}/);
+    expect(
+      view.queryByRole("alert"),
+      "it crashed as it rendered: see the error above",
+    ).toBeNull();
+    expect(
+      view.container.textContent,
+      "no text in the first render. A heading is enough, even a hidden one",
+    ).toMatch(/\S{3}/);
+    // Its effects may have started an import() or a 0 ms timer: see both out.
+    await act(async () => {
+      await vi.dynamicImportSettled();
+      await new Promise<void>((done) => setTimeout(done, 0));
+    });
+    expect(
+      view.queryByRole("alert"),
+      "it crashed after it drew: see the error above",
+    ).toBeNull();
   });
 });
 
@@ -171,15 +206,23 @@ describe("no app", () => {
 
   it("has files to read in every folder", () => {
     for (const folder of folders) {
-      expect(files.map(([f]) => dirname(f).split("/")[0])).toContain(folder);
+      expect(
+        files.map(([f]) => dirname(f).split("/")[0]),
+        "the folder has no source file",
+      ).toContain(folder);
     }
   });
 
   it.each(files)("%s", (_file, text) => {
-    expect(text).not.toContain("info.txt");
-    expect(text).not.toMatch(/tel:/i);
+    expect(text, "info.txt is private: use api.content").not.toContain(
+      "info.txt",
+    );
+    expect(text, "no phone links in an app").not.toMatch(/tel:/i);
     const content = /^(@beself\/content|@\/content\/static)$/;
     const loaded = [...valueImports(text), ...dynamicImports(text)];
-    expect(loaded.filter((spec) => content.test(spec ?? ""))).toEqual([]);
+    expect(
+      loaded.filter((spec) => content.test(spec ?? "")),
+      "read content through api.content, and import only types from here",
+    ).toEqual([]);
   });
 });

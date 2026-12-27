@@ -68,7 +68,9 @@ still Hello's values:
   own fill, and a `#F7F7F7` glyph). The files
   (`apps/web/public/icons/apps/**` in `docs/OWNERSHIP.json`) belong to
   `shell-desktop`, so the issue that adds an app lists its icon as a contract
-  change. No other file outside the app's folder needs an edit.
+  change. No other file outside the app's folder needs an edit, as long as the
+  app is not pinned: the phone dock has no room for a fifth pinned icon at
+  320 px while the Browser is open, and `browser.spec.ts` fails.
 
 Then run `npm run check`, and open `/?app=music-player` under `npm run dev`.
 
