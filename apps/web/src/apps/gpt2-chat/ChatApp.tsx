@@ -201,8 +201,11 @@ export default function ChatApp({ api }: AppProps<NoArgs>) {
         data-scroller=""
         className="relative min-h-0 flex-1 scroll-pb-28 overflow-y-auto"
       >
-        <div className="mx-auto flex min-h-full max-w-2xl flex-col gap-3 p-4 max-sm:px-3">
-          <ol aria-label="Conversation" className="flex flex-col gap-3">
+        <div className="mx-auto flex min-h-full max-w-2xl flex-col gap-3">
+          <ol
+            aria-label="Conversation"
+            className="flex flex-col gap-3 px-3 pt-3"
+          >
             {(late || state.backend !== "waking") && (
               <Card>
                 <p>{offline ? CARD_RECORDED : CARD_LIVE}</p>
@@ -213,11 +216,11 @@ export default function ChatApp({ api }: AppProps<NoArgs>) {
             {log}
           </ol>
           {/* With no backend the recordings stay within reach of the newest. */}
-          {offline && suggestions}
+          {offline && <div className="px-3">{suggestions}</div>}
 
           {/* The last thing in the scroller, and in sight however far up the
               visitor reads: a small phone has no room for it otherwise. */}
-          <div className="sticky bottom-0 -mx-4 mt-auto -mb-4 flex flex-col gap-2 border-t border-white/10 bg-os-panel px-4 pt-2 pb-4 max-sm:-mx-3 max-sm:px-3">
+          <div className="sticky bottom-0 mt-auto flex flex-col gap-2 border-t border-white/10 bg-os-panel px-3 py-2">
             {status && (
               <div data-status="" className="flex flex-wrap items-center gap-2">
                 <p>{sentence}</p>
@@ -252,7 +255,7 @@ export default function ChatApp({ api }: AppProps<NoArgs>) {
                 placeholder={offline ? OFFLINE_PLACEHOLDER : PLACEHOLDER}
                 autoComplete="off"
                 enterKeyHint="send"
-                className="min-w-0 flex-1 rounded-os-sm bg-white/10 px-2.5 py-2 text-base outline-offset-2 placeholder:text-white/60 focus-visible:outline-2 focus-visible:outline-os-accent disabled:opacity-60"
+                className="min-w-0 flex-1 rounded-os-sm bg-white/10 px-2.5 py-2 text-base outline-offset-2 placeholder:text-white/60 focus-visible:outline-2 focus-visible:outline-os-accent disabled:opacity-50"
               />
               {/* One button, so the keyboard keeps it when it changes. */}
               <Button

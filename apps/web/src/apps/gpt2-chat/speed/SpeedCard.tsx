@@ -201,7 +201,7 @@ export function SpeedCard({ api }: Pick<AppProps<NoArgs>, "api">) {
       <div className="flex flex-col gap-2 border-t border-white/10 pt-3">
         <h4 className="text-base font-semibold">The swap</h4>
         <details>
-          <summary className="w-fit cursor-pointer rounded-os-sm text-os-accent outline-offset-2 focus-visible:outline-2 focus-visible:outline-os-accent">
+          <summary className="cursor-pointer rounded-os-sm text-os-accent outline-offset-2 focus-visible:outline-2 focus-visible:outline-os-accent">
             Show the two loops
           </summary>
           <p className="py-2">
