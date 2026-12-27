@@ -1,8 +1,16 @@
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ROOT } from "../src/registry.ts";
-import { localCaddyfile } from "../src/serve.ts";
+import { clearStale, localCaddyfile } from "../src/serve.ts";
 
 const real = readFileSync(join(ROOT, "deploy/web/Caddyfile"), "utf8");
 
@@ -22,5 +30,38 @@ describe("the Caddyfile of a local run", () => {
     expect(() => localCaddyfile(real.replace(line, ""))).toThrow(
       "the Caddyfile has no line",
     );
+  });
+});
+
+describe("what an earlier run left behind", () => {
+  // Docker is faked: one container, made by the run that `folder` names.
+  const left = (folder: string) => {
+    const work = mkdtempSync(join(tmpdir(), "bench-stale-"));
+    mkdirSync(join(work, folder));
+    const calls: string[] = [];
+    const docker = (args: string[]) => {
+      calls.push(args[0]);
+      return args[0] === "ps" ? "abc" : join(work, folder);
+    };
+    return { work, calls, docker };
+  };
+
+  it("goes when its process is gone", () => {
+    const gone = spawnSync(process.execPath, ["-e", ""]).pid;
+    const { work, calls, docker } = left(`site-${gone}`);
+    clearStale(work, docker);
+    expect(calls).toEqual(["ps", "inspect", "rm"]);
+    expect(readdirSync(work)).toEqual([]);
+    rmSync(work, { recursive: true });
+  });
+
+  it("stays while its process runs, and the container is named", () => {
+    const { work, calls, docker } = left(`site-${process.pid}`);
+    expect(() => clearStale(work, docker)).toThrow(
+      "docker rm -f beselfos-bench-load",
+    );
+    expect(calls).toEqual(["ps", "inspect"]);
+    expect(readdirSync(work)).toHaveLength(1);
+    rmSync(work, { recursive: true });
   });
 });

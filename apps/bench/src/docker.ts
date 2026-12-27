@@ -2,11 +2,17 @@
 import { execFileSync } from "node:child_process";
 import { constants } from "node:os";
 
-export const docker = (args: string[]): string =>
-  execFileSync("docker", args, {
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-  }).trim();
+export const docker = (args: string[]): string => {
+  const options = {
+    encoding: "utf8" as const,
+    stdio: ["ignore" as const, "pipe" as const, "pipe" as const],
+    // Its own process group, so that Ctrl+C does not stop Docker's client half
+    // way. Node's handler waits until the call has returned, and the clean-up
+    // then finds what was made.
+    detached: true,
+  };
+  return execFileSync("docker", args, options).trim();
+};
 
 /**
  * Runs `cleanup` once: when the returned function is called, or when the

@@ -1,7 +1,7 @@
 // Serves a checkout's `out/` as the site image does: that checkout's own
 // Caddyfile, its Brotli copies, HTTP/2 over TLS, on a free loopback port.
-import { cp, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
-import { existsSync, rmSync } from "node:fs";
+import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { existsSync, readdirSync, rmSync } from "node:fs";
 import { get } from "node:https";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -41,6 +41,41 @@ const status = (url: string): Promise<number> =>
     }).on("error", () => done(0));
   });
 
+/** The process of a run's folder, `site-<pid>`, if that process is there. */
+function owner(folder: string): number | null {
+  const pid = Number(/site-(\d+)$/.exec(folder)?.[1]);
+  if (!pid) return null;
+  try {
+    process.kill(pid, 0);
+    return pid;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM" ? pid : null;
+  }
+}
+
+/**
+ * Removes what a run that is gone left behind, after a `kill -9` or a crash. A
+ * process id can be used again, so a container in use is named, not removed.
+ */
+export function clearStale(work: string, run = docker): void {
+  const id = run(["ps", "-aq", "--filter", `name=^${CONTAINER}$`]);
+  if (id) {
+    const label = '{{index .Config.Labels "bench.run"}}';
+    const pid = owner(run(["inspect", "-f", label, id]));
+    if (pid) {
+      throw new Error(
+        `process ${pid} is serving from the container ${CONTAINER}; if that is no run of this benchmark, remove it with: docker rm -f ${CONTAINER}`,
+      );
+    }
+    run(["rm", "-f", id]);
+  }
+  for (const name of readdirSync(work)) {
+    if (name.startsWith("site-") && !owner(name)) {
+      rmSync(join(work, name), { recursive: true, force: true });
+    }
+  }
+}
+
 export async function serveExport(
   root: string = ROOT,
 ): Promise<{ url: string; close(): void }> {
@@ -50,7 +85,9 @@ export async function serveExport(
   }
   const work = join(import.meta.dirname, "../.work");
   await mkdir(work, { recursive: true });
-  const dir = await mkdtemp(join(work, "site-"));
+  clearStale(work);
+  const dir = join(work, `site-${process.pid}`);
+  await mkdir(dir);
   // By a label of this run's own: a container of another run is never removed.
   const label = `bench.run=${dir}`;
   const close = onExit(() => {
