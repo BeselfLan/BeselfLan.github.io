@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { isMediaManifestEntry } from "./media";
-import { MediaManifestEntrySchema } from "./schema";
+import { isId, isMediaManifestEntry } from "./media";
+import { IdSchema, MediaManifestEntrySchema } from "./schema";
 
 const source = { src: "clip.mp4", type: "video/mp4" };
 const good = {
@@ -91,5 +91,36 @@ describe("the browser's guard and the schema", () => {
   it.each(rows)("%s", (_name, value, expected) => {
     expect(MediaManifestEntrySchema.safeParse(value).success).toBe(expected);
     expect(isMediaManifestEntry(value)).toBe(expected);
+  });
+});
+
+// The id pattern is written twice: here for the browser, and in schema.ts,
+// which the API compiles on its own.
+describe("isId", () => {
+  it.each<[unknown, boolean]>([
+    ["a", true],
+    ["gpt2-cpp", true],
+    ["0-1", true],
+    ["a".repeat(10_000), true],
+    ["", false],
+    ["A", false],
+    ["-a", false],
+    ["a-", false],
+    ["a--b", false],
+    ["a b", false],
+    ["a_b", false],
+    ["a.b", false],
+    ["../x", false],
+    ["a\n", false],
+    ["a\0", false],
+    ["__proto__", false],
+    ["\u00e9", false],
+    [1, false],
+    [null, false],
+    [undefined, false],
+    [["a"], false],
+  ])("answers as IdSchema does for %j", (value, ok) => {
+    expect(isId(value)).toBe(ok);
+    expect(IdSchema.safeParse(value).success).toBe(ok);
   });
 });

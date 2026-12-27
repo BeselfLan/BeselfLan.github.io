@@ -24,8 +24,8 @@ function objectOf<T>(shape: Shape<T>): Guard<T> {
 
 const isText = (value: unknown): value is string =>
   typeof value === "string" && value !== "";
-// The pattern of IdSchema, repeated: importing it would bring Zod along.
-const isId = (value: unknown): value is string =>
+/** IdSchema's pattern, repeated: importing it would bring Zod along. */
+export const isId = (value: unknown): value is string =>
   typeof value === "string" && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(value);
 const isPositive = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value) && value > 0;

@@ -17,7 +17,7 @@ import { bootFlavour } from "./data/bootFlavour";
 // Types only: this file ships to the browser, and the schemas would bring Zod.
 // They are at "@beself/content/schema".
 export type * from "./schema";
-export { isMediaManifestEntry } from "./media";
+export { isId, isMediaManifestEntry } from "./media";
 export { bootFlavour };
 
 /** Plain data. validate.ts parses it at build time, content.test.ts in CI. */
