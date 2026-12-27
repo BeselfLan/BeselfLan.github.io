@@ -12,6 +12,12 @@ import type { Site } from "./sites";
 // Chromium reports a blocked first load as a `load` and then the violation some
 // ms later, so the site counts as loaded only a while after its first `load`.
 
+// Never allow-top-navigation: a framed site must not move the portfolio away.
+// allow-scripts with allow-same-origin is safe only because a framed site's
+// origin is never ours, which `sitesOf` enforces.
+const SANDBOX =
+  "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox";
+
 /** How long before the loading line suggests a new tab. */
 const SLOW_MS = 8000;
 
@@ -65,7 +71,7 @@ export function SiteFrame({ site }: { site: Site }) {
     <div className="relative min-h-0 flex-1">
       <iframe
         // Before `src`: a load must never start without its sandbox.
-        sandbox={site.sandbox}
+        sandbox={SANDBOX}
         referrerPolicy="strict-origin-when-cross-origin"
         src={site.url}
         title={site.title}

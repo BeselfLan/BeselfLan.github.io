@@ -26,7 +26,7 @@ export const hobbies: Hobby[] = [
     name: "Bouldering",
     period: { start: "2026-08", end: "present" },
     bullets: [
-      "Started in August 2026 and climb at Basecamp's Queens Campus",
+      "Started in August 2026 and climb at Basecamp Climbing Queen West",
       "Currently climbing green and blue tag problems",
     ],
     icon: "/icons/entries/bouldering.svg",

@@ -134,17 +134,16 @@ const shortTitle = (title: string): string =>
   title.split(/ --| \(| in | for | with /)[0].toLowerCase();
 const FIRST_PERSON = /\b(I|my)\b/;
 
-// The sites the Browser app may frame (#197): id, note and extra sandbox tokens.
+// The sites the Browser app may frame (#197): id and note.
 const EMBEDS = {
   "trivia-knockouts": {},
   "todo-fullstack": { note: "To sign in, open it in a new tab." },
-  "invoice-creator": { sandbox: ["allow-downloads", "allow-modals"] },
 };
 
 describe("framed sites", () => {
   const framed = content.entries.filter((e) => e.embed);
 
-  it("are exactly the listed entries, with their note and tokens", () => {
+  it("are exactly the listed entries, with their note", () => {
     expect(
       Object.fromEntries(framed.map((e) => [e.id, e.embed])),
     ).toStrictEqual(EMBEDS);
@@ -531,7 +530,7 @@ describe("hobbies and flavour", () => {
     expect(h?.name).toBe("Bouldering");
     expect(h?.period).toEqual({ start: "2026-08", end: "present" });
     expect(h?.bullets).toEqual([
-      "Started in August 2026 and climb at Basecamp's Queens Campus",
+      "Started in August 2026 and climb at Basecamp Climbing Queen West",
       "Currently climbing green and blue tag problems",
     ]);
   });

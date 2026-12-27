@@ -98,6 +98,10 @@ describe("a site", () => {
     expect(link().getAttribute("rel")).toBe("noopener noreferrer");
     expect(frame()?.getAttribute("src")).toBe("https://two.test/");
     expect(frame()?.getAttribute("title")).toBe("The two app");
+    // Written out, so a change to what a framed site may do fails here.
+    expect(frame()?.getAttribute("sandbox")).toBe(
+      "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox",
+    );
     expect(frame()?.hasAttribute("allow")).toBe(false);
     expect(setTitle).toHaveBeenLastCalledWith("The two app -- Browser");
   });

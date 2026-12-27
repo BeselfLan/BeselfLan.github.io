@@ -11,20 +11,7 @@ export interface Site {
   host: string;
   /** One line under the toolbar. */
   note?: string;
-  /** The whole `sandbox` attribute of its frame. */
-  sandbox: string;
 }
-
-// Never allow-top-navigation: a framed site must not move the portfolio away.
-// allow-scripts with allow-same-origin is safe only because a framed site's
-// origin is never ours, which `sitesOf` enforces.
-const SANDBOX = [
-  "allow-scripts",
-  "allow-same-origin",
-  "allow-forms",
-  "allow-popups",
-  "allow-popups-to-escape-sandbox",
-];
 
 // Up to the first `.`, `!` or `?` before a space or the end, so the dot in a
 // host name ends nothing.
@@ -48,7 +35,6 @@ export function sitesOf(entries: readonly Entry[], ownOrigin: string): Site[] {
       url,
       host,
       note: entry.embed.note,
-      sandbox: [...SANDBOX, ...(entry.embed.sandbox ?? [])].join(" "),
     };
   });
 }

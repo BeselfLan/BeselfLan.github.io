@@ -55,10 +55,9 @@ export const ProfileSchema = z.strictObject({
 export type Profile = z.infer<typeof ProfileSchema>;
 
 // A deployed site that the Browser app may show in a window (#197). Allowed
-// only with `links.site`. `sandbox` adds to the app's base sandbox.
+// only with `links.site`.
 export const EmbedSchema = z.strictObject({
   note: Str.optional(),
-  sandbox: z.array(z.enum(["allow-downloads", "allow-modals"])).optional(),
 });
 export type Embed = z.infer<typeof EmbedSchema>;
 

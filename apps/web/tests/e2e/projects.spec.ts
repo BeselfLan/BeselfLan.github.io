@@ -666,7 +666,9 @@ for (const size of [
     page,
   }) => {
     await page.setViewportSize(size);
-    for (const id of ["gpt2-cpp", "deadknight", longestWithRow]) {
+    // An app, a website, a video and the longest title.
+    const ids = ["gpt2-cpp", "trivia-knockouts", "deadknight", longestWithRow];
+    for (const id of new Set(ids)) {
       await openProjects(page, `&item=${id}`);
       await settle(panel(page));
       const buttons = actions(page).getByRole("button");
