@@ -1192,6 +1192,19 @@ describe("the site's headers", () => {
     );
   });
 
+  it("passes /api/gpt2/ to the service, with the service's own Cache-Control", () => {
+    expect(caddyfile).toMatch(
+      /handle \/api\/gpt2\/\* \{\s+header >Cache-Control "no-store, no-transform"\s+reverse_proxy beselfos-gpt2:8080 \{\s+transport http \{\s+dial_timeout 2s\s/,
+    );
+    expect(caddyfile).toMatch(
+      /handle_errors 502 503 504 \{\s+header Cache-Control "no-store, no-transform"\s+header Content-Type application\/json\s+respond `.*"code":"unavailable".*` 503\s+\}/,
+    );
+    // The line replaces the service's, so both must say the same.
+    expect(read("apps/gpt2/src/stream.ts")).toContain(
+      '"Cache-Control": "no-store, no-transform"',
+    );
+  });
+
   // CI has no Caddy image and skips "the site's Caddy" below, so the text of
   // the rule is pinned here too.
   it("lets a cache keep a hashed name for good only when it was found", () => {
@@ -1285,6 +1298,96 @@ describe.skipIf(!caddyImage)("the site's Caddy", () => {
       ]),
       run.stderr,
     ).toEqual(cases);
+  }, 30_000);
+
+  // One request a line, asked from inside the container, which has no network.
+  // The sleep keeps the input open: Caddy drops a proxied request whose client
+  // has closed its side.
+  function askGpt2(caddyfile: string, requests: [string, string][]) {
+    const dir = tempDir();
+    writeFileSync(join(dir, "404.html"), "gone");
+    writeFileSync(join(dir, "Caddyfile"), caddyfile);
+    const ask = `caddy start --config /srv/Caddyfile --adapter caddyfile >/dev/null 2>&1
+      while [ $# -gt 0 ]; do
+        { printf '%s HTTP/1.1\\r\\nHost: site\\r\\nContent-Length: 0\\r\\nConnection: close\\r\\n\\r\\n' "$1"
+          sleep 1; } | nc 127.0.0.1 8080
+        echo
+        shift
+      done`;
+    const run = spawnSync(
+      "docker",
+      [
+        "run",
+        "--rm",
+        "--network",
+        "none",
+        "-v",
+        `${dir}:/srv:ro`,
+        "caddy:2-alpine",
+        "sh",
+        "-c",
+        ask,
+        "sh",
+        ...requests.map(([line]) => line),
+      ],
+      { encoding: "utf8" },
+    );
+    const answers = run.stdout.split(/^HTTP\/1\.1 /m).slice(1);
+    return requests.map(([line], i) => {
+      const [head = "", ...rest] = (answers[i] ?? "").split("\r\n\r\n");
+      return {
+        line,
+        status: Number(head.slice(0, 3)),
+        cache: [...head.matchAll(/^cache-control: (.*?)\r?$/gim)].map(
+          (m) => m[1],
+        ),
+        body: rest.join("\r\n\r\n").trim(),
+      };
+    });
+  }
+  const oneLine = ["no-store, no-transform"];
+
+  it("answers in the contract's words when GPT-2's service is not there", () => {
+    const answers = askGpt2(read("deploy/web/Caddyfile"), [
+      ["POST /api/gpt2/wake", ""],
+      ["POST /api/gpt2/chat", ""],
+    ]);
+    for (const answer of answers) {
+      expect(answer, answer.line).toMatchObject({
+        status: 503,
+        cache: oneLine,
+      });
+      expect(JSON.parse(answer.body), answer.line).toMatchObject({
+        error: { code: "unavailable" },
+      });
+    }
+  }, 30_000);
+
+  it("passes GPT-2's answers on with one Cache-Control line", () => {
+    const busy = '{"error":{"code":"busy","message":"GPT-2 is busy"}}';
+    // A stand-in for the service: a second site in the same container.
+    const caddyfile = `${read("deploy/web/Caddyfile").replace(
+      "beselfos-gpt2:8080",
+      "127.0.0.1:9000",
+    )}
+:9000 {
+	handle /api/gpt2/chat {
+		header Cache-Control "no-store, no-transform"
+		respond \`${busy}\` 503
+	}
+	respond "{}"
+}
+`;
+    const [chat, wake, other] = askGpt2(caddyfile, [
+      ["POST /api/gpt2/chat", ""],
+      ["POST /api/gpt2/wake", ""],
+      ["GET /api/other", ""],
+    ]);
+    // The service's own refusal, not Caddy's "unavailable".
+    expect(chat).toMatchObject({ status: 503, body: busy, cache: oneLine });
+    // An answer with no line of its own gets the same one.
+    expect(wake).toMatchObject({ status: 200, body: "{}", cache: oneLine });
+    expect(other).toMatchObject({ status: 404, cache: ["no-cache"] });
   }, 30_000);
 
   // A proxy in front drops an answer that is shorter than it says, so each

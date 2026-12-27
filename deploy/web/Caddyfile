@@ -57,6 +57,28 @@
 		hide *.br
 		precompressed br
 	}
+	# GPT-2 Chat's service (deploy/docker-compose.gpt2.yml), on this origin, so
+	# the policy above stays as it is. It sends this same Cache-Control; `>`
+	# replaces both its line and the no-cache above, so one line leaves, and an
+	# answer that had none gets it. Nothing else is needed for words to arrive as
+	# they are written: the proxy passes an event stream on at once, and `encode`
+	# leaves a first piece that short alone.
+	handle /api/gpt2/* {
+		header >Cache-Control "no-store, no-transform"
+		reverse_proxy beselfos-gpt2:8080 {
+			transport http {
+				dial_timeout 2s
+			}
+		}
+	}
+	# Only Caddy's own errors come here, so the service's own 503 passes. Without
+	# the service the answer is in the contract's words, and a 503, because a
+	# proxy such as Cloudflare may put its own page in place of a 502 or 504.
+	handle_errors 502 503 504 {
+		header Cache-Control "no-store, no-transform"
+		header Content-Type application/json
+		respond `{"error":{"code":"unavailable","message":"GPT-2 is not running"}}` 503
+	}
 	# A Range would be applied to the 404 page: a piece of it, or a bare error
 	# from the server with no Cache-Control.
 	handle_errors 404 {
