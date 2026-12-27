@@ -16,6 +16,20 @@ declare global {
 }
 
 /**
+ * GPT-2 Chat wakes its service as its window opens. The page answers that
+ * itself, so no server ever sees it. Every other request goes out as it is.
+ * Not a Playwright route, which would turn the browser's cache off.
+ */
+export function answerWake(path: string) {
+  const send = window.fetch.bind(window);
+  window.fetch = (input, init) =>
+    init?.method === "POST" &&
+    new URL(String(input), location.href).href === location.origin + path
+      ? Promise.resolve(Response.json({ state: "ready" }))
+      : send(input, init);
+}
+
+/**
  * Installed before the page's own scripts, so both timers run from the start of
  * the navigation. `watch` is the app a link asks for.
  */

@@ -119,5 +119,13 @@
       setTimeout(() => boot.remove(), 300);
     }
     if (app === "post") fetch("/", { method: "POST" });
+    // As GPT-2 Chat's window: it wakes its service, then takes a message.
+    const post = (path) => fetch(path, { method: "POST" });
+    if (app === "wake") {
+      post("/api/gpt2/wake")
+        .then((response) => response.json())
+        .then(({ state }) => state === "ready" && open(app));
+    }
+    if (app === "chat") post("/api/gpt2/chat");
   </script>
 </body>
