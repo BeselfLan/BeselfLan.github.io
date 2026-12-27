@@ -131,6 +131,11 @@ export class Model {
     return this.program.stop();
   }
 
+  /** Stops for good: whoever is next in line cannot start it again. */
+  end(): Promise<void> {
+    return this.program.end();
+  }
+
   /**
    * The answer to the last message. One at a time: the program has one cache,
    * so the caller queues.

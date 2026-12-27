@@ -3,7 +3,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { createServer } from "node:net";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { CHAT } from "./build.ts";
 import { post, until } from "./http.ts";
 import { randomWeights, scratch } from "./support.ts";
@@ -23,7 +23,7 @@ const freePort = () =>
 
 describe("the built service", () => {
   it(
-    "answers, and ends on SIGTERM in the middle of a reply",
+    "answers, and ends on SIGTERM with one writing and one waiting",
     { timeout: 60_000 },
     async () => {
       execFileSync(process.execPath, [tsc, "-p", "tsconfig.build.json"], {
@@ -42,39 +42,52 @@ describe("the built service", () => {
           },
         },
       );
+      // Not in a finally: a test that runs out of time never gets there.
+      onTestFinished(() => void service.kill("SIGKILL"));
       let out = "";
       service.stdout.on("data", (chunk: Buffer) => (out += chunk.toString()));
       service.stderr.on("data", (chunk: Buffer) => (out += chunk.toString()));
       const exit = new Promise((resolve) =>
         service.on("exit", (code, signal) => resolve([code, signal])),
       );
-      try {
-        await until(() => out.includes("listening"));
-        const url = `http://127.0.0.1:${port}`;
-        const woken = await post(`${url}/api/gpt2/wake`, "").done;
-        expect(woken.body).toBe('{"state":"ready"}');
-        // pgrep lists the program while the service holds it.
-        const children = () =>
-          execFileSync("ps", ["-o", "pid=", "--ppid", String(service.pid)], {
-            encoding: "utf8",
-          });
-        const child = Number(children());
-        const visit = post(
+      await until(() => out.includes("listening"));
+      const url = `http://127.0.0.1:${port}`;
+      const woken = await post(`${url}/api/gpt2/wake`, "").done;
+      expect(woken.body).toBe('{"state":"ready"}');
+      // ps lists the program while the service holds it.
+      const child = Number(
+        execFileSync("ps", ["-o", "pid=", "--ppid", String(service.pid)], {
+          encoding: "utf8",
+        }),
+      );
+      onTestFinished(() => {
+        try {
+          process.kill(child, "SIGKILL");
+        } catch {
+          // Gone, as it should be.
+        }
+      });
+      const chatting = (text: string) =>
+        post(
           `${url}/api/gpt2/chat`,
-          '{"messages":[{"from":"visitor","text":"hi"}]}',
+          JSON.stringify({ messages: [{ from: "visitor", text }] }),
         );
-        await until(() => visit.body().includes("writing"));
-        const sent = performance.now();
-        service.kill("SIGTERM");
-        expect(await exit).toEqual([0, null]);
-        expect(performance.now() - sent).toBeLessThan(5_000);
-        expect(() => process.kill(child, 0)).toThrow("ESRCH");
-        // The reply that was cut off is no failure of GPT-2's.
-        await until(() => out.includes('"ended"'));
-        expect(out).toContain('"ended":"left"');
-      } finally {
-        service.kill("SIGKILL");
-      }
+      // Frozen, so that the reply is not over before the next one waits.
+      process.kill(child, "SIGSTOP");
+      const first = chatting("hi");
+      await until(() => first.body().includes("writing"));
+      // The next in line must not start the program again.
+      const next = chatting("ho");
+      await until(() => next.body().includes("waiting"));
+      process.kill(child, "SIGCONT");
+      const sent = performance.now();
+      service.kill("SIGTERM");
+      expect(await exit).toEqual([0, null]);
+      expect(performance.now() - sent).toBeLessThan(5_000);
+      expect(() => process.kill(child, 0)).toThrow("ESRCH");
+      // A reply that was cut off is no failure of GPT-2's.
+      await until(() => out.match(/"ended"/g)?.length === 2);
+      expect(out.match(/"ended":"left"/g)).toHaveLength(2);
     },
   );
 });

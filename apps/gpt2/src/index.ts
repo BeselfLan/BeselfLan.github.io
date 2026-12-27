@@ -23,6 +23,6 @@ for (const signal of ["SIGTERM", "SIGINT"]) {
   process.once(signal, () => {
     server.close();
     server.closeAllConnections();
-    void model.stop();
+    void model.end();
   });
 }
