@@ -549,7 +549,7 @@ rsync weights/gpt2_124M.bin deploy@vps.example.com:/srv/beselfos/weights/
 ssh deploy@vps.example.com 'chmod 755 /srv/beselfos/weights && chmod 644 /srv/beselfos/weights/gpt2_124M.bin'
 ```
 
-The modes matter: the container does not run as the file's owner. Another folder goes in `GPT2_WEIGHTS_DIR`.
+The modes matter: the container does not run as the file's owner. Another folder goes in `GPT2_WEIGHTS_DIR`. A sync of `deploy/` (section 3) leaves `weights/` alone; one with `--delete` would not.
 
 ### Image
 
@@ -569,11 +569,11 @@ The program is compiled for x86-64-v3 (AVX2), so the VPS needs a processor that 
 Sync `deploy/` (section 3). **VPS:** in `/srv/beselfos/.env` set `GPT2_IMAGE=beselfos-gpt2:<tag>`, the new `WEB_IMAGE`, and add `:docker-compose.gpt2.yml` at the end of `COMPOSE_FILE` (section 1). Then:
 
 ```sh
-cd /srv/beselfos && docker compose up -d --wait
+cd /srv/beselfos && docker compose up -d --wait web gpt2
 docker compose ps
 ```
 
-The first time, this recreates the site's container, which joins the new network: a gap of seconds. **Check:** `gpt2` is `healthy`, and section 12, step 8, passes.
+Name the two services, as here: where the API is not deployed yet (section 7, "Site first, API later"), a bare `up` would try to start it. The first time, this recreates the site's container, which joins the new network: a gap of seconds. **Check:** `gpt2` is `healthy`, and section 12, step 8, passes.
 
 ### Update and roll back
 
@@ -591,12 +591,12 @@ The site is not touched, and deploying the site does not touch this service.
 cd /srv/beselfos && docker compose stop gpt2
 ```
 
-`/api/gpt2/*` then answers 503 at once, and the window says that GPT-2 is not running. The next `docker compose up -d --wait` starts it again. To keep it off, remove the container first and then the file from `COMPOSE_FILE`:
+`/api/gpt2/*` then answers 503 at once, and the window says that GPT-2 is not running. An `up` that names `gpt2`, or names no service, starts it again. To keep it off, remove the container first and then the file from `COMPOSE_FILE`:
 
 ```sh
 docker compose rm -sf gpt2
 # take :docker-compose.gpt2.yml out of COMPOSE_FILE in .env, then:
-docker compose up -d --wait
+docker compose up -d --wait web
 ```
 
 That recreates the site's container once more.
