@@ -74,6 +74,12 @@ describe("readStream", () => {
     expect(onBytes).toHaveBeenCalledTimes(2);
   });
 
+  it("skips a comment line inside an event", async () => {
+    expect(await read('event: text\n:\ndata: {"text":"hi"}\n\n')).toEqual([
+      { name: "text", data: { text: "hi" } },
+    ]);
+  });
+
   it("takes lines that end with CR LF", async () => {
     expect(await read('event: text\r\ndata: {"text":"hi"}\r\n\r\n')).toEqual([
       { name: "text", data: { text: "hi" } },

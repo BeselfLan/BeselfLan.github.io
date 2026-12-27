@@ -294,6 +294,15 @@ describe("what is sent", () => {
     expect(sent(state)).toEqual([...both(5, 6, 7), "v next"]);
   });
 
+  it("does not drop one for exchanges it may not send", () => {
+    const state = after(
+      ready,
+      ...[1, 2, 3, 4, 5].flatMap((id) => exchange(id)),
+      ...[6, 7].flatMap((id) => exchange(id, "withheld")),
+    );
+    expect(sent(state)).toEqual([...both(1, 2, 3, 4, 5), "v next"]);
+  });
+
   it("takes replies that ended at the limit or by Stop", () => {
     const state = after(
       ready,
