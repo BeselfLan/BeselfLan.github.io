@@ -338,7 +338,12 @@ export function install(watch: string | null) {
       all(windowOf(id))[0]
         ?.querySelector<HTMLElement>('button[aria-label="Close"]')
         ?.click();
-      await until(`${id} to close`, () => all(windowOf(id)).length === 0);
+      // The next click is timed from a desktop that Chrome has painted.
+      await until(
+        `${id} to close`,
+        () => all(windowOf(id)).length === 0,
+        onScreen,
+      );
     },
   };
   // A failure is reported when the promise is read, not as a page error.

@@ -92,7 +92,7 @@ export async function openSite(
   const browser = await chromium.launch();
   let queue: Promise<unknown> = Promise.resolve();
   let visited = false;
-  /** A method that is not GET or HEAD stops every later call too. */
+  /** What stops the run: a method that is not GET or HEAD, a dropped file. */
   let written = "";
 
   const watch = (context: BrowserContext) => {
@@ -110,7 +110,13 @@ export async function openSite(
       }
     });
     context.on("requestfinished", () => moved(-1));
-    context.on("requestfailed", () => moved(-1));
+    context.on("requestfailed", (request) => {
+      // A dropped picture must not end in a figure.
+      const why = request.failure()?.errorText;
+      if (why === "net::ERR_NETWORK_CHANGED")
+        written ||= `${why}; run it again`;
+      moved(-1);
+    });
     return async () => {
       const end = Date.now() + 30_000;
       while (open > 0 || Date.now() - last < 2000) {
@@ -158,7 +164,10 @@ export async function openSite(
       if (!response?.ok()) {
         throw new Error(`${base.href} answered ${response?.status()}`);
       }
-      const result = await run({ page, response, quiet });
+      // A wait that timed out after a dropped file says that, not that it did.
+      const result = await run({ page, response, quiet }).catch((error) => {
+        throw written ? new Error(written) : error;
+      });
       if (written) throw new Error(written);
       return result;
     } finally {
