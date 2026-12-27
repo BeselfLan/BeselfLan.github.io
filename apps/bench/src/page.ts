@@ -47,13 +47,19 @@ export function install(watch: string | null) {
   };
 
   // The browser says when a picture was put on the screen (Element Timing), for
-  // an element marked before that. A CSS background or an SVG <image> inside an
-  // app is not waited for; no app has one.
+  // an element marked before that. Not waited for: a CSS background or an SVG
+  // <image> inside an app (no app has one), and a picture that is out of view
+  // when the app is shown, or is added later.
   const PICTURES = "img, video[poster], [data-wallpaper]";
   // Every file must be found again; the browser keeps only 250 by default.
   performance.setResourceTimingBufferSize(3000);
-  const paints: { element: Element | null; url: string; renderTime: number }[] =
-    [];
+  const paints: {
+    element: Element | null;
+    url: string;
+    renderTime: number;
+    /** Empty for a picture below the screen, which Chrome reports too. */
+    intersectionRect: DOMRectReadOnly;
+  }[] = [];
   new PerformanceObserver((list) => {
     paints.push(...(list.getEntries() as unknown as typeof paints));
   }).observe({ type: "element", buffered: true });
@@ -61,11 +67,7 @@ export function install(watch: string | null) {
     for (const el of all(`:is(${PICTURES}):not([elementtiming])`)) {
       el.setAttribute("elementtiming", "bench");
     }
-  }).observe(document, {
-    childList: true,
-    subtree: true,
-    attributeFilter: ["poster"],
-  });
+  }).observe(document, { childList: true, subtree: true });
 
   /** Those with a part on the screen, clipped as the browser clips them. */
   const inView = (elements: Element[]) =>
@@ -82,21 +84,33 @@ export function install(watch: string | null) {
       });
       for (const element of elements) observer.observe(element);
     });
+  /** The address it has now, which a page may change. */
+  const address = (el: Element) => {
+    if (el instanceof HTMLImageElement) return el.currentSrc;
+    if (el instanceof HTMLVideoElement) return el.poster;
+    return (
+      /url\("(.+?)"\)/.exec(getComputedStyle(el).backgroundImage)?.[1] ?? ""
+    );
+  };
   /** True when its file is here, false with nothing to draw, null until then. */
   const file = (el: Element) => {
     if (el instanceof HTMLImageElement) {
       return el.complete ? el.naturalWidth > 0 : null;
     }
-    const url =
-      el instanceof HTMLVideoElement
-        ? el.poster
-        : /url\("(.+?)"\)/.exec(getComputedStyle(el).backgroundImage)?.[1];
+    const url = address(el);
     if (!url) return false;
+    if (url.startsWith("data:")) return true;
     const [entry] = performance.getEntriesByName(
       url,
     ) as PerformanceResourceTiming[];
-    if (entry) return entry.responseStatus < 400;
-    return url.startsWith("data:") || null;
+    if (!entry) return null;
+    if (entry.responseStatus >= 400) return false;
+    // Loaded once is not here: it may be on its way again, to be confirmed by
+    // the server. A picture of the same address says which, and as the address
+    // has been asked for, this one joins that request or sends none.
+    const probe = new Image();
+    probe.src = url;
+    return probe.complete ? probe.naturalWidth > 0 : null;
   };
   /** The window's own fade is over: nothing around its content is see-through. */
   const clear = (id: string) => {
@@ -134,7 +148,8 @@ export function install(watch: string | null) {
     withWindow = new Set<Element>(),
   ) => {
     const limit = performance.now() + 30_000;
-    const since = new Map<Element, number>();
+    // By address: a swapped picture gets its own second.
+    const since = new Map<string, number>();
     do {
       let last = end;
       let waiting = false;
@@ -142,15 +157,23 @@ export function install(watch: string | null) {
         (el) => !withWindow.has(el),
       );
       for (const el of await inView(pictures)) {
-        const paint = paints.find((p) => p.element === el);
+        const url = address(el);
+        // The paint of the picture it has now: it may have been swapped.
+        const paint = paints.find(
+          (p) =>
+            p.element === el &&
+            // Chrome cuts a data: address short.
+            (p.url === url ||
+              (p.url.startsWith("data:") && url.startsWith(p.url))),
+        );
         const here = paint ? false : file(el);
         if (paint) last = Math.max(last, paint.renderTime);
         // A picture that is here and has no size shows nothing.
         const { width, height } = el.getBoundingClientRect();
         if (here === false || (here && width * height === 0)) continue;
         if (here) {
-          since.set(el, since.get(el) ?? performance.now());
-          if (performance.now() - since.get(el)! > 1000) {
+          since.set(url, since.get(url) ?? performance.now());
+          if (performance.now() - since.get(url)! > 1000) {
             throw new Error(`in view and never drawn: ${el.outerHTML}`);
           }
         }
@@ -313,14 +336,22 @@ export function transferred({ html, until }: { html: string; until: number }) {
   ) as PerformanceNavigationTiming[];
   const drawn = new Set(
     window.__bench.paints
-      .filter((paint) => paint.renderTime <= until)
+      .filter(
+        ({ renderTime, intersectionRect: { width, height } }) =>
+          renderTime <= until && width * height > 0,
+      )
       .map((paint) => paint.url),
   );
   const files = performance.getEntriesByType(
     "resource",
   ) as PerformanceResourceTiming[];
+  // The Resource Timing specification defines `transferSize` as the body as sent
+  // plus 300 for the headers, 0 from the cache, and 300 alone when the server
+  // only confirmed a copy (304).
+  const crossed = (file: PerformanceResourceTiming) =>
+    Math.max(0, file.transferSize - 300);
   const sum = (list: PerformanceResourceTiming[]) =>
-    list.reduce((bytes, file) => bytes + file.encodedBodySize, 0);
+    list.reduce((bytes, file) => bytes + crossed(file), 0);
   const early = files.filter((file) => file.responseEnd <= until);
   return {
     // An HTML that has not ended has a `responseEnd` of 0.
@@ -335,12 +366,12 @@ export function transferred({ html, until }: { html: string; until: number }) {
       .map((file) => ({
         askedMs: file.startTime,
         arrivedMs: file.responseEnd,
-        bytes: file.encodedBodySize,
+        bytes: crossed(file),
       })),
-    html: page.encodedBodySize,
+    html: crossed(page),
     /** The scripts the HTML names. */
     scripts: sum(early.filter((file) => named.has(file.name))),
-    beforeReady: page.encodedBodySize + sum(early),
-    total: page.encodedBodySize + sum(files),
+    beforeReady: crossed(page) + sum(early),
+    total: crossed(page) + sum(files),
   };
 }

@@ -3,7 +3,7 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import type { Server } from "node:http";
+import { createServer, type Server } from "node:http";
 import https from "node:https";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -48,6 +48,7 @@ beforeAll(async () => {
     "big.js": `//${filler(100_000)}\n`,
     "photo.svg": picture(200_000),
     "icon.svg": picture(500),
+    "half.svg": picture(100_000),
     // The script's name is read long before the HTML ends, and a second
     // script arrives long after the desktop is there.
     "long.html": page(
@@ -61,6 +62,10 @@ beforeAll(async () => {
       `<div data-wallpaper></div><nav data-dock><img src="photo.svg"></nav>`,
     ),
     "bare.html": page("<nav data-dock></nav>"),
+    // Below the screen, and there before the desktop is.
+    "below.html": page(
+      `<img src="/photo.svg" style="position:absolute;top:3000px"><script src="/late.js"></script>${DESKTOP}`,
+    ),
     // 200 ms of work before the desktop.
     "blocked.html": page(
       `${DESKTOP}<script>const end = performance.now() + 200; while (performance.now() < end);</script>`,
@@ -157,6 +162,16 @@ describe("opening an app", () => {
     expect(first.drawnMs).toBeLessThan(500);
   });
 
+  it.each([
+    // Not there in the first frame of the fading window, so it is waited for.
+    ["late", 150],
+    // The picture in the other one's place, 300 ms after the content.
+    ["swap", 300 + 150],
+  ])("waits for a picture that comes after the window: %s", async (app, ms) => {
+    const { first } = (await phone.openApp(app))!;
+    expect(first.drawnMs).toBeGreaterThan(ms + (200_000 / LINE) * 1000);
+  });
+
   it("names a picture in view that is never drawn", async () => {
     await expect(desktop.openApp("ghost")).rejects.toThrow("never drawn");
   });
@@ -239,10 +254,18 @@ describe("a first load", () => {
   it.each(["wallpaper.html", "icons.html"])(
     "waits for the pictures of the desktop: %s",
     async (name) => {
-      const { readyMs } = await load(name);
-      expect(readyMs).toBeGreaterThan(150 + (200_000 / LINE) * 1000);
+      const { readyMs, minimumMs } = await load(name);
+      // The picture is in the minimum as well.
+      expect(minimumMs).toBeGreaterThan(150 + (200_000 / LINE) * 1000);
+      expect(readyMs).toBeGreaterThanOrEqual(minimumMs);
     },
   );
+
+  it("leaves a picture below the screen out of the minimum", async () => {
+    const { minimumMs } = await load("below.html");
+    // The script and two round trips, without the 200 KB picture.
+    expect(minimumMs).toBeLessThan(300 + (330_000 / LINE) * 1000);
+  });
 
   it("counts the time the page was blocked", async () => {
     expect((await load("blocked.html")).blockedMs).toBeGreaterThanOrEqual(150);
@@ -250,6 +273,86 @@ describe("a first load", () => {
 
   it("fails on a desktop with no wallpaper to wait for", async () => {
     await expect(load("bare.html")).rejects.toThrow("data-wallpaper");
+  });
+});
+
+// The server here says how long a copy may be kept, which the other does not.
+describe("a copy the browser already has", () => {
+  const SIZE = 60_000;
+  const LOAD = (SIZE / LINE) * 1000;
+  let cached: Server;
+  let at: string;
+
+  beforeAll(async () => {
+    const poster = picture(SIZE);
+    // Fetched first, and only then drawn, as the wallpaper.
+    const ahead = page(
+      `<script>fetch("p.svg").then((r) => r.blob()).then(() => document.body.insertAdjacentHTML("beforeend", '<div data-wallpaper style="height:99px;background-image:url(p.svg)"></div><nav data-dock></nav>'));</script>`,
+    );
+    // A poster fetched before the click, in a window that fades in.
+    const warm =
+      page(`<div data-wallpaper></div><nav data-dock><button data-dock-app="warm">w</button></nav>
+<script>
+fetch("p.svg");
+document.querySelector("button").onclick = () => {
+  const frame = document.createElement("div");
+  frame.dataset.windowId = "warm";
+  frame.innerHTML = '<button aria-label="Close">x</button><div data-window-content><video poster="p.svg"></video></div>';
+  frame.firstChild.onclick = () => frame.remove();
+  frame.animate([{ opacity: 0 }, { opacity: 1 }], 300);
+  document.body.append(frame);
+};
+</script>`);
+    cached = createServer((request, response) => {
+      const path = request.url!.split("?")[0];
+      if (!path.endsWith("p.svg")) {
+        response.setHeader("Content-Type", "text/html");
+        return response.end(path === "/warm" ? warm : ahead);
+      }
+      const keep = path.startsWith("/keep/") ? "max-age=600" : "no-cache";
+      response.writeHead(request.headers["if-none-match"] ? 304 : 200, {
+        "Content-Type": "image/svg+xml",
+        "Cache-Control": keep,
+        ETag: '"1"',
+      });
+      // Node sends no body with a 304.
+      response.end(poster);
+    });
+    await new Promise<void>((done) => cached.listen(0, "127.0.0.1", done));
+    at = `http://127.0.0.1:${(cached.address() as AddressInfo).port}`;
+  });
+
+  afterAll(() => {
+    cached?.closeAllConnections();
+    cached?.close();
+  });
+
+  const visit = async <T>(path: string, run: (site: Site) => Promise<T>) => {
+    const site = await openSite(`${at}/${path}`, { profile: "phone" });
+    try {
+      return await run(site);
+    } finally {
+      await site.close();
+    }
+  };
+  const loadAhead = (path: string) => visit(path, (site) => site.firstLoad());
+
+  it("counts its bytes once, and the round trip that confirms it", async () => {
+    const { minimumMs, readyMs, bytes } = await loadAhead("ahead");
+    within(bytes.total, SIZE, SIZE + 2000);
+    within(minimumMs, 450 + LOAD, 550 + LOAD);
+    expect(readyMs).toBeGreaterThanOrEqual(minimumMs);
+  });
+
+  it("costs nothing when it comes from the cache alone", async () => {
+    const { minimumMs, readyMs } = await loadAhead("keep/ahead");
+    within(minimumMs, 300 + LOAD, 400 + LOAD);
+    expect(readyMs).toBeGreaterThanOrEqual(minimumMs);
+  });
+
+  it("is waited for until the server has confirmed it", async () => {
+    const { first } = (await visit("warm", (site) => site.openApp("warm")))!;
+    expect(first.drawnMs).toBeGreaterThanOrEqual(150);
   });
 });
 

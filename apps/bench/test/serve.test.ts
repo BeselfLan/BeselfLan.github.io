@@ -9,7 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { ROOT } from "../src/registry.ts";
 import { clearStale, localCaddyfile, serveExport } from "../src/serve.ts";
 
@@ -38,6 +38,7 @@ describe("what an earlier run left behind", () => {
   // Docker is faked: one container, made by the run that `folder` names.
   const left = (folder: string, label?: string) => {
     const work = mkdtempSync(join(tmpdir(), "bench-stale-"));
+    onTestFinished(() => rmSync(work, { recursive: true, force: true }));
     mkdirSync(join(work, folder));
     const calls: string[] = [];
     const docker = (args: string[]) => {
@@ -53,7 +54,6 @@ describe("what an earlier run left behind", () => {
     clearStale(work, docker);
     expect(calls).toEqual(["ps", "inspect", "rm"]);
     expect(readdirSync(work)).toEqual([]);
-    rmSync(work, { recursive: true });
   });
 
   it.each(["", "/somewhere/else"])(
@@ -62,7 +62,6 @@ describe("what an earlier run left behind", () => {
       const { work, calls, docker } = left("site-1", label);
       expect(() => clearStale(work, docker)).toThrow("by another program");
       expect(calls).toEqual(["ps", "inspect"]);
-      rmSync(work, { recursive: true });
     },
   );
 
@@ -73,13 +72,13 @@ describe("what an earlier run left behind", () => {
     );
     expect(calls).toEqual(["ps", "inspect"]);
     expect(readdirSync(work)).toHaveLength(1);
-    rmSync(work, { recursive: true });
   });
 });
 
 describe("two runs started together", () => {
   it("tells the second one the name is taken", async () => {
     const root = mkdtempSync(join(tmpdir(), "bench-root-"));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
     mkdirSync(join(root, "apps/web/out"), { recursive: true });
     mkdirSync(join(root, "deploy/web"), { recursive: true });
     writeFileSync(join(root, "apps/web/out/index.html"), "");
@@ -94,7 +93,6 @@ describe("two runs started together", () => {
       await expect(serveExport(root)).rejects.toThrow("is taken, by another");
     } finally {
       process.env.PATH = path;
-      rmSync(root, { recursive: true });
     }
   });
 });

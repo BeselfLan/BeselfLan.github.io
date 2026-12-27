@@ -15,6 +15,8 @@
     <button data-dock-app="poster" aria-label="Poster">Poster</button>
     <button data-dock-app="ghost" aria-label="Ghost">Ghost</button>
     <button data-dock-app="heavy" aria-label="Heavy">Heavy</button>
+    <button data-dock-app="late" aria-label="Late">Late</button>
+    <button data-dock-app="swap" aria-label="Swap">Swap</button>
     <button aria-controls="desktop-app-grid">Show Applications</button>
   </nav>
   <div id="grid"></div>
@@ -35,6 +37,19 @@
         frame.animate([{ opacity: 0 }, { opacity: 1 }], 300);
         // Opened again, its picture is there in the first frame.
         return show('<p>faded</p><img src="/icon.svg">');
+      }
+      // A window that fades in, with a picture that comes after its first frame.
+      if (id === "late") {
+        frame.animate([{ opacity: 0 }, { opacity: 1 }], 300);
+        return show('<p>late</p><img src="/photo.svg?late">');
+      }
+      // A small picture, then another in its place. The second keeps the app
+      // from being drawn until the first has been changed.
+      if (id === "swap") {
+        show('<p>swap</p><img src="/icon.svg?first"><img src="/half.svg">');
+        return setTimeout(() => {
+          content.querySelector("img").src = "/photo.svg?second";
+        }, 300);
       }
       // Work for the processor, counted and not timed.
       if (id === "busy") {
