@@ -82,7 +82,10 @@ export interface Tally {
 export interface ReplyOptions {
   /** Stops the work before the next token. reply() then rejects. */
   signal?: AbortSignal;
-  onText?: (piece: string) => void;
+  /** The program is loaded and the reply is about to be read and written. */
+  onReady?: () => void;
+  /** Returning false ends the reply there. */
+  onText?: (piece: string) => unknown;
   tally?: Tally;
 }
 
@@ -114,6 +117,11 @@ export class Model {
     return this.program.state;
   }
 
+  /** True while wake() refuses to try again. */
+  get failedRecently(): boolean {
+    return this.program.failedRecently;
+  }
+
   /** Starts the program if it is asleep and waits until it can answer. */
   wake(): Promise<void> {
     return this.program.start();
@@ -129,13 +137,21 @@ export class Model {
    */
   async reply(
     messages: readonly ChatMessage[],
-    { signal, onText, tally = { read: 0, written: 0 } }: ReplyOptions = {},
+    {
+      signal,
+      onReady,
+      onText,
+      tally = { read: 0, written: 0 },
+    }: ReplyOptions = {},
   ): Promise<Reply> {
     if (this.replying) throw new Error("a reply is being written");
     this.replying = true;
     try {
+      // A caller that has left must not start the program.
+      signal?.throwIfAborted();
       const prompt = promptIds(this.tokenizer, messages);
       await unlessAborted(this.wake(), signal);
+      onReady?.();
       let pos = prompt.length - 1;
       let id = prompt[pos]!;
       await this.read(prompt.slice(0, pos), signal, tally);
@@ -150,10 +166,13 @@ export class Model {
       const started = performance.now();
       const done = (reason: Reply["reason"]): Reply => {
         const seconds = (performance.now() - started) / 1000;
+        // Always finite, as JSON turns NaN and Infinity into null. One token
+        // or none has no speed, and the window leaves out a speed of 0.
+        const rate = tally.written > 1 && seconds > 0 ? picks / seconds : 0;
         return {
           reason,
           tokens: tally.written,
-          perSecond: Math.round((picks / seconds) * 10) / 10,
+          perSecond: Math.round(rate * 10) / 10,
           threads: 1,
         };
       };
@@ -174,7 +193,7 @@ export class Model {
         if (!text) piece = piece.trimStart();
         if (piece) {
           text += piece;
-          onText?.(piece);
+          if (onText?.(piece) === false) return done("end");
           if (tally.written >= SENTENCE_FROM && SENTENCE_END.test(text)) {
             return done("end");
           }

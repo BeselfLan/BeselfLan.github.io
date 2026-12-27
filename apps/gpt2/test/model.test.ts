@@ -205,6 +205,31 @@ describe("how a reply ends", () => {
     expect(reply.perSecond * 10).toBeCloseTo(Math.round(reply.perSecond * 10));
   });
 
+  // JSON would turn NaN or Infinity into null, and the window would take the
+  // whole reply for cut off.
+  it.each([
+    ["no", [lineFeed, the]],
+    ["one", [the, lineFeed]],
+  ])("has a speed of 0 after %s token", async (name, say) => {
+    vi.spyOn(performance, "now").mockReturnValue(1000);
+    const { reply } = await answer(`speed-${name}`, say);
+    expect(reply.perSecond).toBe(0);
+  });
+
+  it("is ended by a caller that has had enough", async () => {
+    const m = model(scriptedWeights(dir, "enough", question, many(70)));
+    const reply = await m.reply(question, { onText: () => false });
+    expect(reply).toMatchObject({ reason: "end", tokens: 1 });
+  });
+
+  it("starts nothing for a caller that has left", async () => {
+    const m = model(random);
+    await expect(
+      m.reply(question, { signal: AbortSignal.abort() }),
+    ).rejects.toThrow("aborted");
+    expect([m.state, m.program.starts]).toEqual(["asleep", 0]);
+  });
+
   it.each([628, 44320, 50256])("ends at token %i too", async (id) => {
     const { reply, text } = await answer(`end-${id}`, [the, id, ...many(70)]);
     expect([text, reply.tokens]).toEqual(["the", 1]);
