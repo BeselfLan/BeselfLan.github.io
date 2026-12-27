@@ -19,21 +19,16 @@ import {
   type Entry,
   type MediaManifest,
 } from "./index";
+import { phoneShaped, streetShaped } from "./privacy.testutil";
 import { ContentSchema, MediaManifestSchema } from "./schema";
 
-const phoneShaped = (s: string): boolean =>
-  /(?:\+?\d[\s().-]*){10,}|(?:\d[^A-Za-z0-9]{0,3}){9,}\d/.test(s);
 const emails = (s: string): string[] =>
   s.match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g) ?? [];
-const streetShaped = (s: string): boolean =>
-  /\b\d{1,5}\s+(?:[A-Z][a-z]+\s+){1,3}(?:Dr|Drive|Ave|Avenue|St|Street|Rd|Road|Blvd|Boulevard|Cres|Crescent|Ct|Court|Way|Lane|Ln)\b/.test(
-    s,
-  );
 const everything = JSON.stringify({ content, bootFlavour });
 
 const sentences = (s: string): number => s.trim().split(/(?<=[.!?])\s+/).length;
 
-// id kind period featured video tech... ("-" for none)
+// id kind period featured video tech... ("-" for none). Rows are in `order`.
 const INVENTORY = [
   "gpt2-cpp project 2026-present F - cpp python numpy openmp",
   "bash-shell project 2026-present F - c posix valgrind python",
@@ -72,6 +67,14 @@ describe("entry inventory (Appendix A.1)", () => {
     expect(content.entries).toHaveLength(INVENTORY.length);
     expect(content.entries.map((e) => e.id).sort()).toEqual(
       INVENTORY.map((r) => r.split(" ")[0]).sort(),
+    );
+  });
+
+  // The order a visitor sees. Other tests take it from the content.
+  it("lists them in the order of the rows", () => {
+    const ordered = [...content.entries].sort((a, b) => a.order - b.order);
+    expect(ordered.map((e) => e.id)).toEqual(
+      INVENTORY.map((r) => r.split(" ")[0]),
     );
   });
 
@@ -189,9 +192,15 @@ describe("skills", () => {
     },
   );
 
-  it("has 50 skills with unique ids", () => {
+  // The order of the Skills window and of `ls skills`.
+  it("lists them in the order above", () => {
+    expect(content.skills.map((s) => s.id)).toEqual(
+      Object.values(SKILLS).join(" ").split(" "),
+    );
+  });
+
+  it("skill ids are unique", () => {
     const ids = content.skills.map((s) => s.id);
-    expect(ids).toHaveLength(50);
     expect(new Set(ids).size).toBe(ids.length);
   });
 
@@ -202,7 +211,7 @@ describe("skills", () => {
     }
   });
 
-  it("exactly these 18 skills have no entry", () => {
+  it("the skills with no entry are exactly the listed ones", () => {
     const unused = usage
       .filter((s) => s.usedIn.length === 0)
       .map((s) => s.id)
@@ -228,7 +237,11 @@ describe("skills", () => {
 
   it("used skills say how and name an entry that uses them", () => {
     const used = usage.filter((s) => s.usedIn.length > 0);
-    expect(used).toHaveLength(32);
+    // Every tech id of the INVENTORY rows, so no user is lost.
+    const inRows = INVENTORY.flatMap((r) => r.split(" ").slice(5));
+    expect(used.map((s) => s.id).sort()).toEqual(
+      [...new Set(inRows)].filter((t) => t !== "-").sort(),
+    );
     for (const s of used) {
       const copy = s.howIUsedIt ?? "";
       expect(copy, s.id).toMatch(FIRST_PERSON);
@@ -587,7 +600,7 @@ const unknownMedia = (entries: Entry[], manifest: MediaManifest): string[] => {
   );
 };
 
-describe("gated file checks", () => {
+describe("file checks", () => {
   const temps: string[] = [];
   const tmp = (): string => {
     const dir = mkdtempSync(join(tmpdir(), "content-"));
@@ -626,7 +639,6 @@ describe("gated file checks", () => {
   });
 
   const skillsDir = join(publicDir, "icons/skills");
-  const entriesDir = join(publicDir, "icons/entries");
 
   it.skipIf(!hasSvg(skillsDir))("every skill icon file exists", () => {
     expect(
@@ -637,27 +649,21 @@ describe("gated file checks", () => {
     ).toEqual([]);
   });
 
-  it.skipIf(!hasSvg(entriesDir))(
-    "every featured entry has an icon file",
-    () => {
-      expect(
-        missing(
-          content.entries.filter((e) => e.featured).map((e) => e.icon),
-          publicDir,
-        ),
-      ).toEqual([]);
-    },
-  );
+  it("every featured entry has an icon file", () => {
+    expect(
+      missing(
+        content.entries.filter((e) => e.featured).map((e) => e.icon),
+        publicDir,
+      ),
+    ).toEqual([]);
+  });
 
-  it.skipIf(!existsSync(manifestPath))(
-    "every media id is in the manifest",
-    () => {
-      const manifest = MediaManifestSchema.parse(
-        JSON.parse(readFileSync(manifestPath, "utf8")),
-      );
-      expect(unknownMedia(content.entries, manifest)).toEqual([]);
-    },
-  );
+  it("every media id is in the manifest", () => {
+    const manifest = MediaManifestSchema.parse(
+      JSON.parse(readFileSync(manifestPath, "utf8")),
+    );
+    expect(unknownMedia(content.entries, manifest)).toEqual([]);
+  });
 });
 
 describe("docs", () => {

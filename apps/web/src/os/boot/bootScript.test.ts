@@ -23,6 +23,7 @@ import {
   type BootLine,
   type BootSource,
 } from "./bootScript";
+import { listed, listedSkills } from "../../../tests/unit/helpers/listed";
 
 const OPTIONS = { random: () => 0.5, year: 2026 };
 
@@ -54,28 +55,25 @@ function entry(id: string): Entry {
 
 const hobbyIds = new Set(content.hobbies.map((h) => h.id));
 
-// Today's content, in log order (ADR-0028).
-const FEATURED = [
-  "gpt2-cpp",
-  "bash-shell",
-  "tetris-asm",
-  "trivia-knockouts",
-  "todo-fullstack",
-  "invoice-creator",
-  "painting-ml",
-  "deadknight",
-  "3d-engine",
-  "portfolio-site",
+// The projects group in log order (ADR-0028): projects and competitions that
+// are not printed as hobbies, the featured ones by name.
+const inProjects = (e: Entry) =>
+  (e.kind === "project" || e.kind === "competition") && !hobbyIds.has(e.id);
+const FEATURED = listed((e) => inProjects(e) && e.featured);
+const HIDDEN = listed((e) => inProjects(e) && !e.featured);
+const moreLine = (n: number) =>
+  `...and ${n} more projects (open Projects to see them all)`;
+const MORE_TODAY = moreLine(HIDDEN.length);
+// The labels start two after the longest left part: a featured project's, or
+// the service of a hackathon or an experience. The hidden projects have none,
+// and the volunteers share a line without one (ADR-0028).
+const LEFT_PARTS = [
+  ...FEATURED.map((id) => `Mounted /projects/${id}`),
+  ...listed((e) => e.kind === "hackathon" || e.kind === "experience").map(
+    (id) => `Started ${id}.service`,
+  ),
 ];
-const HIDDEN = [
-  "fnaf-project",
-  "pong",
-  "flappybird",
-  "poker-trainer",
-  "honeypot",
-  "edu-video-generator",
-];
-const MORE_TODAY = "...and 6 more projects (open Projects to see them all)";
+const COLUMN = Math.max(...LEFT_PARTS.map((left) => left.length)) + 2;
 // An id longer than any real one, for the column tests.
 const LONG_ID = "a-project-whose-name-is-much-longer-than-any-real-one";
 
@@ -97,6 +95,30 @@ describe("boot script lines", () => {
     }
     // Nothing is printed twice and nothing unknown is printed.
     expect(ids).toHaveLength(expected.size);
+    // And no line stands for nothing, but the headers and the flavour above and
+    // the summary, which has a test of its own.
+    expect(
+      script.filter(
+        (l) =>
+          l.ids.length === 0 &&
+          l.status !== "header" &&
+          l.group !== "flavour" &&
+          l.group !== "summary",
+      ),
+    ).toEqual([]);
+  });
+
+  it("prints each flavour line once, in order, without its status", () => {
+    // The status becomes its own column.
+    expect(
+      today()
+        .filter((l) => l.group === "flavour")
+        .map((l) => l.text),
+    ).toEqual(
+      staticContent
+        .bootFlavour()
+        .map((raw) => raw.replace(/^\[ +(?:OK|INFO|WARN) +\] /, "")),
+    );
   });
 
   it("puts each record's label on the line that holds its id", () => {
@@ -255,8 +277,9 @@ describe("boot script lines", () => {
       "Loaded tools",
       "Loaded practices",
     ]);
+    const frameworks = listedSkills((s) => s.category === "framework");
     expect(lines[0].text).toBe(
-      "Loaded frameworks: React, Next.js, Express, Node.js, Unity, Remotion, PartyKit",
+      `Loaded frameworks: ${frameworks.map((s) => s.name).join(", ")}`,
     );
   });
 
@@ -411,15 +434,16 @@ describe("boot script lines", () => {
           l.group === "hackathons" ||
           l.ids[0] === "thornhill-cs-club"),
     );
-    expect(labelled).toHaveLength(10 + 2 + 1);
+    const hackathons = listed((e) => e.kind === "hackathon");
+    expect(labelled).toHaveLength(FEATURED.length + hackathons.length + 1);
     const column = (l: BootLine): number => {
       const e = entry(l.ids[0]);
       return l.text.lastIndexOf(e.bootLabel ?? e.title);
     };
-    // The longest left part is now "Mounted /projects/trivia-knockouts": the
-    // hidden projects have no left part, so they are not measured (ADR-0028).
-    for (const l of labelled) expect(column(l), l.text).toBe(36);
-    for (const l of labelled) expect(l.text.slice(32, 36)).toMatch(/\s{2}$/);
+    for (const l of labelled) expect(column(l), l.text).toBe(COLUMN);
+    for (const l of labelled) {
+      expect(l.text.slice(COLUMN - 2, COLUMN), l.text).toBe("  ");
+    }
   });
 
   it("widens the label column for a longer name", () => {
@@ -449,7 +473,7 @@ describe("the projects group (ADR-0028)", () => {
   const projectLines = (script: readonly BootLine[]): BootLine[] =>
     script.filter((l) => l.group === "projects");
 
-  it("lists today's 10 featured projects, then one line for the other 6", () => {
+  it("lists the featured projects, then one line for the others", () => {
     const script = today();
     const lines = projectLines(script);
     expect(lines.map((l) => [l.status, l.ids])).toEqual([
@@ -463,7 +487,7 @@ describe("the projects group (ADR-0028)", () => {
       );
     });
 
-    // One line for the six, worded as the owner asked, 10 words, no pause.
+    // One line for the rest, worded as the owner asked, 10 words, no pause.
     const last = lines[lines.length - 1];
     expect(last.text).toBe(MORE_TODAY);
     expect(last.delayMs).toBe(LINE_BASE_MS + 10 * MS_PER_WORD);
@@ -515,8 +539,9 @@ describe("the projects group (ADR-0028)", () => {
       OPTIONS,
     );
     expect(script.some((l) => l.text.startsWith("...and"))).toBe(false);
-    expect(projectLines(script).at(-1)?.ids).toEqual(["portfolio-site"]);
-    expect(script).toHaveLength(55);
+    expect(projectLines(script).at(-1)?.ids).toEqual([FEATURED.at(-1)]);
+    // Only the one line is gone.
+    expect(script).toHaveLength(today().length - 1);
   });
 
   it("does not let a hidden project widen the label column", () => {
@@ -525,15 +550,13 @@ describe("the projects group (ADR-0028)", () => {
     }));
     const projects = projectLines(buildBootScript(source, OPTIONS));
     const mounted = projects.filter((l) => l.text.startsWith("Mounted "));
-    expect(mounted).toHaveLength(10);
+    expect(mounted).toHaveLength(FEATURED.length);
     for (const l of mounted) {
       const e = entry(l.ids[0]);
-      expect(l.text.lastIndexOf(e.bootLabel ?? e.title), l.text).toBe(36);
+      expect(l.text.lastIndexOf(e.bootLabel ?? e.title), l.text).toBe(COLUMN);
     }
     const last = projects.at(-1);
-    expect(last?.text).toBe(
-      "...and 7 more projects (open Projects to see them all)",
-    );
+    expect(last?.text).toBe(moreLine(HIDDEN.length + 1));
     expect(last?.ids).toEqual([...HIDDEN, LONG_ID]);
   });
 });
@@ -770,8 +793,9 @@ describe("boot script timing", () => {
       },
       year: 2026,
     });
-    expect(script).toHaveLength(56);
-    expect(calls).toHaveLength(56);
+    // A real log, not a stub of one.
+    expect(script.length).toBeGreaterThan(listed().length);
+    expect(calls).toHaveLength(script.length);
 
     // The first line's jitter is the first value, so the order is the line order.
     const first = buildBootScript(staticContent, {
@@ -848,7 +872,8 @@ describe("boot script randomness and clock", () => {
 
   it("uses Math.random for the jitter when none is given", () => {
     const random = vi.spyOn(Math, "random").mockReturnValue(0.5);
-    buildBootScript(staticContent, { year: 2026 });
-    expect(random).toHaveBeenCalledTimes(56);
+    const script = buildBootScript(staticContent, { year: 2026 });
+    expect(script.length).toBeGreaterThan(listed().length);
+    expect(random).toHaveBeenCalledTimes(script.length);
   });
 });

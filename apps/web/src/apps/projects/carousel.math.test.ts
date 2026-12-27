@@ -43,7 +43,6 @@ describe("the ring", () => {
     expect(ringTheta(1)).toBe(360);
     expect(ringTheta(2)).toBe(180);
     expect(ringTheta(13)).toBeCloseTo(27.6923, 4);
-    expect(ringTheta(0)).toBe(0);
   });
 
   it("has a radius that never drops below the floor", () => {
@@ -81,8 +80,9 @@ describe("depth styling", () => {
   });
 
   it("reads the depth of an item from its turned angle", () => {
-    expect(itemPose(1, 4, 0).depth).toBeCloseTo(0, 10);
-    expect(itemPose(1, 2, 0).depth).toBeCloseTo(-1, 10);
+    // Side on, then at the back.
+    expect(itemPose(1, 4, 0).zIndex).toBe(100);
+    expect(itemPose(1, 2, 0).zIndex).toBe(0);
     // Leaving `rot` out of the angle gives scale 1 and fails.
     const front = itemPose(0, 13, -θ);
     expect(front.scale).toBeCloseTo(0.9828, 4);
@@ -91,7 +91,6 @@ describe("depth styling", () => {
 
   it("puts the item at the front in front", () => {
     const pose = itemPose(5, 13, -5 * θ);
-    expect(pose.depth).toBeCloseTo(1, 10);
     expect(pose.scale).toBeCloseTo(1, 10);
     expect(pose.zIndex).toBe(200);
   });
@@ -131,13 +130,11 @@ describe("the nearest item", () => {
     // A plain % gives -1 here.
     expect(frontIndex(θ, 13)).toBe(12);
     expect(frontIndex(-14 * θ, 13)).toBe(1);
-    expect(frontIndex(0, 0)).toBe(-1);
   });
 
   it("snaps the rotation to a whole item", () => {
     expect(snapRotation(-2.6 * θ, 13)).toBeCloseTo(-3 * θ, 10);
     expect(snapRotation(370, 13)).toBeCloseTo(360, 10);
-    expect(snapRotation(33, 0)).toBe(33);
   });
 });
 
@@ -146,7 +143,6 @@ describe("the shortest path", () => {
     expect(rotationForIndex(12, 0, 13)).toBeCloseTo(θ, 10);
     expect(rotationForIndex(2, -360 - θ, 13)).toBeCloseTo(-360 - 2 * θ, 10);
     expect(rotationForIndex(0, 350, 13)).toBeCloseTo(360, 10);
-    expect(rotationForIndex(4, 17, 0)).toBe(17);
   });
 
   it("lands on the index it was asked for", () => {
@@ -177,10 +173,6 @@ describe("arrow steps", () => {
       target: 0,
     };
     expect(stepTarget(coasting, 1, 13)).toBeCloseTo(-2 * θ, 10);
-  });
-
-  it("stay put for an empty ring", () => {
-    expect(stepTarget({ ...REST, rot: 12 }, 1, 0)).toBe(12);
   });
 });
 

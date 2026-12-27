@@ -12,6 +12,7 @@ import {
   type FilterId,
   type FilterSource,
 } from "./filters";
+import { listed } from "../../../tests/unit/helpers/listed";
 
 const ids = (filter: FilterId, content: FilterSource = staticContent) =>
   entriesFor(filter, content).map((e) => e.id);
@@ -40,41 +41,25 @@ describe("the chips", () => {
 
 describe("entriesFor", () => {
   it("lists the featured entries in order", () => {
-    const list = ids("featured");
-    expect(list).toHaveLength(14);
-    expect(list[0]).toBe("gpt2-cpp");
-    expect(list[list.length - 1]).toBe("thornhill-cs-club");
+    expect(ids("featured")).toEqual(listed((e) => e.featured));
   });
 
   it("sorts All by order", () => {
-    // entries() lists the experiences last, so an unsorted result has
-    // fnaf-project at index 13.
-    const list = ids("all");
-    expect(list).toHaveLength(23);
-    expect(list[13]).toBe("thornhill-cs-club");
-    expect(list[14]).toBe("kortright-volunteer");
-    expect(list[22]).toBe("edu-video-generator");
+    // entries() lists the experiences last, so an unsorted result differs.
+    expect(ids("all")).toEqual(listed());
   });
 
   it("puts the competitions under Projects, in order", () => {
-    const list = ids("project");
-    expect(list).toHaveLength(17);
-    // Between 3d-engine and portfolio-site, not appended after the projects.
-    expect(list[9]).toBe("competitive-programming");
-    expect(list[8]).toBe("3d-engine");
-    expect(list[10]).toBe("portfolio-site");
-    expect(list).not.toContain("emberhacks");
-    expect(list).not.toContain("thornhill-cs-club");
+    // By order among the projects, not appended after them.
+    expect(ids("project")).toEqual(
+      listed((e) => e.kind === "project" || e.kind === "competition"),
+    );
   });
 
   it("lists one kind for the other three chips", () => {
-    expect(ids("hackathon")).toEqual(["emberhacks", "utmist-ai2"]);
-    expect(ids("experience")).toEqual(["thornhill-cs-club"]);
-    expect(ids("volunteer")).toEqual([
-      "kortright-volunteer",
-      "thornhill-concerts",
-      "music-council",
-    ]);
+    for (const kind of ["hackathon", "experience", "volunteer"] as const) {
+      expect(ids(kind), kind).toEqual(listed((e) => e.kind === kind));
+    }
   });
 
   it("covers every entry in All and no entry twice across the kind chips", () => {

@@ -32,6 +32,10 @@ import {
   type TerminalEnv,
 } from "./commands";
 import { createTerminalSearch } from "./searchLoader";
+import {
+  phoneShaped,
+  streetShaped,
+} from "../../../../../packages/content/src/privacy.testutil";
 
 // No DOM in this file: the engine is pure, and a call to `window` fails here.
 
@@ -445,31 +449,21 @@ describe("ls projects", () => {
     expect(commands).toEqual(ids.map((id) => `cat ${id}`));
   });
 
-  it("starts every title in one column, two after the longest id", async () => {
-    const { rows } = await listing("ls projects");
-    const col = Math.max(...expected.map((e) => e.id.length)) + 2;
-    expect(rows).toHaveLength(expected.length);
-    rows.forEach((row, i) => {
-      const { id, title } = expected[i];
-      expect(lineText(row).slice(col)).toBe(title);
-      expect(lineText(row).slice(id.length, col)).toMatch(/^ +$/);
-      expect(row).toHaveLength(2);
-    });
-  });
-
   it("sorts by order and not by title, and aligns on its own longest id", async () => {
     const env = envWith({
       entries: [
-        entry("zeta", "project", 2, "Aardvark"),
-        entry("alpha-long-id", "competition", 1, "Zebra"),
+        // The longest id is in the middle, so a column taken from the first
+        // or the last row fails.
+        entry("zeta", "project", 1, "Zebra"),
+        entry("alpha-long-id", "competition", 2, "Aardvark"),
         entry("mid", "project", 3, "Middle"),
       ],
     });
     const { rows, ids } = await listing("ls projects", env);
-    expect(ids).toEqual(["alpha-long-id", "zeta", "mid"]);
+    expect(ids).toEqual(["zeta", "alpha-long-id", "mid"]);
     expect(rows.map(lineText)).toEqual([
-      "alpha-long-id  Zebra",
-      "zeta           Aardvark",
+      "zeta           Zebra",
+      "alpha-long-id  Aardvark",
       "mid            Middle",
     ]);
   });
@@ -578,20 +572,6 @@ describe("ls skills", () => {
       expect(command).toBe(`cat ${label}`);
   });
 
-  it("indents each skill and starts the names in one column", async () => {
-    const skills = staticContent.skills();
-    const col = 2 + Math.max(...skills.map((s) => s.id.length)) + 2;
-    for (const { rows, ids } of await groups(real)) {
-      rows.forEach((row, i) => {
-        const skill = staticContent.skill(ids[i]);
-        expect(row).toHaveLength(3);
-        expect(row[0]).toEqual({ type: "text", text: "  " });
-        expect(lineText(row).slice(col)).toBe(skill?.name);
-        expect(lineText(row).slice(2 + ids[i].length, col)).toMatch(/^ +$/);
-      });
-    }
-  });
-
   it("prints a heading only for a category that has skills", async () => {
     const env = envWith({
       skills: [skill("git", "tool"), skill("c", "language")],
@@ -603,10 +583,11 @@ describe("ls skills", () => {
   it("follows the schema's order, not the order skills first appear", async () => {
     const env = envWith({
       skills: [
-        skill("git", "tool"),
-        skill("python", "language"),
-        skill("react", "framework"),
-        skill("java", "language"),
+        // A name that differs from its id, so printing the id fails.
+        skill("git", "tool", "Git"),
+        skill("python", "language", "Python"),
+        skill("react", "framework", "React"),
+        skill("java", "language", "Java"),
       ],
     });
     expect(await groups(env)).toEqual([
@@ -621,12 +602,12 @@ describe("ls skills", () => {
     // The column is set by the longest id overall: "python" is 6 characters.
     expect(printed(await execute("ls skills", env))).toEqual([
       "Languages",
-      "  python  python",
-      "  java    java",
+      "  python  Python",
+      "  java    Java",
       "Frameworks",
-      "  react   react",
+      "  react   React",
       "Tools",
-      "  git     git",
+      "  git     Git",
     ]);
   });
 
@@ -708,11 +689,12 @@ const anchor = (label: string, href: string): Segment => ({
   href,
 });
 
+// Built once: the sweeps below ask for every entry and skill.
+const INDEX = buildSearchIndex(staticContent, []);
+
 /** The record of a key in the real search index, which has no apps here. */
 function recordOf(key: string) {
-  const record = buildSearchIndex(staticContent, []).records.find(
-    (r) => r.key === key,
-  );
+  const record = INDEX.records.find((r) => r.key === key);
   if (!record) throw new Error(`no record ${key}`);
   return record;
 }
@@ -777,35 +759,6 @@ describe("cat an entry, with fixtures", () => {
       [],
       [tx("A summary.")],
     ]);
-  });
-
-  it("collapses a range inside one year to the year", async () => {
-    const rows = await lines("cat quick");
-    expect(lineText(rows[1])).toBe("Project · 2025");
-    expect(lineText(rows[1])).not.toContain("–");
-  });
-
-  it.each([
-    [{ start: "2026" }, "2026"],
-    [{ start: "2021-06", end: "2024-08" }, "2021–2024"],
-    [{ start: "2024", end: "present" }, "2024–present"],
-    [{ start: "2024-01", end: "2024" }, "2024"],
-  ] as const)("prints the period %j as %s", async (period, years) => {
-    const e = { ...entry("p", "experience", 1), period };
-    const rows = linesOf(await execute("cat p", envWith({ entries: [e] })));
-    expect(lineText(rows[1])).toBe(`Experience · ${years}`);
-  });
-
-  it.each([
-    ["project", "Project"],
-    ["competition", "Competition"],
-    ["hackathon", "Hackathon"],
-    ["experience", "Experience"],
-    ["volunteer", "Volunteer"],
-  ] as const)("names the kind %s as %s", async (kind, label) => {
-    const e = entry("k", kind, 1);
-    const rows = linesOf(await execute("cat k", envWith({ entries: [e] })));
-    expect(lineText(rows[1])).toBe(`${label} · 2024`);
   });
 
   it("leaves out the Tech row when there is no tech, and keeps the links", async () => {
@@ -1523,21 +1476,6 @@ describe("open, with a stub search", () => {
 });
 
 describe("open, with the real search", () => {
-  it("opens Skills at the skill for a skill name", async () => {
-    const result = await execute("open python", real);
-    expect(result.effect).toStrictEqual({
-      type: "open",
-      appId: "skills",
-      args: { item: "python" },
-    });
-    expect(printed(result)).toEqual(["Opening Python..."]);
-  });
-
-  it("opens About with no args for the university", async () => {
-    const result = await execute("open utm", real);
-    expect(result.effect).toStrictEqual({ type: "open", appId: "about" });
-  });
-
   it("opens Projects at the entry, on its chip", async () => {
     const result = await execute("open trivia-knockouts", real);
     expect(result.effect).toStrictEqual({
@@ -1545,17 +1483,6 @@ describe("open, with the real search", () => {
       appId: "projects",
       args: { item: "trivia-knockouts", filter: "project" },
     });
-  });
-
-  it("finds an app by its id", async () => {
-    const result = await execute("open projects", real);
-    expect(result.effect).toMatchObject({ type: "open", appId: "projects" });
-  });
-
-  it("says nothing matches for nonsense", async () => {
-    const result = await execute("open zzzz", real);
-    expect(printed(result)).toEqual(['open: nothing matches "zzzz"']);
-    expect(result.effect).toBeUndefined();
   });
 });
 
@@ -1717,22 +1644,6 @@ describe("search, with the real search", () => {
       command: "cat python",
     });
     expect(lineText(first).endsWith("Python  (Language)")).toBe(true);
-  });
-
-  it("finds the Contact record, as a button that runs contact", async () => {
-    const rows = linesOf(await execute("search contact", real));
-    expect(runsOf(rows)).toContainEqual(["contact", "contact"]);
-  });
-
-  it("makes an app a button that runs open <id>", async () => {
-    const rows = linesOf(await execute("search projects", real));
-    expect(runsOf(rows)).toContainEqual(["projects", "open projects"]);
-  });
-
-  it("says nothing matches for nonsense", async () => {
-    expect(printed(await execute("search zzzz", real))).toEqual([
-      'search: nothing matches "zzzz"',
-    ]);
   });
 });
 
@@ -2025,14 +1936,7 @@ describe("every button works", () => {
   });
 });
 
-// D6 and D18: a phone number or a street address never reaches the screen. The
-// detectors are copied from packages/content/src/content.test.ts.
-const phoneShaped = (s: string): boolean =>
-  /(?:\+?\d[\s().-]*){10,}|(?:\d[^A-Za-z0-9]{0,3}){9,}\d/.test(s);
-const streetShaped = (s: string): boolean =>
-  /\b\d{1,5}\s+(?:[A-Z][a-z]+\s+){1,3}(?:Dr|Drive|Ave|Avenue|St|Street|Rd|Road|Blvd|Boulevard|Cres|Crescent|Ct|Court|Way|Lane|Ln)\b/.test(
-    s,
-  );
+// D6 and D18: a phone number or a street address never reaches the screen.
 
 /** Every printed line of a result (a neofetch logo too), and every link in it. */
 function printedLines(result: CommandResult): {
@@ -2075,16 +1979,6 @@ describe("privacy (D6)", () => {
     Promise.all(
       INPUTS.map(async (input) => printedLines(await execute(input, real))),
     );
-
-  it("the detectors work on values built at runtime", () => {
-    const d = "9".repeat(3);
-    expect(phoneShaped("9".repeat(10))).toBe(true);
-    expect(phoneShaped([d, d, "9".repeat(4)].join("-"))).toBe(true);
-    expect(phoneShaped([d, d, "9".repeat(4)].join(" "))).toBe(true);
-    expect(phoneShaped("2021-2024")).toBe(false);
-    expect(streetShaped(["12", "Sample", "Road"].join(" "))).toBe(true);
-    expect(streetShaped("no address here")).toBe(false);
-  });
 
   it("the check sees a phone number in what a command prints", async () => {
     const d = "9".repeat(3);

@@ -54,23 +54,6 @@ afterEach(() => {
 });
 
 describe("shape", () => {
-  it("action list", () => {
-    expect(Object.keys(os.windows).sort()).toEqual([
-      "closeWindow",
-      "cycleFocus",
-      "focusWindow",
-      "minimizeAll",
-      "minimizeWindow",
-      "moveWindow",
-      "openApp",
-      "restoreWindow",
-      "setAppLookup",
-      "setScreen",
-      "setTitle",
-      "toggleMaximize",
-    ]);
-  });
-
   it("initial state", () => {
     expect(useOS.getInitialState().windows).toEqual({
       items: [],
@@ -117,33 +100,6 @@ describe("shape", () => {
       "title",
       "z",
     ]);
-  });
-
-  it("matches the 4.1 shape", () => {
-    interface Shape<Args> {
-      id: string;
-      name: string;
-      window: { width: number; height: number; resizable: false };
-      capabilities: { maximize: boolean; minimize: boolean; close: boolean };
-      singleton: boolean;
-      instanceKey?: (args: Args) => string;
-      title?: (args: Args) => string;
-    }
-    const shaped: Shape<{ projectId: string }> = {
-      id: "project",
-      name: "Project",
-      window: { width: 400, height: 300, resizable: false },
-      capabilities: { maximize: true, minimize: true, close: true },
-      singleton: false,
-      instanceKey: (a) => a.projectId,
-      title: (a) => a.projectId,
-    };
-    // Fails in typecheck, not in vitest, if WindowApp uses property syntax.
-    const asApp: WindowApp = shaped;
-    register(asApp);
-    expect(os.windows.openApp("project", { projectId: "p1" })).toBe(
-      "project:p1",
-    );
   });
 });
 

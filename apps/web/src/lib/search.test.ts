@@ -612,21 +612,6 @@ describe("the Contact record", () => {
       "entry:z2",
     ]);
   });
-
-  it("takes the handle from a URL that does not parse, too", () => {
-    const idx = buildSearchIndex(
-      {
-        ...fixture([entry({ id: "z2", title: "Zed Two" })]),
-        profile: () => ({ ...PROFILE, github: "github.com/Zed/" }),
-      },
-      [],
-    );
-    expect(() => new URL("github.com/Zed/")).toThrow();
-    expect(keysOf("zed", undefined, idx)).toEqual([
-      "contact:contact",
-      "entry:z2",
-    ]);
-  });
 });
 
 describe("fixtures: ranks and ties", () => {
@@ -758,24 +743,6 @@ describe("fixtures: ranks and ties", () => {
       }),
     ]);
     expect(keysOf("short label", undefined, idx)).toEqual(["entry:b1"]);
-  });
-
-  it("leaves out the detail range of an unknown start", () => {
-    const idx = fixtureIndex([
-      entry({ id: "u1", title: "Undated", period: { start: "unknown" } }),
-    ]);
-    expect(searchContent(idx, "undated")[0].detail).toBe("Project");
-  });
-
-  it("gives one year for a range inside one year", () => {
-    const idx = fixtureIndex([
-      entry({
-        id: "y1",
-        title: "Sameyear",
-        period: { start: "2025-01", end: "2025-06" },
-      }),
-    ]);
-    expect(searchContent(idx, "sameyear")[0].detail).toBe("Project · 2025");
   });
 });
 

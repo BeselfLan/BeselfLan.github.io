@@ -5,9 +5,9 @@ import { staticContent } from "@/content/static";
 import { SkillList, type SkillListProps } from "./SkillList";
 import { CATEGORY_LABEL } from "@/lib/labels";
 import { practicesOf, skillsFor } from "./tabs";
+import { listedSkills } from "../../../tests/unit/helpers/listed";
 
-// The list with the real content: the Tools tab, which lists 17 skills, and the
-// four practices after them.
+// The list with the real content: the Tools tab, and the practices after it.
 
 const TOOLS = skillsFor("tool", staticContent);
 const PRACTICES = practicesOf(staticContent);
@@ -32,16 +32,17 @@ const cards = (c: HTMLElement, group: string) => [
 ];
 
 describe("SkillList", () => {
-  it("Tools: 17 cards in content order, then the 4 practices", () => {
+  it("Tools: a card per tool in content order, then the practices", () => {
     const { el } = setup();
     const { container } = render(el());
 
-    expect(TOOLS).toHaveLength(17);
+    const ofCategory = (c: string) =>
+      listedSkills((s) => s.category === c).map((s) => s.id);
+    expect(TOOLS.map((s) => s.id)).toEqual(ofCategory("tool"));
     const tools = cards(container, "data-skill-cards");
     expect(tools.map((b) => b.dataset.skillCard)).toEqual(
       TOOLS.map((s) => s.id),
     );
-    expect(tools[0].dataset.skillCard).toBe("git");
     for (const [i, b] of tools.entries()) {
       expect(b.tagName).toBe("BUTTON");
       expect(b.querySelector("[data-skill-icon]")).not.toBeNull();
@@ -50,16 +51,13 @@ describe("SkillList", () => {
     }
 
     const practices = cards(container, "data-skill-practices");
-    expect(practices.map((b) => b.dataset.skillCard)).toEqual([
-      "oop",
-      "agile",
-      "rest-api",
-      "oauth-jwt",
-    ]);
+    expect(practices.map((b) => b.dataset.skillCard)).toEqual(
+      ofCategory("practice"),
+    );
     for (const b of practices) expect(b.textContent).toContain("Practice");
     // The practices come after the tools in the document.
     expect(
-      tools[16].compareDocumentPosition(practices[0]) &
+      tools.at(-1)!.compareDocumentPosition(practices[0]) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });
@@ -68,7 +66,9 @@ describe("SkillList", () => {
     const { el } = setup();
     render(el());
     const region = screen.getByRole("region", { name: "Practices" });
-    expect(region.querySelectorAll("[data-skill-card]")).toHaveLength(4);
+    expect(region.querySelectorAll("[data-skill-card]")).toHaveLength(
+      listedSkills((s) => s.category === "practice").length,
+    );
   });
 
   it("leaves the section out when there are no practices", () => {
