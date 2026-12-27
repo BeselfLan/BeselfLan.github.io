@@ -480,7 +480,7 @@ describe("SkillsApp", () => {
       const { api } = fakeAppApi();
       const { container } = render(ui(api));
       const stops = icons(container).filter((b) => b.tabIndex === 0);
-      expect(stops.map((b) => b.dataset.skillId)).toEqual(["python"]);
+      expect(stops.map((b) => b.dataset.skillId)).toEqual([BEFORE.all[0]]);
       for (const b of icons(container).slice(1)) expect(b.tabIndex).toBe(-1);
     });
 
@@ -494,20 +494,20 @@ describe("SkillsApp", () => {
     it("moves the focus and the tab stop with the arrow keys", () => {
       const { api } = fakeAppApi();
       const { container } = render(ui(api));
-      const python = icon(container, "python");
-      const java = icon(container, "java");
-      focus(python);
-      expect(fireEvent.keyDown(python, { key: "ArrowRight" })).toBe(false);
-      expect(document.activeElement).toBe(java);
-      expect(java.tabIndex).toBe(0);
-      expect(python.tabIndex).toBe(-1);
+      const first = icon(container, BEFORE.all[0]);
+      const second = icon(container, BEFORE.all[1]);
+      focus(first);
+      expect(fireEvent.keyDown(first, { key: "ArrowRight" })).toBe(false);
+      expect(document.activeElement).toBe(second);
+      expect(second.tabIndex).toBe(0);
+      expect(first.tabIndex).toBe(-1);
 
-      fireEvent.keyDown(java, { key: "ArrowDown" });
+      fireEvent.keyDown(second, { key: "ArrowDown" });
       expect(document.activeElement).toBe(icons(container)[2]);
       fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft" });
-      expect(document.activeElement).toBe(java);
-      fireEvent.keyDown(java, { key: "ArrowUp" });
-      expect(document.activeElement).toBe(python);
+      expect(document.activeElement).toBe(second);
+      fireEvent.keyDown(second, { key: "ArrowUp" });
+      expect(document.activeElement).toBe(first);
     });
 
     it("wraps at both ends, and Home and End jump", () => {
@@ -566,7 +566,9 @@ describe("SkillsApp", () => {
       const { container } = render(ui(api));
       focus(icon(container, "git"));
       press("Languages");
-      expect(icons(container)[0].dataset.skillId).toBe("python");
+      expect(icons(container)[0].dataset.skillId).toBe(
+        inCategory("language")[0].id,
+      );
       expect(icons(container).filter((b) => b.tabIndex === 0)).toHaveLength(1);
       expect(icons(container)[0].tabIndex).toBe(0);
     });

@@ -64,10 +64,16 @@ const HIDDEN = listed((e) => inProjects(e) && !e.featured);
 const moreLine = (n: number) =>
   `...and ${n} more projects (open Projects to see them all)`;
 const MORE_TODAY = moreLine(HIDDEN.length);
-// The labels start two after the longest left part. The hidden projects have
-// no left part, so only a featured one counts (ADR-0028).
-const COLUMN =
-  Math.max(...FEATURED.map((id) => `Mounted /projects/${id}`.length)) + 2;
+// The labels start two after the longest left part: a featured project's, or
+// the service of a hackathon or an experience. The hidden projects have none,
+// and the volunteers share a line without one (ADR-0028).
+const LEFT_PARTS = [
+  ...FEATURED.map((id) => `Mounted /projects/${id}`),
+  ...listed((e) => e.kind === "hackathon" || e.kind === "experience").map(
+    (id) => `Started ${id}.service`,
+  ),
+];
+const COLUMN = Math.max(...LEFT_PARTS.map((left) => left.length)) + 2;
 // An id longer than any real one, for the column tests.
 const LONG_ID = "a-project-whose-name-is-much-longer-than-any-real-one";
 
@@ -89,8 +95,8 @@ describe("boot script lines", () => {
     }
     // Nothing is printed twice and nothing unknown is printed.
     expect(ids).toHaveLength(expected.size);
-    // And no line stands for nothing, but the headers, the flavour and the
-    // summary, which have tests of their own.
+    // And no line stands for nothing, but the headers and the flavour above and
+    // the summary, which has a test of its own.
     expect(
       script.filter(
         (l) =>
@@ -100,6 +106,19 @@ describe("boot script lines", () => {
           l.group !== "summary",
       ),
     ).toEqual([]);
+  });
+
+  it("prints each flavour line once, in order, without its status", () => {
+    // The status becomes its own column.
+    expect(
+      today()
+        .filter((l) => l.group === "flavour")
+        .map((l) => l.text),
+    ).toEqual(
+      staticContent
+        .bootFlavour()
+        .map((raw) => raw.replace(/^\[ +(?:OK|INFO|WARN) +\] /, "")),
+    );
   });
 
   it("puts each record's label on the line that holds its id", () => {

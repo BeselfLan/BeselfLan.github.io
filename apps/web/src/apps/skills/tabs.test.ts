@@ -97,13 +97,10 @@ describe("skillsFor", () => {
 });
 
 describe("practicesOf", () => {
-  it("gives the four practices in content order", () => {
-    expect(ids(practicesOf(staticContent))).toEqual([
-      "oop",
-      "agile",
-      "rest-api",
-      "oauth-jwt",
-    ]);
+  it("gives the practices in content order", () => {
+    expect(ids(practicesOf(staticContent))).toEqual(
+      ids(listedSkills((s) => s.category === "practice")),
+    );
   });
 });
 

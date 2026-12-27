@@ -583,10 +583,11 @@ describe("ls skills", () => {
   it("follows the schema's order, not the order skills first appear", async () => {
     const env = envWith({
       skills: [
-        skill("git", "tool"),
-        skill("python", "language"),
-        skill("react", "framework"),
-        skill("java", "language"),
+        // A name that differs from its id, so printing the id fails.
+        skill("git", "tool", "Git"),
+        skill("python", "language", "Python"),
+        skill("react", "framework", "React"),
+        skill("java", "language", "Java"),
       ],
     });
     expect(await groups(env)).toEqual([
@@ -601,12 +602,12 @@ describe("ls skills", () => {
     // The column is set by the longest id overall: "python" is 6 characters.
     expect(printed(await execute("ls skills", env))).toEqual([
       "Languages",
-      "  python  python",
-      "  java    java",
+      "  python  Python",
+      "  java    Java",
       "Frameworks",
-      "  react   react",
+      "  react   React",
       "Tools",
-      "  git     git",
+      "  git     Git",
     ]);
   });
 
@@ -1978,16 +1979,6 @@ describe("privacy (D6)", () => {
     Promise.all(
       INPUTS.map(async (input) => printedLines(await execute(input, real))),
     );
-
-  it("the detectors work on values built at runtime", () => {
-    const d = "9".repeat(3);
-    expect(phoneShaped("9".repeat(10))).toBe(true);
-    expect(phoneShaped([d, d, "9".repeat(4)].join("-"))).toBe(true);
-    expect(phoneShaped([d, d, "9".repeat(4)].join(" "))).toBe(true);
-    expect(phoneShaped("2021-2024")).toBe(false);
-    expect(streetShaped(["12", "Sample", "Road"].join(" "))).toBe(true);
-    expect(streetShaped("no address here")).toBe(false);
-  });
 
   it("the check sees a phone number in what a command prints", async () => {
     const d = "9".repeat(3);

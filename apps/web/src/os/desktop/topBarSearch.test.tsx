@@ -457,21 +457,30 @@ describe("the loader", () => {
     expect(loaded.rows("python")[0].key).toBe("skill:python");
   });
 
-  it("forgets a load whose engine build throws", async () => {
+  // The caller's side of lib/loadOnce: the importer runs inside it, so nothing
+  // loads before the first call, and a failed download is asked for again.
+  it("imports on the first call, and again after a failure", async () => {
     const buildSearchIndex = vi
       .fn(search.buildSearchIndex)
       .mockImplementationOnce(() => {
         throw new Error("bad index");
       });
-    const loader = createSearchLoader(() =>
-      Promise.resolve({
-        ...modules,
-        search: { ...modules.search, buildSearchIndex },
-      }),
-    );
+    const importer = vi
+      .fn(() =>
+        Promise.resolve({
+          ...modules,
+          search: { ...modules.search, buildSearchIndex },
+        }),
+      )
+      .mockImplementationOnce(() => Promise.reject(new Error("chunk failed")));
+    const loader = createSearchLoader(importer);
+    expect(importer).not.toHaveBeenCalled();
+    await expect(loader()).rejects.toThrow("chunk failed");
+    // A build that throws is forgotten too.
     await expect(loader()).rejects.toThrow("bad index");
     expect((await loader()).rows("python")[0].key).toBe("skill:python");
     expect(buildSearchIndex).toHaveBeenCalledTimes(2);
+    expect(importer).toHaveBeenCalledTimes(3);
   });
 });
 
