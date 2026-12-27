@@ -1,0 +1,1 @@
+vocab.json and merges.txt are GPT-2's tokenizer, unchanged, from https://huggingface.co/openai-community/gpt2 at 607a30d783dfa663caf39e06633721c8d4cfcd7e; LICENSE is OpenAI's, from https://github.com/openai/gpt-2.
