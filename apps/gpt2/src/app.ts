@@ -167,12 +167,16 @@ export function createApp(deps: AppDeps): express.Express {
     res.json({ ok: true, state: model.state });
   });
 
+  let logged = "";
   app.post(WAKE_PATH, async (req, res) => {
     try {
       await model.wake();
+      logged = "";
     } catch (error) {
-      // An ApiError is not logged by errorHandler, so log it here.
-      req.log.error(error);
+      // An ApiError is not logged by errorHandler, so log it here. Not the
+      // same one twice: anyone can send thousands of these while starts fail.
+      if (String(error) !== logged) req.log.error(error);
+      logged = String(error);
       throw refuse("unavailable");
     }
     rest();

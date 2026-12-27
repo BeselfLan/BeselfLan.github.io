@@ -144,6 +144,20 @@ describe("waking and health", () => {
   });
 });
 
+describe("a wake that fails", () => {
+  it("is logged once however often it is asked, and again after a success", async () => {
+    const { url, model, lines } = await setup();
+    model.failedRecently = true;
+    for (let i = 0; i < 3; i++) await wake(url).done;
+    expect(lines().map((l) => l.msg)).toEqual(["bad header"]);
+    model.failedRecently = false;
+    await wake(url).done;
+    model.failedRecently = true;
+    await wake(url).done;
+    expect(lines()).toHaveLength(2);
+  });
+});
+
 describe("a stream", () => {
   it("says what happens, piece by piece, and nothing on the way", async () => {
     const { url, model, writing } = await setup();
