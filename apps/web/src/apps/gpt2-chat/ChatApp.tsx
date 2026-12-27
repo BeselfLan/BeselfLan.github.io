@@ -155,8 +155,7 @@ export default function ChatApp({ api }: AppProps<NoArgs>) {
   const spoken =
     last?.from === "recorded"
       ? last.text
-      : (sentence ??
-        (last?.from === "gpt2" && last.mark !== "writing" ? last.text : null));
+      : (sentence ?? (last?.from === "gpt2" ? last.text : null));
 
   const recordingOf = (question: string) =>
     RECORDINGS.replies.find((reply) => reply.question === question);

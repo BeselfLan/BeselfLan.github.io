@@ -427,6 +427,8 @@ describe("with no backend", () => {
     await refused(503, "unavailable");
     expect(statusLine()).toBe(OFFLINE);
     expect(rows()).toEqual([]);
+    // The message is kept, but the box shows that it is off.
+    expect(box().value).toBe("");
   });
 });
 
