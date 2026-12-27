@@ -64,6 +64,10 @@ const HIDDEN = listed((e) => inProjects(e) && !e.featured);
 const moreLine = (n: number) =>
   `...and ${n} more projects (open Projects to see them all)`;
 const MORE_TODAY = moreLine(HIDDEN.length);
+// The labels start two after the longest left part. The hidden projects have
+// no left part, so only a featured one counts (ADR-0028).
+const COLUMN =
+  Math.max(...FEATURED.map((id) => `Mounted /projects/${id}`.length)) + 2;
 // An id longer than any real one, for the column tests.
 const LONG_ID = "a-project-whose-name-is-much-longer-than-any-real-one";
 
@@ -417,10 +421,10 @@ describe("boot script lines", () => {
       const e = entry(l.ids[0]);
       return l.text.lastIndexOf(e.bootLabel ?? e.title);
     };
-    // The longest left part is now "Mounted /projects/trivia-knockouts": the
-    // hidden projects have no left part, so they are not measured (ADR-0028).
-    for (const l of labelled) expect(column(l), l.text).toBe(36);
-    for (const l of labelled) expect(l.text.slice(32, 36)).toMatch(/\s{2}$/);
+    for (const l of labelled) expect(column(l), l.text).toBe(COLUMN);
+    for (const l of labelled) {
+      expect(l.text.slice(COLUMN - 2, COLUMN), l.text).toBe("  ");
+    }
   });
 
   it("widens the label column for a longer name", () => {
@@ -530,7 +534,7 @@ describe("the projects group (ADR-0028)", () => {
     expect(mounted).toHaveLength(FEATURED.length);
     for (const l of mounted) {
       const e = entry(l.ids[0]);
-      expect(l.text.lastIndexOf(e.bootLabel ?? e.title), l.text).toBe(36);
+      expect(l.text.lastIndexOf(e.bootLabel ?? e.title), l.text).toBe(COLUMN);
     }
     const last = projects.at(-1);
     expect(last?.text).toBe(moreLine(HIDDEN.length + 1));

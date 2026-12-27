@@ -4,6 +4,7 @@ import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { staticContent } from "@/content/static";
 import { SkillPanel, type SkillPanelProps } from "./SkillPanel";
+import { listed } from "../../../tests/unit/helpers/listed";
 
 // The panel with the real content and a fake api, outside a Screen. Escape is
 // not the panel's: SkillsApp's root hears it (SkillsApp.test.tsx).
@@ -52,11 +53,13 @@ describe("SkillPanel", () => {
     expect(chips.map((c) => c.textContent)).toEqual(
       python.usedIn.map((e) => e.title),
     );
-    expect(chips[0].textContent).toBe("GPT-2 Inference in C++");
+    // First by `order` among the entries that list the skill.
+    const [first] = listed((e) => e.tech.includes("python"));
+    expect(chips[0].textContent).toBe(staticContent.entry(first)!.title);
 
     fireEvent.click(chips[0]);
     expect(openApp).toHaveBeenCalledTimes(1);
-    expect(openApp).toHaveBeenCalledWith("projects", { item: "gpt2-cpp" });
+    expect(openApp).toHaveBeenCalledWith("projects", { item: first });
   });
 
   it("marks the Used in chips as opening Projects, for the early fetch", () => {
