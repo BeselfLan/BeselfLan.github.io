@@ -29,7 +29,8 @@ The check is made while the site is built, not in the browser (ADR-0033).
    - Every id in `tech` must exist in `packages/content/src/data/skills.ts`.
    - A featured entry needs 3 to 5 bullets and a known start date.
    - Add the matching row to `INVENTORY` in
-     `packages/content/src/content.test.ts`. The test that compares the entry
+     `packages/content/src/content.test.ts`, at the entry's place in `order`:
+     the rows pin the order a visitor sees. The test that compares the entry
      list to `INVENTORY` fails until you do, so the steps do not work without
      this line.
 2. **Icon.** Add `apps/web/public/icons/entries/my-project.svg`. It is

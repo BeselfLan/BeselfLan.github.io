@@ -33,7 +33,7 @@ const everything = JSON.stringify({ content, bootFlavour });
 
 const sentences = (s: string): number => s.trim().split(/(?<=[.!?])\s+/).length;
 
-// id kind period featured video tech... ("-" for none)
+// id kind period featured video tech... ("-" for none). Rows are in `order`.
 const INVENTORY = [
   "gpt2-cpp project 2026-present F - cpp python numpy openmp",
   "bash-shell project 2026-present F - c posix valgrind python",
@@ -72,6 +72,14 @@ describe("entry inventory (Appendix A.1)", () => {
     expect(content.entries).toHaveLength(INVENTORY.length);
     expect(content.entries.map((e) => e.id).sort()).toEqual(
       INVENTORY.map((r) => r.split(" ")[0]).sort(),
+    );
+  });
+
+  // The order a visitor sees. Other tests take it from the content.
+  it("lists them in the order of the rows", () => {
+    const ordered = [...content.entries].sort((a, b) => a.order - b.order);
+    expect(ordered.map((e) => e.id)).toEqual(
+      INVENTORY.map((r) => r.split(" ")[0]),
     );
   });
 
@@ -188,6 +196,13 @@ describe("skills", () => {
       expect(actual).toEqual(ids.split(" ").sort());
     },
   );
+
+  // The order of the Skills window and of `ls skills`.
+  it("lists them in the order above", () => {
+    expect(content.skills.map((s) => s.id)).toEqual(
+      Object.values(SKILLS).join(" ").split(" "),
+    );
+  });
 
   it("has 50 skills with unique ids", () => {
     const ids = content.skills.map((s) => s.id);
