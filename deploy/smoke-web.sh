@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Topology (b) end to end on one loopback port, under its own Compose project:
-# builds the API and the site image (one at a time, the host is short of
+# builds the API, GPT-2 and site images (one at a time, the host is short of
 # memory), brings the stack up, and proves with curl and a real browser that the
 # site carries its security headers and caching, that a demo plays through the
 # API, that the policy lets the Browser app show its sites (stand-ins: no real
-# site is contacted) and nothing else, that the speed test's worker runs, that
-# the site stays up and shows "Demo offline" once the API is stopped,
+# site is contacted) and nothing else, that the speed test's worker runs, that a tiny
+# model's reply streams from GPT-2's service through both Caddys and stops when
+# the visitor leaves, that the service is shut in and the site is fine without
+# it, that the site stays up and shows "Demo offline" once the API is stopped,
 # and that tearing the project down leaves nothing of it behind. Prints
 # SMOKE_WEB_OK.
 # Needs docker (with compose), curl, node and `npm ci` (for Playwright's
@@ -49,7 +51,7 @@ work=$(mktemp -d)
 compose() {
   docker compose -p "$project" --env-file "$work/env" \
     -f "$root/deploy/docker-compose.yml" -f "$root/deploy/docker-compose.web.yml" \
-    -f "$root/deploy/docker-compose.local.yml" "$@"
+    -f "$root/deploy/docker-compose.local.yml" -f "$root/deploy/docker-compose.gpt2.yml" "$@"
 }
 cleanup() {
   compose down -v --remove-orphans >/dev/null 2>&1 || true
@@ -71,11 +73,17 @@ PUBLIC_MEDIA_BASE_URL=$api/media/files
 CORS_ORIGINS=$site
 NEXT_PUBLIC_API_URL=$api
 MEDIA_HOST_DIR=$root/apps/web/public/media
+GPT2_WEIGHTS_DIR=$work/weights
 ENV
+
+# A tiny model for GPT-2's service, which runs as another user.
+mkdir -m 755 "$work/weights"
+node "$root/deploy/smoke-gpt2.mts" weights "$work/weights" || fail "no model for GPT-2"
+chmod 644 "$work/weights"/*
 
 # One image at a time. Compose builds with BuildKit, which honours the
 # allowlist beside each Dockerfile.
-for service in api web; do
+for service in api gpt2 web; do
   compose build "$service" >"$work/build-$service.log" 2>&1 || {
     tail -n 40 "$work/build-$service.log" >&2
     fail "the $service image did not build"
@@ -201,11 +209,69 @@ docker run --rm --network none --entrypoint sh beselfos-web:local -c \
   '! command -v node && ! command -v npm && test -f /srv/index.html && test -f /srv/404.html && ! test -e /app' \
   || fail "the site image holds Node or the sources, or lacks the export"
 
+# 6a. GPT-2's service, through both Caddys: a reply arrives piece by piece and
+# unencoded, each address has its own count, and a visitor who leaves stops it.
+node "$root/deploy/smoke-gpt2.mts" live "$port" || fail "GPT-2 through the site"
+# Within 5 s the log says so, with fewer tokens than the reply's 60.
+for _ in {1..25}; do
+  left=$(compose logs --no-log-prefix gpt2 | grep -F '"ended":"left"' || true)
+  [[ $(grep -c . <<<"$left") -ge 2 ]] && break
+  sleep 0.2
+done
+[[ $(grep -c . <<<"$left") -eq 2 ]] || fail "the log does not say left for both visitors who left"
+while IFS= read -r line; do
+  written=$(sed -n 's/.*"written":\([0-9]*\).*/\1/p' <<<"$line")
+  [[ -n $written && $written -lt 60 ]] || fail "a reply that was left was written to its end: $line"
+done <<<"$left"
+
+# 6b. The service is shut in: no port, not root, nothing to write but /tmp, and
+# no way out. Nothing outside is contacted: with no default route an address
+# kept for documentation is refused before a packet leaves.
+gpt2=$(compose ps -q gpt2)
+[[ -n $gpt2 ]] || fail "the gpt2 container is missing"
+[[ -z $(docker port "$gpt2" 2>/dev/null || true) ]] || fail "GPT-2's service publishes a port"
+[[ $(compose exec -T gpt2 id -u) != 0 ]] || fail "GPT-2's service runs as root"
+[[ $(docker image inspect -f '{{.Config.User}}' beselfos-gpt2:local) == node ]] || fail "the gpt2 image user is not node"
+compose exec -T gpt2 sh -c 'touch /tmp/probe && ! touch /var/tmp/probe && ! touch /weights/probe && ! touch /app/probe' 2>/dev/null \
+  || fail "GPT-2's service can write outside /tmp, or not in it"
+apiip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(compose ps -q api)")
+compose exec -T gpt2 node -e '
+const net = require("net");
+const fs = require("fs");
+const reaches = (host, port) => new Promise((done) => {
+  const socket = net.connect({ host, port, timeout: 2000 });
+  const end = (yes) => { socket.destroy(); done(yes); };
+  socket.on("connect", () => end(true)).on("error", () => end(false)).on("timeout", () => end(false));
+});
+(async () => {
+  const routes = fs.readFileSync("/proc/net/route", "utf8").split("\n").slice(1);
+  const wrong = [];
+  if (!(await reaches("127.0.0.1", 8080))) wrong.push("the probe reaches nothing at all");
+  if (await reaches(process.argv[1], 8080)) wrong.push("it reaches the API");
+  if (await reaches("192.0.2.1", 443)) wrong.push("it reaches an outside address");
+  if (routes.some((r) => r.split("\t")[1] === "00000000")) wrong.push("it has a default route");
+  if (wrong.length) { console.log(wrong.join(", ")); process.exit(1); }
+})();
+' "$apiip" || fail "GPT-2's service is not shut in"
+
 # 7. A real browser plays a demo through the API, opens every site of the
 # Browser app, and runs the speed test.
 node "$root/deploy/smoke-browser.mts" online "$site" "$api" >"$work/browser-online.log" 2>&1 \
   || fail "$(cat "$work/browser-online.log")"
 [[ $(docker inspect -f '{{.State.OOMKilled}}' "$web") == false ]] || fail "the site was killed for memory: raise mem_limit"
+[[ $(docker inspect -f '{{.State.OOMKilled}} {{.RestartCount}}' "$gpt2") == "false 0" ]] || fail "GPT-2's service was killed or restarted"
+
+# 7a. Stop GPT-2's service: the site does not notice, its path says so at once,
+# and the site still starts.
+before=$(docker inspect -f '{{.State.StartedAt}} {{.RestartCount}}' "$web")
+compose stop gpt2 >/dev/null || fail "could not stop GPT-2's service"
+node "$root/deploy/smoke-gpt2.mts" down "$port" || fail "the site without GPT-2's service"
+[[ $(get without br /) == 200 ]] || fail "the site went down with GPT-2's service"
+[[ $(docker inspect -f '{{.State.StartedAt}} {{.RestartCount}}' "$web") == "$before" ]] || fail "the site restarted with GPT-2's service"
+compose up -d --no-build --force-recreate --wait --wait-timeout 60 web >/dev/null 2>&1 \
+  || fail "the site does not start without GPT-2's service"
+[[ -z $(compose ps -q --status running gpt2) ]] || fail "starting the site started GPT-2's service"
+[[ $(get alone br /) == 200 ]] || fail "the site started alone does not answer"
 
 # 8. Stop the API: the site stays up, the API does not answer.
 compose stop api >/dev/null || fail "could not stop the API"
