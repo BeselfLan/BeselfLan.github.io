@@ -1,8 +1,11 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { createElement, type ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AppGrid } from "@/os/desktop/AppGrid";
 import { Dock } from "@/os/desktop/Dock";
+import { Notifications } from "@/os/desktop/Notifications";
 import { SearchField } from "@/os/desktop/SearchField";
+import { SearchSheet } from "@/os/desktop/SearchSheet";
 import { os } from "@/os/store";
 import type { Settings } from "@/os/store/settings";
 import { setupBrowser, teardownBrowser } from "../window/mountLayer";
@@ -56,6 +59,31 @@ describe.each(CASES)("the setting %s, the system reducing", (setting, on) => {
   it("the dock starts in place, or slides in", () => {
     render(<Dock />);
     expect(asked("[data-dock]").initial).toEqual(on ? false : { x: -64 });
+  });
+
+  it("the app grid fades in, or is just there", () => {
+    render(<AppGrid />);
+    act(() => os.shell.setActivitiesOpen(true));
+    expect(asked("[data-app-grid] [data-motion]").initial).toEqual(
+      on ? false : { opacity: 0 },
+    );
+  });
+
+  it("a toast drops in, or is just there", () => {
+    render(<Notifications />);
+    act(() => void os.notifications.push({ title: "A" }));
+    expect(asked("[data-toast]").initial).toEqual(
+      on ? false : { opacity: 0, y: -8 },
+    );
+  });
+
+  it("the phone's search sheet fades, or does not", async () => {
+    render(<SearchSheet load={() => new Promise(() => {})} />);
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    await act(async () => {});
+    expect(asked("[data-search-sheet]").transition.duration).toBe(
+      on ? 0 : 0.12,
+    );
   });
 
   it("the search panel fades, or does not", async () => {

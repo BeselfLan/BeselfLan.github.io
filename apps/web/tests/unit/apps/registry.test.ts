@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createElement } from "react";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   apps,
@@ -14,15 +14,10 @@ import {
   indexById,
   renderContent,
 } from "@/os/apps/registry";
-import { lazyApp } from "@/os/apps/lazyApp";
-import {
-  defineApp,
-  type AnyAppDefinition,
-  type AppDefinition,
-  type NoArgs,
-} from "@/os/apps/types";
+import type { AnyAppDefinition, NoArgs } from "@/os/apps/types";
 import { os, useOS } from "@/os/store";
 import { WindowIdContext } from "@/os/window/useWindowVisible";
+import { fakeApp } from "../helpers/fakeApp";
 
 const ids = () => apps.map((a) => a.id);
 
@@ -33,35 +28,14 @@ const V1 = ["projects", "skills", "video-player", "about", "hello"];
 const onlyV1 = (list: readonly string[]) =>
   list.filter((id) => V1.includes(id));
 
-// How long a test waits for an app's lazy chunk. Testing Library's default
-// is 1 s, and the Projects chunk has taken longer on a busy host (#123).
-// page.test.tsx also waits 5 s for a lazy app's heading. Times the number of
-// v1 apps, it stays below the 30 s timeout of "every app renders through
-// AppHost", so a chunk that never loads fails with the name it waited for.
+// How long a test waits for an app's lazy chunk: Testing Library's default is
+// 1 s, and a chunk has taken longer on a busy host (#123).
 const CHUNK_TIMEOUT_MS = 5000;
 
 function definitionOf(id: string): AnyAppDefinition {
   const def = getApp(id);
   if (!def) throw new Error(`no app "${id}" in the registry`);
   return def;
-}
-
-function fake(
-  id: string,
-  over: Partial<AppDefinition<NoArgs>> = {},
-): AnyAppDefinition {
-  return defineApp<NoArgs>({
-    id,
-    name: id,
-    icon: "",
-    window: { width: 100, height: 100, resizable: false },
-    capabilities: { minimize: true, maximize: false, close: true },
-    singleton: true,
-    dock: null,
-    showInAppGrid: false,
-    component: lazyApp<NoArgs>(() => Promise.resolve({ default: () => null })),
-    ...over,
-  });
 }
 
 beforeEach(() => {
@@ -83,7 +57,11 @@ describe("the registry", () => {
     expect(indexById(apps).size).toBe(ids().length);
 
     expect(() =>
-      indexById([fake("twin"), fake("other"), fake("twin")]),
+      indexById([
+        fakeApp<NoArgs>("twin"),
+        fakeApp<NoArgs>("other"),
+        fakeApp<NoArgs>("twin"),
+      ]),
     ).toThrow(/twin/);
   });
 
@@ -190,7 +168,7 @@ describe("the registry", () => {
     // Stable, so a frame does not re-render with the layer.
     expect(chromeOf("projects")).toBe(chromeOf("projects"));
 
-    const frameless = fake("frameless", {
+    const frameless = fakeApp<NoArgs>("frameless", {
       window: { width: 1, height: 1, resizable: false, chrome: "none" },
       capabilities: { minimize: false, maximize: true, close: false },
     });
@@ -222,48 +200,6 @@ describe("the registry", () => {
     expect(getApp("nope")).toBeUndefined();
     expect(appLookup).toBe(getApp);
   });
-
-  it("every app renders through AppHost", async () => {
-    for (const app of apps) {
-      const args =
-        app.id === "video-player" ? { projectId: "tetris-asm" } : undefined;
-      let windowId = "";
-      act(() => {
-        windowId = os.windows.openApp(app.id, args);
-      });
-      // Only the frame provides the window id; outside the layer a test does.
-      const view = render(
-        createElement(
-          WindowIdContext,
-          { value: windowId },
-          renderContent(windowId),
-        ),
-      );
-      if (V1.includes(app.id)) {
-        expect(
-          await screen.findByRole(
-            "heading",
-            { name: new RegExp(app.name) },
-            { timeout: CHUNK_TIMEOUT_MS },
-          ),
-          app.id,
-        ).toBeTruthy();
-      } else {
-        // An app added by new-app starts as a copy of Hello, whose heading is
-        // "Hello, world", so only check that it loaded and did not crash.
-        await waitFor(
-          () =>
-            expect(
-              view.container.querySelector("[data-app-skeleton]"),
-              app.id,
-            ).toBeNull(),
-          { timeout: CHUNK_TIMEOUT_MS },
-        );
-        expect(screen.queryByRole("alert"), app.id).toBeNull();
-      }
-      view.unmount();
-    }
-  }, 30_000);
 
   it("Hello greets the world by default", async () => {
     let windowId = "";

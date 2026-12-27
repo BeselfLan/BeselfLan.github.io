@@ -25,14 +25,18 @@ places had their own "load once" slot.
 2. **A helper needs three users,** or two where a difference between the copies
    would be a bug. Code that only looks alike stays apart.
 3. **`lib/labels`, `lib/url` and `lib/search` never enter the first load.** No
-   file under `os/` or `app/` imports a value from them, and `lib/search.test.ts`
-   checks it. An app's `index.ts` is covered by its own test. That is why the
+   file under `os/`, `app/`, `content/` or `media/`, nor `lib/loadOnce.ts`,
+   imports a value from them, and `lib/search.test.ts` checks it. An app's
+   `index.ts` may import only what `everyApp.test.ts` lists. That is why the
    two texts are in two files and not in `packages/content`, whose index is in
    the first load.
 4. **`packages/content/src/schema.ts` keeps its own id pattern.** The API
    compiles that file alone, and the browser must not load it, because it brings
    Zod (ADR-0033). `media.ts` has the other copy, and `media.test.ts` runs both
    over one table.
+5. **One test over the registry.** A rule that holds for every app is checked
+   once, in `tests/unit/apps/everyApp.test.ts`, which a new app passes with no
+   edit. An app's own test keeps only its own values.
 
 ## Consequences
 

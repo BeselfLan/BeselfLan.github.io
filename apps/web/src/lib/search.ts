@@ -1,11 +1,11 @@
 // Content search, shared by the top-bar search (#171) and the Terminal (#172).
 //
 // It is a pure module (#169, D1): no React, no DOM, no store and no registry
-// import. Its only value imports are labels.ts and url.ts, which have only type
-// imports, so loading it pulls in only these three files. Callers load it with a dynamic `import()`, so neither this
-// file nor the content package it is given sits in the page's first chunk
-// (plan 8.3). The app list comes in as an argument for the same reason: the
-// registry imports React.
+// import. Its only value imports are labels.ts and url.ts, which have only
+// type imports, so loading it pulls in only these three files. Callers load it
+// with a dynamic `import()`, so neither this file nor the content package it is
+// given sits in the page's first chunk (plan 8.3). The app list comes in as an
+// argument for the same reason: the registry imports React.
 //
 // `buildSearchIndex` turns the content provider and the app list into records.
 // `searchContent` ranks them for a query, and `matchRanges` finds the parts of
@@ -204,23 +204,11 @@ export function buildSearchIndex(
   // Only entries have tech, a summary, bullets or a `featured` of their own.
   // `args` has no default: a record without them has no such key.
   const add = (
-    record: Pick<
+    record: Omit<
       IndexedRecord,
-      | "source"
-      | "id"
-      | "title"
-      | "detail"
-      | "appId"
-      | "names"
-      | "group"
-      | "order"
+      "key" | "tech" | "summary" | "bullets" | "featured"
     > &
-      Partial<
-        Pick<
-          IndexedRecord,
-          "args" | "tech" | "summary" | "bullets" | "featured"
-        >
-      >,
+      Partial<Pick<IndexedRecord, "tech" | "summary" | "bullets" | "featured">>,
   ) => {
     records.push({
       key: `${record.source}:${record.id}`,

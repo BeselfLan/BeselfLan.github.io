@@ -30,17 +30,6 @@ afterEach(() => {
   teardownBrowser();
 });
 
-/** A loader the test settles by hand. */
-function deferred() {
-  let resolve!: (e: SearchEngine) => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<SearchEngine>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 function mount(load: () => Promise<SearchEngine> = ready) {
   return render(
     <>
@@ -216,7 +205,7 @@ describe("the example chips", () => {
   });
 
   it("run before the engine lands, and show its rows when it does", async () => {
-    const d = deferred();
+    const d = Promise.withResolvers<SearchEngine>();
     mount(() => d.promise);
     await focusField();
     // The chips need no engine; the search they run waits for it.
@@ -474,7 +463,7 @@ describe("no results", () => {
 
 describe("loading", () => {
   it("starts once, on a hover or a focus, and shows nothing while pending", async () => {
-    const d = deferred();
+    const d = Promise.withResolvers<SearchEngine>();
     const load = vi.fn(() => d.promise);
     mount(load);
     fireEvent.pointerEnter(root());
@@ -497,7 +486,7 @@ describe("loading", () => {
 
   it("opens the top row when the load lands after an Enter", async () => {
     const open = spyOpen();
-    const d = deferred();
+    const d = Promise.withResolvers<SearchEngine>();
     mount(() => d.promise);
     await focusField();
     await typeText("python");
@@ -512,7 +501,7 @@ describe("loading", () => {
 
   it("opens nothing if the text changed before the load landed", async () => {
     const open = spyOpen();
-    const d = deferred();
+    const d = Promise.withResolvers<SearchEngine>();
     mount(() => d.promise);
     await focusField();
     await typeText("python");
@@ -527,7 +516,7 @@ describe("loading", () => {
 
   it("opens nothing if the field lost focus before the load landed", async () => {
     const open = spyOpen();
-    const d = deferred();
+    const d = Promise.withResolvers<SearchEngine>();
     mount(() => d.promise);
     await focusField();
     await typeText("python");
@@ -539,7 +528,7 @@ describe("loading", () => {
   });
 
   it("shows nothing for a failed load and tries again on the next focus", async () => {
-    const first = deferred();
+    const first = Promise.withResolvers<SearchEngine>();
     const load = vi
       .fn<() => Promise<SearchEngine>>()
       .mockReturnValueOnce(first.promise)
@@ -561,7 +550,7 @@ describe("loading", () => {
   });
 
   it("tries again on a change of text after a failure, and not before", async () => {
-    const first = deferred();
+    const first = Promise.withResolvers<SearchEngine>();
     const load = vi
       .fn<() => Promise<SearchEngine>>()
       .mockReturnValueOnce(first.promise)

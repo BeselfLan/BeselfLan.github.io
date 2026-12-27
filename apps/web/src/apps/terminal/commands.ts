@@ -1,8 +1,8 @@
 // The Terminal's command engine (#172): pure TypeScript, no React, no DOM and no
 // store. Its only value imports are lib/labels and lib/url. Every fact comes from
 // env: env.content, which the app is meant to fill from api.content (D9), and
-// env.search, which searchLoader.ts builds over that content. Only tests import
-// it at runtime so far.
+// env.search, which searchLoader.ts builds over that content. TerminalApp.tsx
+// runs it.
 import type { ContentProvider } from "@/content/provider";
 import type { SearchResult } from "@/lib/search";
 import type { Entry, EntryKind, Skill, SkillCategory } from "@beself/content";

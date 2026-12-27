@@ -16,6 +16,7 @@ import {
   type SearchApp,
   type SearchContent,
 } from "./search";
+import { stripComments, valueImports } from "../../tests/unit/helpers/imports";
 
 // The tests run against the real content and the real registry, and against
 // small fixtures where the real data cannot pin an order. No fixture id
@@ -825,24 +826,9 @@ describe("the first chunk", () => {
   const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   const SEARCH = "src/lib/search";
 
-  /** Block comments that start a line, then whole-line `//` comments. */
-  function stripComments(text: string): string {
-    return text
-      .replace(/^\s*\/\*[\s\S]*?\*\//gm, "")
-      .replace(/^\s*\/\/.*$/gm, "");
-  }
-
   /** The module of an import or re-export that is not type-only, as `src/...`. */
   function valueImportsOf(text: string, file: string): string[] {
-    const code = stripComments(text);
-    const specs: string[] = [];
-    const from =
-      /^\s*(?:import|export)\s+(?!type\b)[^;]*?\bfrom\s*["']([^"']+)["']/gm;
-    const bare = /^\s*import\s*["']([^"']+)["']/gm;
-    for (const re of [from, bare]) {
-      for (const m of code.matchAll(re)) specs.push(m[1]);
-    }
-    return specs.map((spec) => {
+    return valueImports(text).map((spec) => {
       const abs = spec.startsWith("@/")
         ? path.join(SRC, spec.slice(2))
         : spec.startsWith(".")
@@ -905,11 +891,16 @@ describe("the first chunk", () => {
     },
   );
 
-  // Everything under os/ and app/ can end up in the page's first chunk.
-  it("nothing under os/ or app/ imports search, labels or url as a value", () => {
+  // What can end up in the page's first chunk, apart from each app's index.ts
+  // and what it imports: tests/unit/apps/everyApp.test.ts covers those.
+  it("nothing else in the first load imports search, labels or url", () => {
     const files = readdirSync(SRC, { recursive: true, encoding: "utf8" })
       .map((f) => f.split(path.sep).join("/"))
-      .filter((f) => /^(os|app)\/.*\.tsx?$/.test(f) && !/\.test\./.test(f));
+      .filter(
+        (f) =>
+          /^(os|app|content|media)\/.*\.tsx?$|^lib\/loadOnce\.ts$/.test(f) &&
+          !/\.test\./.test(f),
+      );
     expect(files.length).toBeGreaterThan(50);
     const banned = [SEARCH, "src/lib/labels", "src/lib/url"];
     const offenders = files.filter((f) =>

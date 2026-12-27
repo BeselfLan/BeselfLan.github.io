@@ -6,7 +6,12 @@ import {
   setupBrowser,
   teardownBrowser,
 } from "../../../tests/unit/window/mountLayer";
-import { alphaOf, contrast, hex, luminance, over } from "./contrast.testutil";
+import {
+  alphaOf,
+  contrast,
+  hex,
+  over,
+} from "../../../tests/unit/helpers/contrast";
 import { TopBar } from "./TopBar";
 
 const NAME = "Calendar and notifications";
@@ -256,26 +261,5 @@ describe("notifications, newest first", () => {
     act(() => os.shell.setPopover(null));
     fireEvent.click(q("[data-clock]")!);
     expect(rows()).toEqual(["A"]);
-  });
-});
-
-describe("the contrast helper", () => {
-  it("agrees with WCAG", () => {
-    const black = hex("#000000");
-    const white = hex("#ffffff");
-    expect(contrast(white, black)).toBeCloseTo(21, 5);
-    expect(contrast(black, white)).toBeCloseTo(21, 5);
-    const grey = hex("#767676");
-    expect(contrast(grey, grey)).toBe(1);
-    // The grey that only just passes 4.5:1 on white.
-    expect(Math.abs(contrast(grey, white) - 4.54)).toBeLessThan(0.01);
-    // Straight alpha, per channel.
-    expect(over(white, 0.5, black)).toEqual([127.5, 127.5, 127.5]);
-    expect(luminance(white)).toBeCloseTo(1, 10);
-    expect(luminance(black)).toBe(0);
-    // Whole classes only.
-    expect(alphaOf("a text-white/50 b", "text-white")).toBe(0.5);
-    expect(alphaOf("text-white/50", "bg-white")).toBeNull();
-    expect(alphaOf("text-white/50x text-white", "text-white")).toBeNull();
   });
 });

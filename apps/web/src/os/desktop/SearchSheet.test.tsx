@@ -30,15 +30,6 @@ afterEach(() => {
   teardownBrowser();
 });
 
-/** A loader the test settles by hand. */
-function deferred() {
-  let resolve!: (e: SearchEngine) => void;
-  const promise = new Promise<SearchEngine>((res) => {
-    resolve = res;
-  });
-  return { promise, resolve };
-}
-
 function mount(load: () => Promise<SearchEngine> = ready) {
   return render(
     <>
@@ -352,7 +343,7 @@ describe("when the sheet closes", () => {
 
   it("drops an Enter that was waiting for the engine", async () => {
     const open = spyOpen();
-    const d = deferred();
+    const d = Promise.withResolvers<SearchEngine>();
     mount(() => d.promise);
     await openSheet();
     await typeText("python");

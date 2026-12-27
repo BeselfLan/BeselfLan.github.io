@@ -60,7 +60,7 @@ const SHIPPED_PATTERNS = [
 // An `m` element ignores a prop whose feature OsMotion does not load, silently.
 const UNLOADED_PROPS = {
   selector:
-    "JSXOpeningElement[name.object.name='m'] > JSXAttribute[name.name=/^(layout|drag|while|onHover|onTap|onPan|onDrag|onViewport)/]",
+    "JSXOpeningElement[name.object.name='m'] > JSXAttribute[name.name=/^(layout|drag|while|viewport|onHover|onTap|onPan|onDrag|onViewport|onLayoutAnimation|onBeforeLayout)/]",
   message:
     "OsMotion does not load this feature, so the prop does nothing. Add the feature in os/ui/OsMotion.tsx first.",
 };

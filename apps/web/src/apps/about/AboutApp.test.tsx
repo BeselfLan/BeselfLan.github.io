@@ -3,9 +3,9 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { staticContent } from "@/content/static";
 import type { ContentProvider } from "@/content/provider";
-import type { AppApi } from "@/os/apps/types";
 import AboutApp from "./AboutApp";
 import about from "./index";
+import { fakeAppApi } from "../../../tests/unit/helpers/appApi";
 
 // The component is rendered directly with an api made of vi.fn()s, as the
 // Hello test does. The fake content has invented values that differ from the
@@ -96,29 +96,8 @@ function fakeContent(over: Fake = {}): ContentProvider {
   } as unknown as ContentProvider;
 }
 
-function makeApi(content: ContentProvider = fakeContent()) {
-  const mocks = {
-    close: vi.fn(),
-    minimize: vi.fn(),
-    focus: vi.fn(),
-    setTitle: vi.fn(),
-    openApp: vi.fn(),
-    notify: vi.fn(),
-    isVisible: vi.fn(() => true),
-    subscribeVisible: vi.fn(() => () => {}),
-    bounds: vi.fn(() => ({ width: 760, height: 560 })),
-    registerShortcut: vi.fn(() => () => {}),
-  };
-  const api = {
-    ...mocks,
-    content,
-    media: { status: () => "unknown" },
-  } as unknown as AppApi;
-  return { api, mocks };
-}
-
-function mount(content?: ContentProvider) {
-  const made = makeApi(content);
+function mount(content: ContentProvider = fakeContent()) {
+  const made = fakeAppApi({ content });
   const view = render(<AboutApp windowId="about" args={{}} api={made.api} />);
   return { ...made, ...view };
 }

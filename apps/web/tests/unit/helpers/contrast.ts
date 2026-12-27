@@ -1,14 +1,15 @@
-// WCAG 2.x colour maths for the desktop's contrast tests (#146). Tests import
-// it; no component does. Its name does not match vitest's `*.test.{ts,tsx}`
-// include, so it never runs as a test of its own.
+// WCAG 2.x colour maths for the contrast tests. No component imports it.
 //
 // axe cannot measure text over a background image or a gradient, and a
 // translucent colour is only a ratio once it is composited over what is behind
-// it. So the tests read the alphas from the component's own classes, composite,
-// and ask for the ratio here.
+// it. So a test reads the alphas from the component's own classes, composites,
+// and asks for the ratio here.
 
 /** A colour as red, green and blue, each from 0 to 255. */
 export type Rgb = readonly [number, number, number];
+
+/** `#rrggbb`, `#rgb` or the three channels. */
+export type Colour = string | Rgb;
 
 /** `#rrggbb` or `#rgb` to RGB. Throws on anything else, so a typo is loud. */
 export function hex(s: string): Rgb {
@@ -22,31 +23,32 @@ export function hex(s: string): Rgb {
   ];
 }
 
+const rgb = (c: Colour): Rgb => (typeof c === "string" ? hex(c) : c);
+
 /** `fg` at `alpha` (0 to 1) over the opaque `bg`, straight alpha, per channel. */
-export function over(fg: Rgb, alpha: number, bg: Rgb): Rgb {
+export function over(fg: Colour, alpha: number, bg: Colour): Rgb {
+  const [f, b] = [rgb(fg), rgb(bg)];
   return [
-    fg[0] * alpha + bg[0] * (1 - alpha),
-    fg[1] * alpha + bg[1] * (1 - alpha),
-    fg[2] * alpha + bg[2] * (1 - alpha),
+    f[0] * alpha + b[0] * (1 - alpha),
+    f[1] * alpha + b[1] * (1 - alpha),
+    f[2] * alpha + b[2] * (1 - alpha),
   ];
 }
 
 const linear = (channel: number): number => {
   const c = channel / 255;
-  return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
 };
 
 /** WCAG relative luminance, 0 (black) to 1 (white). */
-export function luminance(rgb: Rgb): number {
-  return (
-    0.2126 * linear(rgb[0]) + 0.7152 * linear(rgb[1]) + 0.0722 * linear(rgb[2])
-  );
+export function luminance(colour: Colour): number {
+  const [r, g, b] = rgb(colour);
+  return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
 }
 
 /** WCAG contrast ratio, 1 to 21, whichever colour is the lighter. */
-export function contrast(a: Rgb, b: Rgb): number {
-  const la = luminance(a);
-  const lb = luminance(b);
+export function contrast(a: Colour, b: Colour): number {
+  const [la, lb] = [luminance(a), luminance(b)];
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 }
 

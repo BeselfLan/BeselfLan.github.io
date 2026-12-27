@@ -8,9 +8,9 @@ import {
 import { MotionConfig } from "motion/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { staticContent } from "@/content/static";
-import type { AppApi } from "@/os/apps/types";
 import Gpt2SpeedApp from "./Gpt2SpeedApp";
 import type { RaceReport } from "./race";
+import { fakeAppApi } from "../../../tests/unit/helpers/appApi";
 
 // jsdom has no Worker, so a fake one stands in, and the tests send its
 // messages. The race itself is in race.test.ts and the e2e spec.
@@ -59,15 +59,7 @@ const HIDDEN = "Stopped because the page was hidden. Run it again.";
 const FAILED = "The race could not run in this browser.";
 
 function mount(reducedMotion: "always" | "never" = "never") {
-  let visible: (v: boolean) => void = () => {};
-  const unsubscribe = vi.fn();
-  const api = {
-    subscribeVisible: vi.fn((cb: (v: boolean) => void) => {
-      visible = cb;
-      return unsubscribe;
-    }),
-    content: staticContent,
-  } as unknown as AppApi;
+  const { api, unsubscribe, setVisible } = fakeAppApi();
   const view = render(
     <MotionConfig reducedMotion={reducedMotion}>
       <Gpt2SpeedApp windowId="gpt2-speed" args={{}} api={api} />
@@ -76,7 +68,7 @@ function mount(reducedMotion: "always" | "never" = "never") {
   return {
     ...view,
     unsubscribe,
-    setVisible: (v: boolean) => act(() => visible(v)),
+    setVisible: (v: boolean) => act(() => setVisible(v)),
   };
 }
 

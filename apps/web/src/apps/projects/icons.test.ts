@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { staticContent } from "@/content/static";
 import { hasDrawnIcon } from "./entryIcon";
-import { contrastRatio } from "./wcag";
+import { contrast } from "../../../tests/unit/helpers/contrast";
 
 // The drawn icons under public/icons/entries (D17, plan 5.7). The issue's art
 // rules are checked here instead of by eye: one shape for the whole set, no
@@ -82,7 +82,7 @@ function motifContrast(text: string): number | null {
   const later = Array.from(root.querySelectorAll("*")).slice(1);
   for (const el of later) {
     const colour = firstHex(el);
-    if (colour) return contrastRatio(colour, tile);
+    if (colour) return contrast(colour, tile);
   }
   return null;
 }

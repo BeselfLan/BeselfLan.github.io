@@ -2,45 +2,27 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import hello, { type TemplateArgs } from "@/apps/_template";
 import TemplateApp from "@/apps/_template/TemplateApp";
+import { staticContent } from "@/content/static";
 import type { AppApi } from "@/os/apps/types";
 import { os, useOS } from "@/os/store";
 import { WindowIdContext } from "@/os/window/useWindowVisible";
+import { fakeAppApi } from "../helpers/appApi";
 
 // The component is rendered directly, with an api made of vi.fn()s, so each
 // control is checked against the one method it must call. The hook reads the
 // real store, so a few tests open a real window for it.
 
 function makeApi() {
-  let onVisible: (visible: boolean) => void = () => {};
-  const unsubscribe = vi.fn();
   const unregister = vi.fn();
-  const mocks = {
-    close: vi.fn(),
-    minimize: vi.fn(),
-    focus: vi.fn(),
-    setTitle: vi.fn(),
-    openApp: vi.fn(),
-    notify: vi.fn(),
-    isVisible: vi.fn(() => true),
-    subscribeVisible: vi.fn((cb: (visible: boolean) => void) => {
-      onVisible = cb;
-      return unsubscribe;
-    }),
-    bounds: vi.fn(() => ({ width: 480, height: 320 })),
-    registerShortcut: vi.fn<AppApi["registerShortcut"]>(() => unregister),
-  };
-  const api = {
-    ...mocks,
-    content: { profile: () => ({ name: "Ann Lee" }) },
-    media: { status: () => "unknown" },
-  } as unknown as AppApi;
-  return {
-    api,
-    mocks,
-    unsubscribe,
-    unregister,
-    setVisible: (visible: boolean) => onVisible(visible),
-  };
+  const made = fakeAppApi({
+    content: {
+      ...staticContent,
+      profile: () => ({ ...staticContent.profile(), name: "Ann Lee" }),
+    },
+  });
+  made.mocks.bounds.mockReturnValue({ width: 480, height: 320 });
+  made.mocks.registerShortcut.mockReturnValue(unregister);
+  return { ...made, unregister };
 }
 
 // The frame provides the window id; outside the layer a test does.

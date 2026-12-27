@@ -11,6 +11,8 @@ import {
 import { Dock } from "./Dock";
 import { dockMenu } from "./dock";
 
+const pinned = dockApps.filter((a) => a.dock?.pinned);
+
 beforeEach(() => {
   setupBrowser();
   // setupBrowser installs a test lookup; these tests open the real apps.
@@ -54,8 +56,7 @@ describe("Dock", () => {
     expect(document.querySelectorAll("[data-dock]")).toHaveLength(1);
 
     const names = dockButtons().map((b) => b.getAttribute("aria-label"));
-    expect(names).toEqual(["Projects", "Skills", "About", "Terminal"]);
-    const pinned = dockApps.filter((a) => a.dock?.pinned);
+    expect(names).toEqual(pinned.map((a) => a.name));
     expect(dockButtons().map((b) => b.dataset.dockApp)).toEqual(
       pinned.map((a) => a.id),
     );
@@ -66,7 +67,7 @@ describe("Dock", () => {
     }
     expect(
       screen.getAllByRole("button").map((b) => b.getAttribute("aria-label")),
-    ).toEqual(["Projects", "Skills", "About", "Terminal", "Show Applications"]);
+    ).toEqual([...pinned.map((a) => a.name), "Show Applications"]);
     expect(screen.queryByRole("button", { name: "Hello" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Open / })).toBeNull();
   });
@@ -82,7 +83,7 @@ describe("Dock", () => {
     mount();
     open("hello");
     expect(win("hello")).toBeDefined();
-    expect(dockButtons()).toHaveLength(4);
+    expect(dockButtons()).toHaveLength(pinned.length);
     expect(screen.queryByRole("button", { name: "Hello" })).toBeNull();
   });
 
@@ -283,7 +284,12 @@ describe("Dock", () => {
       const names = () =>
         screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"));
       const without = names();
-      const withIt = [...without.slice(0, -1), "Browser", "Show Applications"];
+      const withIt = [
+        ...dockApps
+          .filter((a) => a.dock?.pinned || a.id === "browser")
+          .map((a) => a.name),
+        "Show Applications",
+      ];
       expect(without).not.toContain("Browser");
 
       open("browser");

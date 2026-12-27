@@ -19,16 +19,6 @@ function Hello({ args }: AppProps<Args>) {
 }
 const hello: Module = { default: Hello };
 
-function deferred() {
-  let resolve!: (m: Module) => void;
-  let reject!: (error: Error) => void;
-  const promise = new Promise<Module>((yes, no) => {
-    resolve = yes;
-    reject = no;
-  });
-  return { promise, resolve, reject };
-}
-
 const element = (App: AppComponent<Args>, name = "Ada") => (
   <App windowId="a" args={{ name }} api={{} as AppProps<Args>["api"]} />
 );
@@ -72,10 +62,14 @@ describe("in a browser's own time (no act)", () => {
   }
 
   it("shows the skeleton, then the app one task after the code", async () => {
-    const code = deferred();
-    const App = lazyApp<Args>(() => code.promise);
+    const code = Promise.withResolvers<Module>();
+    const load = vi.fn(() => code.promise);
+    const App = lazyApp<Args>(load);
     const container = mount(element(App));
-    await vi.waitFor(() => expect(skeletons(container)).toBe(1));
+    // The effect that asks for the code runs a step after the skeleton is
+    // drawn, so wait for the request and not for the skeleton.
+    await vi.waitFor(() => expect(load).toHaveBeenCalled());
+    expect(skeletons(container)).toBe(1);
     expect(container.textContent).toBe("");
 
     code.resolve(hello);
@@ -85,7 +79,7 @@ describe("in a browser's own time (no act)", () => {
   });
 
   it("sees code that lands between the first render and the effects", async () => {
-    const code = deferred();
+    const code = Promise.withResolvers<Module>();
     const App = lazyApp<Args>(() => code.promise);
     // The download has started, as after a hover, and ends in the layout phase
     // of the first commit: before the app has subscribed to it.
@@ -130,7 +124,7 @@ describe("lazyApp", () => {
   });
 
   it("shares one load between two windows, and both show", async () => {
-    const code = deferred();
+    const code = Promise.withResolvers<Module>();
     const load = vi.fn(() => code.promise);
     const App = lazyApp<Args>(load);
     const { container } = render(
@@ -148,7 +142,7 @@ describe("lazyApp", () => {
 
   it("says nothing to a window that closed before the load failed", async () => {
     const error = vi.spyOn(console, "error");
-    const code = deferred();
+    const code = Promise.withResolvers<Module>();
     const App = lazyApp<Args>(() => code.promise);
     const view = render(element(App));
     view.unmount();

@@ -1,9 +1,10 @@
 import type { Entry } from "@beself/content";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AppApi } from "@/os/apps/types";
+import { staticContent } from "@/content/static";
 import BrowserApp from "./BrowserApp";
 import type { BrowserArgs } from "./index";
+import { fakeAppApi } from "../../../tests/unit/helpers/appApi";
 
 // Fixture entries on `.test` hosts, so nothing can reach a real site.
 
@@ -32,11 +33,9 @@ const ENTRIES = [
 ];
 
 function setup(args: BrowserArgs = {}) {
-  const mocks = { openApp: vi.fn(), setTitle: vi.fn() };
-  const api = {
-    ...mocks,
-    content: { entries: () => ENTRIES },
-  } as unknown as AppApi;
+  const { api, mocks } = fakeAppApi({
+    content: { ...staticContent, entries: () => ENTRIES },
+  });
   const ui = (a: BrowserArgs) => (
     <BrowserApp windowId="browser" args={a} api={api} />
   );

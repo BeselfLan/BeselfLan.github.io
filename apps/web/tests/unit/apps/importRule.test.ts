@@ -110,6 +110,9 @@ describe.each([
     element("onPan"),
     element("onDragEnd"),
     element("onViewportEnter"),
+    element("viewport"),
+    element("onLayoutAnimationComplete"),
+    element("onBeforeLayoutMeasure"),
   ])(
     "%s is reported once",
     async (code) => {

@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
+import { contrast } from "../../../tests/unit/helpers/contrast";
 import { staticContent } from "@/content/static";
 import {
   EMBLEM_DISC,
@@ -85,20 +86,6 @@ describe("ringWidth", () => {
     expect(ringWidth(20)).toBe(2);
   });
 });
-
-// WCAG 2.x, written out here. Skills does not import projects/wcag.ts, because
-// each app folder is self-contained (plan 3.4).
-function luminance(hex: string): number {
-  const [r, g, b] = [1, 3, 5].map((i) => {
-    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
-    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-const contrast = (a: string, b: string) => {
-  const [la, lb] = [luminance(a), luminance(b)];
-  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
-};
 
 describe("the emblem colours", () => {
   it("are legible: at least 7:1", () => {

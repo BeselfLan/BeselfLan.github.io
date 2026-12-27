@@ -18,7 +18,12 @@ import {
   teardownBrowser,
   windowState,
 } from "../../../tests/unit/window/mountLayer";
-import { alphaOf, contrast, hex, over } from "./contrast.testutil";
+import {
+  alphaOf,
+  contrast,
+  hex,
+  over,
+} from "../../../tests/unit/helpers/contrast";
 import { Desktop } from "./Desktop";
 import { START_HERE_HIDDEN_KEY } from "./startHere";
 

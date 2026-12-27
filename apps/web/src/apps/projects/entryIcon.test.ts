@@ -8,7 +8,7 @@ import {
   tileColour,
   tileInitials,
 } from "./entryIcon";
-import { contrastRatio } from "./wcag";
+import { contrast } from "../../../tests/unit/helpers/contrast";
 
 describe("fnv1a", () => {
   it("matches the published 32-bit test vectors", () => {
@@ -47,12 +47,10 @@ describe("the tile palette", () => {
 
   it("gives white text at least 4.5:1, and the brand orange would not", () => {
     for (const colour of TILE_COLOURS) {
-      expect(contrastRatio(colour, "#FFFFFF"), colour).toBeGreaterThanOrEqual(
-        4.5,
-      );
+      expect(contrast(colour, "#FFFFFF"), colour).toBeGreaterThanOrEqual(4.5);
     }
     // The check can fail: the accent is about 3.65:1 against white.
-    expect(contrastRatio("#E95420", "#FFFFFF")).toBeLessThan(4.5);
+    expect(contrast("#E95420", "#FFFFFF")).toBeLessThan(4.5);
   });
 });
 
@@ -102,24 +100,5 @@ describe("hasDrawnIcon", () => {
     expect(entries.length).toBe(23);
     for (const e of entries) expect(hasDrawnIcon(e), e.id).toBe(e.featured);
     expect(entries.filter(hasDrawnIcon)).toHaveLength(14);
-  });
-});
-
-describe("contrastRatio", () => {
-  it("is 21 for black on white, either way round", () => {
-    expect(contrastRatio("#FFFFFF", "#000000")).toBeCloseTo(21, 5);
-    expect(contrastRatio("#000000", "#FFFFFF")).toBeCloseTo(21, 5);
-  });
-
-  it("is 4.48 for #777777 on white, lighter over darker", () => {
-    expect(contrastRatio("#777777", "#FFFFFF")).toBeCloseTo(4.48, 2);
-    expect(contrastRatio("#FFFFFF", "#777777")).toBeCloseTo(4.48, 2);
-  });
-
-  it("is 1 for a colour against itself and throws on anything but #RRGGBB", () => {
-    expect(contrastRatio("#2C001E", "#2c001e")).toBeCloseTo(1, 10);
-    expect(() => contrastRatio("red", "#FFFFFF")).toThrow();
-    expect(() => contrastRatio("#FFF", "#FFFFFF")).toThrow();
-    expect(() => contrastRatio("#FFFFFF", "#GGGGGG")).toThrow();
   });
 });
