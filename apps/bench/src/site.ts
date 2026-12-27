@@ -8,7 +8,8 @@ import {
   type Page,
   type Response,
 } from "@playwright/test";
-import { install, transferred, type Control } from "./page.ts";
+import { WAKE_PATH } from "../../../packages/content/src/gpt2.ts";
+import { answerWake, install, transferred, type Control } from "./page.ts";
 import {
   bytesPerSecond,
   minimumMs,
@@ -157,6 +158,7 @@ export async function openSite(
       await cdp.send("Emulation.setCPUThrottlingRate", {
         rate: visitor.cpuSlowdown,
       });
+      await page.addInitScript(answerWake, WAKE_PATH);
       await page.addInitScript(install, app);
       const response = await page.goto(new URL(`?${query}`, base).href, {
         waitUntil: "commit",

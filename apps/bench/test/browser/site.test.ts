@@ -520,6 +520,32 @@ describe("a visit", () => {
     expect(turns).toEqual(["?boot=skip", "?app=slow"]);
   });
 
+  it("answers GPT-2's wake itself, and no server sees it", async () => {
+    const sent: string[] = [];
+    const seen = ({ method, url }: { method?: string; url?: string }) =>
+      sent.push(`${method} ${url}`);
+    server.on("request", seen);
+    try {
+      // The window opens only on the answer that it is ready.
+      expect(await desktop.link("wake")).not.toBeNull();
+    } finally {
+      server.off("request", seen);
+    }
+    expect(sent).toContain("GET /?app=wake");
+    expect(sent.filter((line) => !line.startsWith("GET "))).toEqual([]);
+  });
+
+  it("stops on a chat message", async () => {
+    const site = await openSite(origin);
+    try {
+      await expect(site.link("chat")).rejects.toThrow(
+        `the page sent POST ${origin}/api/gpt2/chat`,
+      );
+    } finally {
+      await site.close();
+    }
+  });
+
   // Last: it stops the Site for good.
   it("stops on a request that writes, and names it", async () => {
     const stopped = `the page sent POST ${origin}/`;
