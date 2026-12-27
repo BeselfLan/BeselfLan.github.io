@@ -199,9 +199,8 @@ describe("skills", () => {
     );
   });
 
-  it("has 50 skills with unique ids", () => {
+  it("skill ids are unique", () => {
     const ids = content.skills.map((s) => s.id);
-    expect(ids).toHaveLength(50);
     expect(new Set(ids).size).toBe(ids.length);
   });
 
@@ -212,7 +211,7 @@ describe("skills", () => {
     }
   });
 
-  it("exactly these 18 skills have no entry", () => {
+  it("the skills with no entry are exactly the listed ones", () => {
     const unused = usage
       .filter((s) => s.usedIn.length === 0)
       .map((s) => s.id)
@@ -238,7 +237,11 @@ describe("skills", () => {
 
   it("used skills say how and name an entry that uses them", () => {
     const used = usage.filter((s) => s.usedIn.length > 0);
-    expect(used).toHaveLength(32);
+    // Every tech id of the INVENTORY rows, so no user is lost.
+    const inRows = INVENTORY.flatMap((r) => r.split(" ").slice(5));
+    expect(used.map((s) => s.id).sort()).toEqual(
+      [...new Set(inRows)].filter((t) => t !== "-").sort(),
+    );
     for (const s of used) {
       const copy = s.howIUsedIt ?? "";
       expect(copy, s.id).toMatch(FIRST_PERSON);
