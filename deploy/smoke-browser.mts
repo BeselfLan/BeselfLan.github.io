@@ -1,19 +1,24 @@
 // The browser half of deploy/smoke-web.sh: a real Chromium opens the site in
-// topology (b), or finds the API gone. With the API up it plays a demo through
-// it, opens every site of the Browser app and runs the GPT-2 speed test, and
-// the policy must block nothing but a link that leaves a site. Every https
+// topology (b), or finds the API or GPT-2's service gone. With both up it plays
+// a demo through the API, opens every site of the Browser app, gets a reply in
+// GPT-2 Chat and runs the race there, and the policy must block nothing but a link that leaves a site. Every https
 // request of the site check is answered here, so no real site is contacted and
 // this file names none. Node 24 runs this file as it is, so it uses only syntax
 // that is erasable (no enum, namespace or parameter property). Playwright's own
 // waits do the waiting, but for one that showSites explains.
-// Usage: node deploy/smoke-browser.mts <online|offline> <siteOrigin> <apiOrigin>
+// Usage: node deploy/smoke-browser.mts <online|offline|no-gpt2> <siteOrigin>
+//        <apiOrigin>
 // Exits 2 on a bad call and 1, with SMOKE BROWSER FAIL: <what>, on a failed check.
 import { chromium, type Browser, type Page } from "@playwright/test";
 
 const [mode, siteOrigin, apiOrigin] = process.argv.slice(2);
-if ((mode !== "online" && mode !== "offline") || !siteOrigin || !apiOrigin) {
+if (
+  (mode !== "online" && mode !== "offline" && mode !== "no-gpt2") ||
+  !siteOrigin ||
+  !apiOrigin
+) {
   console.error(
-    "usage: node deploy/smoke-browser.mts <online|offline> <siteOrigin> <apiOrigin>",
+    "usage: node deploy/smoke-browser.mts <online|offline|no-gpt2> <siteOrigin> <apiOrigin>",
   );
   process.exit(2);
 }
@@ -140,18 +145,46 @@ async function showSites(browser: Browser): Promise<void> {
   await page.close();
 }
 
-async function runRace(browser: Browser): Promise<void> {
+async function openChat(browser: Browser) {
   const page = await openPage(browser);
-  await page.goto(`${siteOrigin}/?app=gpt2-speed`);
-  const win = page.locator('[data-window-id="gpt2-speed"]');
+  await page.goto(`${siteOrigin}/?app=gpt2-chat`);
+  return { page, win: page.locator('[data-window-id="gpt2-chat"]') };
+}
+
+async function chatAndRace(browser: Browser): Promise<void> {
+  const { page, win } = await openChat(browser);
+  const box = win.getByRole("textbox");
+  await box.fill("Hi, how are you today?");
+  await box.press("Enter");
+  // The figures come when a reply is whole. The rehearsal's model always writes
+  // to the limit of 60 tokens.
+  await waitOr(
+    win.getByText("60 tokens").waitFor(),
+    page,
+    "GPT-2 Chat got no whole reply",
+  );
+  await win.getByRole("button", { name: "How I made it fast" }).click();
   await win.getByRole("button", { name: "Race them" }).click();
   await waitOr(
     win.getByText("Same answer, to within").waitFor({ timeout: 20_000 }),
     page,
-    "the GPT-2 speed test did not finish a race",
+    "the race in GPT-2 Chat did not finish",
   );
-  await nothingBlocked(page, "the GPT-2 speed test");
+  await nothingBlocked(page, "GPT-2 Chat");
   await page.close();
+}
+
+async function findNoGpt2(browser: Browser): Promise<void> {
+  const { page, win } = await openChat(browser);
+  await waitOr(
+    win
+      .locator("[data-status]")
+      .getByText("GPT-2 isn't running right now.")
+      .waitFor(),
+    page,
+    "GPT-2 Chat does not say that GPT-2 is not running",
+  );
+  await nothingBlocked(page, "GPT-2 Chat without its service");
 }
 
 async function playDemo(page: Page): Promise<void> {
@@ -232,6 +265,7 @@ async function main(): Promise<void> {
     args: ["--host-resolver-rules=MAP web.localhost 127.0.0.1"],
   });
   try {
+    if (mode === "no-gpt2") return await findNoGpt2(browser);
     const page = await openPage(browser);
     const scriptsAreBr = watchScripts(page);
     await page.goto(`${siteOrigin}/?app=projects&item=deadknight`);
@@ -240,7 +274,7 @@ async function main(): Promise<void> {
       await scriptsAreBr();
       await page.close();
       await showSites(browser);
-      await runRace(browser);
+      await chatAndRace(browser);
     } else {
       await findOffline(page);
     }

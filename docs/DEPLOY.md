@@ -530,7 +530,7 @@ deploy/bootstrap-check.sh
 - `deploy/smoke-web.sh` builds the API and site images and tests topology (b) with a browser. It opens every site in the Browser app as a stand-in page, so it contacts no real site, and runs the race of the two GPT-2 loops. It fails if the policy blocks either. It also checks the encodings: scripts arrive as `br`, gzip or plain bytes as the client asks, with the same bytes and headers, and a `.br` copy asked for by name is a 404. It also needs `npm ci` first (for Playwright's Chromium), and prints `SMOKE_WEB_OK`.
 - `deploy/bootstrap-check.sh` uses no Compose project and no port. It runs `deploy/vps-bootstrap.sh` in throwaway `ubuntu:24.04` containers (`docker run --rm`) with no network, pulls that image once, and prints `BOOTSTRAP_OK`. It builds none of your images.
 
-`deploy/smoke-web.sh` also builds GPT-2 Chat's image (`beselfos-gpt2:local`) and runs it with a tiny model of its own, so it needs no weights. Through both Caddys it checks that a reply streams in pieces and unencoded, that two addresses have a count each, that leaving stops the reply, that the container is shut in, and that the site answers and starts with the service stopped.
+`deploy/smoke-web.sh` also builds GPT-2 Chat's image (`beselfos-gpt2:local`) and runs it with a tiny model of its own, so it needs no weights. Through both Caddys it checks that a reply streams in pieces and unencoded, that two addresses have a count each, that leaving stops the reply, that the container is shut in, and that the site answers and starts with the service stopped. The browser gets a reply in the chat window, and with the service stopped finds it saying so.
 
 ## 16. GPT-2 Chat
 

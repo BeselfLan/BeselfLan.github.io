@@ -4,7 +4,7 @@
 # memory), brings the stack up, and proves with curl and a real browser that the
 # site carries its security headers and caching, that a demo plays through the
 # API, that the policy lets the Browser app show its sites (stand-ins: no real
-# site is contacted) and nothing else, that the speed test's worker runs, that a tiny
+# site is contacted) and nothing else, that the worker of GPT-2 Chat's race runs, that a tiny
 # model's reply streams from GPT-2's service through both Caddys and stops when
 # the visitor leaves, that the service is shut in and the site is fine without
 # it, that the site stays up and shows "Demo offline" once the API is stopped,
@@ -255,7 +255,7 @@ const reaches = (host, port) => new Promise((done) => {
 ' "$apiip" || fail "GPT-2's service is not shut in"
 
 # 7. A real browser plays a demo through the API, opens every site of the
-# Browser app, and runs the speed test.
+# Browser app, gets a reply in GPT-2 Chat and runs the race there.
 node "$root/deploy/smoke-browser.mts" online "$site" "$api" >"$work/browser-online.log" 2>&1 \
   || fail "$(cat "$work/browser-online.log")"
 [[ $(docker inspect -f '{{.State.OOMKilled}}' "$web") == false ]] || fail "the site was killed for memory: raise mem_limit"
@@ -267,6 +267,8 @@ before=$(docker inspect -f '{{.State.StartedAt}} {{.RestartCount}}' "$web")
 compose stop gpt2 >/dev/null || fail "could not stop GPT-2's service"
 node "$root/deploy/smoke-gpt2.mts" down "$port" || fail "the site without GPT-2's service"
 [[ $(get without br /) == 200 ]] || fail "the site went down with GPT-2's service"
+node "$root/deploy/smoke-browser.mts" no-gpt2 "$site" "$api" >"$work/browser-no-gpt2.log" 2>&1 \
+  || fail "$(cat "$work/browser-no-gpt2.log")"
 [[ $(docker inspect -f '{{.State.StartedAt}} {{.RestartCount}}' "$web") == "$before" ]] || fail "the site restarted with GPT-2's service"
 compose up -d --no-build --force-recreate --wait --wait-timeout 60 web >/dev/null 2>&1 \
   || fail "the site does not start without GPT-2's service"
