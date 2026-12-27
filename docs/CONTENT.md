@@ -13,6 +13,7 @@ The check is made while the site is built, not in the browser (ADR-0033).
 | `@beself/content`          | the data as written, and the types | anything, the browser included        |
 | `@beself/content/schema`   | the zod schemas                    | tests and Node; type imports anywhere |
 | `@beself/content/validate` | `validContent`, the data parsed    | the server-only root layout           |
+| `@beself/content/gpt2`     | GPT-2 Chat's contract, no content  | the chat and its service              |
 
 - A bad record stops `npm run build`, also in the site image, which skips the
   type check. The content tests catch it earlier (`content.test.ts`).

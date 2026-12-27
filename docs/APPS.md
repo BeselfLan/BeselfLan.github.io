@@ -13,7 +13,7 @@ marked "not yet" with its number.
   `index.ts` holds the definition: its default export is made with `defineApp`
   from `@/os/apps/types`.
 - `apps/web/src/os/apps/registry.ts` lists every app. Projects, Skills, Video
-  Player, About, Hello, Terminal, Browser and GPT-2 Speed Test are registered
+  Player, About, Hello, Terminal, Browser and GPT-2 Chat are registered
   already.
 - Under `npm run dev`, `/?app=hello` opens the Hello app. It shows its args and
   has one button per `AppApi` call, so it is the quickest way to see each one.
@@ -271,7 +271,7 @@ with no link parameters, or with an arg that is not text, writes `parse` and
   like this, because the build looks for it. The worker then loads from the
   site's own address, which the live Content-Security-Policy allows. A worker
   from a `blob:` address is refused there, and `next dev` does not show it,
-  because it sends no policy. GPT-2 Speed Test is the example.
+  because it sends no policy. The race in GPT-2 Chat is the example.
 - Every visitor downloads an app's first chunk once the desktop is idle, so
   keep it under about 30 KB gzip and `import()` heavy parts from inside the
   component.
@@ -323,6 +323,12 @@ This is the set that Hello uses and the other apps may use:
 - `@/os/ui/Icon`: a `src` file or inline SVG; give `label`, or it is decoration.
 - `@/os/ui/SvgIcon`: one SVG given as text, drawn into the page as decoration.
   The text must be the repository's own, never a visitor's (ADR-0036).
+- `@/lib/screenMode`: `isLaptopMode()`, for an effect or a handler, and
+  `useFullscreen()`.
+- `@/lib/useStickToBottom`: the ref and `onScroll` of a scroller that follows
+  its bottom while the visitor is there.
+- `@beself/content/gpt2`: GPT-2 Chat's contract with its service. It imports
+  nothing, so a component may import its values; `index.ts` never does.
 - `@/lib/entryIcons`: `EntryPicture`, an entry's icon by its address, with no
   request. It carries the icons' text, so it never goes into `index.ts`.
 - `@/os/ui/Menu`: `MenuItem` and `Menu`; put the menu inside a `Popover`.
