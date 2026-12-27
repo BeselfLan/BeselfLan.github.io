@@ -123,20 +123,17 @@ export function install(watch: string | null) {
     return true;
   };
   /**
-   * The one case of the builds that Element Timing gets wrong: a picture that is
-   * there in the first frame of a window still fading in from nothing, as
-   * Projects' icons are when it is opened again. Chrome reports no paint for it,
-   * or one after the fade, but it goes on the screen with that frame, so it is
-   * not waited for. Called at that frame; empty for a window that does not fade.
+   * The pictures of the app's window that are there in its first frame. They go
+   * on the screen with it, so they are not waited for: in a window that fades
+   * in, Chrome reports no paint for them, or one after the fade.
    */
-  const unreported = (id: string) =>
-    new Set(
-      clear(id)
-        ? []
-        : [
-            ...document.querySelector(windowOf(id))!.querySelectorAll(PICTURES),
-          ].filter((el) => file(el) === true),
+  const there = (id: string) => {
+    const box = document.querySelector(windowOf(id))!;
+    const here = new Set(
+      [...box.querySelectorAll(PICTURES)].filter((el) => file(el) === true),
     );
+    return (el: Element) => here.has(el);
+  };
   /**
    * `end`, or later: when the last picture of `box` that is in view was put on
    * the screen. One that is there and is not drawn is an error, because
@@ -145,7 +142,7 @@ export function install(watch: string | null) {
   const pictured = async (
     box: Element,
     end: number,
-    withWindow = new Set<Element>(),
+    skip: (el: Element) => boolean,
   ) => {
     const limit = performance.now() + 30_000;
     // By address: a swapped picture gets its own second.
@@ -154,7 +151,7 @@ export function install(watch: string | null) {
       let last = end;
       let waiting = false;
       const pictures = [...box.querySelectorAll(PICTURES)].filter(
-        (el) => !withWindow.has(el),
+        (el) => !skip(el),
       );
       for (const el of await inView(pictures)) {
         const url = address(el);
@@ -216,6 +213,27 @@ export function install(watch: string | null) {
     return true;
   };
 
+  /** `from`, or later: when the dock, which slides in, stood still. */
+  const still = async (from: number) => {
+    const limit = from + 30_000;
+    const place = () => {
+      const box = document
+        .querySelector("[data-dock]")!
+        .getBoundingClientRect();
+      return `${box.x} ${box.y}`;
+    };
+    let at = place();
+    let since = from;
+    // Six frames in one place: an animation may hold its first one for a while.
+    for (let frames = 0; frames < 6; frames++) {
+      await frame();
+      const now = await painted();
+      if (now > limit) throw new Error("the dock never stands still");
+      if (place() !== at) [at, since, frames] = [place(), now, 0];
+    }
+    return since;
+  };
+
   const toggleGrid = async () => {
     find({
       selector: '[data-dock] [aria-controls="desktop-app-grid"]',
@@ -235,7 +253,14 @@ export function install(watch: string | null) {
     paints,
     /** When the desktop was on the screen, and what came before it. */
     desktop: until("the desktop", desktop)
-      .then((ms) => pictured(document.body, ms))
+      .then((ms) =>
+        Promise.all([
+          // A window's pictures belong to its app, not to the desktop.
+          pictured(document.body, ms, (el) => !!el.closest("[data-window-id]")),
+          still(ms),
+        ]),
+      )
+      .then((ends) => Math.max(...ends))
       .then((readyMs) => ({
         readyMs,
         firstPaintMs:
@@ -246,7 +271,7 @@ export function install(watch: string | null) {
     /** When the app of the link was drawn. Settles only if it is opened. */
     linked: watch
       ? until(watch, () => desktop() && shown(watch))
-          .then((ms) => pictured(document.body, ms, unreported(watch)))
+          .then((ms) => pictured(document.body, ms, there(watch)))
           .then((ms) => {
             shown(watch);
             return ms;
@@ -284,7 +309,7 @@ export function install(watch: string | null) {
       shown(id);
       // The fade and the pictures run beside each other.
       const [drawn, faded] = await Promise.all([
-        pictured(document.querySelector(windowOf(id))!, filled, unreported(id)),
+        pictured(document.querySelector(windowOf(id))!, filled, there(id)),
         clear(id)
           ? filled
           : until(`${id} to fade in`, () => shown(id) && clear(id)),

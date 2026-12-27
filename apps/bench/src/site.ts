@@ -19,7 +19,7 @@ import { ELSEWHERE, readRegistry, ROOT } from "./registry.ts";
 
 export interface Load {
   firstPaintMs: number;
-  /** The dock and the wallpaper are on the screen, with every picture in view. */
+  /** The wallpaper and the dock, at rest, are on the screen with their pictures. */
   readyMs: number;
   blockedMs: number;
   /**

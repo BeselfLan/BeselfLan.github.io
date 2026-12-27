@@ -62,6 +62,22 @@ beforeAll(async () => {
       `<div data-wallpaper></div><nav data-dock><img src="photo.svg"></nav>`,
     ),
     "bare.html": page("<nav data-dock></nav>"),
+    // The dock slides in, and is held where it starts for the first 100 ms.
+    "slides.html": page(
+      `<style>@keyframes in { from { transform: translateX(-200px) } }</style><div data-wallpaper></div><nav data-dock style="animation: in 500ms 50ms backwards">dock</nav>`,
+    ),
+    // A window that fades in under a boot screen, its picture loaded before.
+    "covered.html": page(`${DESKTOP}<div data-boot-stage></div>
+<script>
+const early = new Image();
+early.src = "icon.svg";
+early.onload = () => {
+  ${OPEN_ABOUT.replace(">about<", '><img src="icon.svg"><')}
+  // Kept at the end, as the site keeps it: Chrome then reports no paint.
+  document.querySelector("[data-window-id]").animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, fill: "forwards" });
+  setTimeout(() => document.querySelector("[data-boot-stage]").remove(), 600);
+};
+</script>`),
     // Below the screen, and there before the desktop is.
     "below.html": page(
       `<img src="/photo.svg" style="position:absolute;top:3000px"><script src="/late.js"></script>${DESKTOP}`,
@@ -198,6 +214,11 @@ describe("a link", () => {
     expect(await desktop.link("missing")).toBeNull();
   });
 
+  it("is drawn with its pictures that are there already", async () => {
+    // Without a paint to wait for: the boot screen is all that takes time.
+    expect((await about("covered.html")).ms).toBeGreaterThanOrEqual(600);
+  });
+
   it("is not there before the boot screen is gone", async () => {
     expect((await desktop.link("booting"))!.ms).toBeGreaterThanOrEqual(300);
   });
@@ -265,6 +286,11 @@ describe("a first load", () => {
     const { minimumMs } = await load("below.html");
     // The script and two round trips, without the 200 KB picture.
     expect(minimumMs).toBeLessThan(300 + (330_000 / LINE) * 1000);
+  });
+
+  it("waits until the dock stands still", async () => {
+    const { readyMs } = await load("slides.html");
+    within(readyMs, 150 + 550, 150 + 700);
   });
 
   it("counts the time the page was blocked", async () => {
@@ -339,7 +365,8 @@ document.querySelector("button").onclick = () => {
 
   it("counts its bytes once, and the round trip that confirms it", async () => {
     const { minimumMs, readyMs, bytes } = await loadAhead("ahead");
-    within(bytes.total, SIZE, SIZE + 2000);
+    // The picture's bytes once, and nothing for headers.
+    within(bytes.total - bytes.html, SIZE, SIZE + 200);
     within(minimumMs, 450 + LOAD, 550 + LOAD);
     expect(readyMs).toBeGreaterThanOrEqual(minimumMs);
   });
