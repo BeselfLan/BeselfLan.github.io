@@ -19,16 +19,11 @@ import {
   type Entry,
   type MediaManifest,
 } from "./index";
+import { phoneShaped, streetShaped } from "./privacy.testutil";
 import { ContentSchema, MediaManifestSchema } from "./schema";
 
-const phoneShaped = (s: string): boolean =>
-  /(?:\+?\d[\s().-]*){10,}|(?:\d[^A-Za-z0-9]{0,3}){9,}\d/.test(s);
 const emails = (s: string): string[] =>
   s.match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g) ?? [];
-const streetShaped = (s: string): boolean =>
-  /\b\d{1,5}\s+(?:[A-Z][a-z]+\s+){1,3}(?:Dr|Drive|Ave|Avenue|St|Street|Rd|Road|Blvd|Boulevard|Cres|Crescent|Ct|Court|Way|Lane|Ln)\b/.test(
-    s,
-  );
 const everything = JSON.stringify({ content, bootFlavour });
 
 const sentences = (s: string): number => s.trim().split(/(?<=[.!?])\s+/).length;

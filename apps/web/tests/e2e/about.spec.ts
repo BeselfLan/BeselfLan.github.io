@@ -1,5 +1,6 @@
 import { content } from "@beself/content";
 import { expect, test, type Page } from "./fixtures";
+import { PHONE } from "../../../../packages/content/src/privacy.testutil";
 
 // The About app, opened by its deep link. The expected values come from the
 // content package, as desktop.spec.ts reads the name and tagline.
@@ -7,9 +8,6 @@ const { profile, education } = content;
 
 // Copy email writes to the clipboard, and the test reads it back.
 test.use({ permissions: ["clipboard-read", "clipboard-write"] });
-
-// The detector from packages/content/src/content.test.ts.
-const PHONE = /(?:\+?\d[\s().-]*){10,}|(?:\d[^A-Za-z0-9]{0,3}){9,}\d/;
 
 const aboutWindow = (page: Page) => page.locator('[data-window-id="about"]');
 

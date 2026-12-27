@@ -32,6 +32,10 @@ import {
   type TerminalEnv,
 } from "./commands";
 import { createTerminalSearch } from "./searchLoader";
+import {
+  phoneShaped,
+  streetShaped,
+} from "../../../../../packages/content/src/privacy.testutil";
 
 // No DOM in this file: the engine is pure, and a call to `window` fails here.
 
@@ -2025,14 +2029,7 @@ describe("every button works", () => {
   });
 });
 
-// D6 and D18: a phone number or a street address never reaches the screen. The
-// detectors are copied from packages/content/src/content.test.ts.
-const phoneShaped = (s: string): boolean =>
-  /(?:\+?\d[\s().-]*){10,}|(?:\d[^A-Za-z0-9]{0,3}){9,}\d/.test(s);
-const streetShaped = (s: string): boolean =>
-  /\b\d{1,5}\s+(?:[A-Z][a-z]+\s+){1,3}(?:Dr|Drive|Ave|Avenue|St|Street|Rd|Road|Blvd|Boulevard|Cres|Crescent|Ct|Court|Way|Lane|Ln)\b/.test(
-    s,
-  );
+// D6 and D18: a phone number or a street address never reaches the screen.
 
 /** Every printed line of a result (a neofetch logo too), and every link in it. */
 function printedLines(result: CommandResult): {

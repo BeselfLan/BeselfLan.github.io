@@ -8,6 +8,10 @@ import {
   startExportServer,
   TEST_EXPORT,
 } from "./exportServer";
+import {
+  phoneShaped,
+  streetShaped,
+} from "../../../../packages/content/src/privacy.testutil";
 
 // The whole site against the production build (#23): boot, every app, the
 // Play demo, the chips both ways, minimise, a power cycle, the noscript
@@ -74,15 +78,6 @@ const DETECTORS: { pattern: string; re: RegExp; notIn?: string }[] = [
   // A bare `tel:` would match react-dom's input-type table.
   { pattern: "tel-link", re: /\btel:\s*[+\d(]/gi },
 ];
-
-// The detectors from packages/content/src/content.test.ts, as about.spec.ts
-// copies them.
-const phoneShaped = (s: string): boolean =>
-  /(?:\+?\d[\s().-]*){10,}|(?:\d[^A-Za-z0-9]{0,3}){9,}\d/.test(s);
-const streetShaped = (s: string): boolean =>
-  /\b\d{1,5}\s+(?:[A-Z][a-z]+\s+){1,3}(?:Dr|Drive|Ave|Avenue|St|Street|Rd|Road|Blvd|Boulevard|Cres|Crescent|Ct|Court|Way|Lane|Ln)\b/.test(
-    s,
-  );
 
 /** Every detector over one text file. At most 5 findings per detector. */
 function scanText(rel: string, text: string): Finding[] {
