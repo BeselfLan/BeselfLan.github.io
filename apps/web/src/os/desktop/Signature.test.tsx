@@ -1,6 +1,11 @@
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { alphaOf, contrast, hex, over } from "./contrast.testutil";
+import {
+  alphaOf,
+  contrast,
+  hex,
+  over,
+} from "../../../tests/unit/helpers/contrast";
 import { Signature } from "./Signature";
 
 // The signature sits in the bottom right of the wallpaper, over a gradient

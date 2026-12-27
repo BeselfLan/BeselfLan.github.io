@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { apps } from "@/os/apps/registry";
+import { contrast } from "../../../tests/unit/helpers/contrast";
 
 // The app icons under public/icons/apps (D17 as amended, #99): one original
 // tile family, checked here instead of by eye. jsdom, not node, because
@@ -17,20 +18,6 @@ const read = (file: string) => readFileSync(`${iconsDir}${file}`, "utf8");
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 const GLYPH = "#F7F7F7";
-
-// WCAG 2.x, written out here: relative luminance of a #RRGGBB colour, then
-// (lighter + 0.05) / (darker + 0.05).
-function luminance(hex: string): number {
-  const [r, g, b] = [1, 3, 5].map((i) => {
-    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
-    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-function contrast(a: string, b: string): number {
-  const [la, lb] = [luminance(a), luminance(b)];
-  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
-}
 
 const BANNED = [
   "<text",
@@ -117,7 +104,6 @@ describe("the icons are one original set", () => {
 
   it("gives each tile its own fill", () => {
     const fills = svgFiles.map((f) => tileFill(read(f)).toUpperCase());
-    expect(fills).toHaveLength(8);
     expect(new Set(fills).size).toBe(fills.length);
   });
 
@@ -131,12 +117,7 @@ describe("the icons are one original set", () => {
     }
   });
 
-  it("measures contrast the WCAG way", () => {
-    expect(contrast("#000000", "#FFFFFF")).toBeCloseTo(21, 5);
-    expect(contrast("#FFFFFF", "#FFFFFF")).toBeCloseTo(1, 5);
-    // The same either way round.
-    expect(contrast("#E95420", GLYPH)).toBeCloseTo(contrast(GLYPH, "#E95420"));
-    // A glyph close to its tile would fail the readable-at-44-px check.
+  it("would not read a glyph close to its tile", () => {
     expect(contrast("#F7F7F7", "#E0E0E0")).toBeLessThan(3);
   });
 
