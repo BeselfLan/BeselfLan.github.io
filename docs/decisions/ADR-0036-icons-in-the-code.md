@@ -44,8 +44,13 @@ on dba308b and on this change built on it:
 | Phone | 364 / 364 | 129 / 192 | 194 / 214 |
 | Desktop | 196 / 196 | 154 / 156 | 162 / 163 |
 
-Opened again, it is fully seen after 174 to 175 ms on the phone. `data:` was to
-be taken if it came within 10 ms of the drawn version in both figures on the
+Opened again, it is fully seen after 174 to 175 ms on the phone. Two later runs
+on the phone, of 5 and 11 visits, saw the first open fully after 208 and 209 ms,
+so it is 17 to 34 ms behind a second open and the 30 ms of #230 are not met in
+every run. No file is waited for any more. What is left is the first drawing of
+the app, after which the window still fades in.
+
+`data:` was to be taken if it came within 10 ms of the drawn version in both figures on the
 phone. It did not.
 
 ## Consequences
