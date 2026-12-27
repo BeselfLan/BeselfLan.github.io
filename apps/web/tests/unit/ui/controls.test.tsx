@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Button } from "@/os/ui/Button";
 import { Chip } from "@/os/ui/Chip";
 import { Icon } from "@/os/ui/Icon";
+import { SvgIcon } from "@/os/ui/SvgIcon";
 
 describe("Chip", () => {
   it.each([true, false])("exposes its state: selected=%s", (selected) => {
@@ -188,5 +189,43 @@ describe("Icon", () => {
     expect(container.firstElementChild?.getAttribute("stroke")).toBe(
       "currentColor",
     );
+  });
+});
+
+describe("SvgIcon", () => {
+  const SVG =
+    '<svg xmlns="http://www.w3.org/2000/svg"><linearGradient id="a"></linearGradient>' +
+    '<rect fill="url(#a)"></rect><use href="#a"></use></svg>';
+
+  it("gives each picture ids of its own, and uses them", () => {
+    const { container } = render(
+      <>
+        <SvgIcon svg={SVG} size={48} />
+        <SvgIcon svg={SVG} size={48} />
+      </>,
+    );
+    const ids = Array.from(
+      container.querySelectorAll("[data-svg-icon]"),
+      (picture) => {
+        const id = picture.querySelector("linearGradient")!.id;
+        expect(picture.querySelector("rect")!.getAttribute("fill")).toBe(
+          `url(#${id})`,
+        );
+        expect(picture.querySelector("use")!.getAttribute("href")).toBe(
+          `#${id}`,
+        );
+        return id;
+      },
+    );
+    expect(ids).toHaveLength(2);
+    expect(ids[0]).not.toBe(ids[1]);
+  });
+
+  it("is decoration of the given size", () => {
+    const { container } = render(<SvgIcon svg={SVG} size={48} />);
+    const picture = container.querySelector<HTMLElement>("[data-svg-icon]")!;
+    expect(picture.getAttribute("aria-hidden")).toBe("true");
+    expect(picture.style.width).toBe("48px");
+    expect(picture.style.height).toBe("48px");
   });
 });

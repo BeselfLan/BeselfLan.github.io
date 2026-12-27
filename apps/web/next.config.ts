@@ -23,6 +23,9 @@ const nextConfig: NextConfig = {
   },
   turbopack: {
     rules: {
+      // `?raw` imports a file as text, as Vite does in the tests, so an app can
+      // carry a folder of SVGs in its code (ADR-0036).
+      "*": { condition: { query: "?raw" }, type: "text" },
       // Tailwind runs on global stylesheets only. `as: "*.css"` turns the
       // loader's output into global CSS, so a matched `.module.css` lost its
       // scoping (#86). Modules use Turbopack's own CSS Module handling and
