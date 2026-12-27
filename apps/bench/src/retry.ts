@@ -15,6 +15,7 @@ export async function onceMore<T>(
     } catch (error) {
       if (!lost && !String(error).includes(NETWORK_CHANGED)) throw error;
     }
+    console.error("the network changed during a visit");
     if (attempt === 2) {
       throw new Error(`the network changed during two visits in a row`);
     }
