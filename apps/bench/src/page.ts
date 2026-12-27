@@ -69,21 +69,18 @@ export function install(watch: string | null) {
     }
   }).observe(document, { childList: true, subtree: true });
 
-  // When this frame is on the screen: Chrome's own time for a dot added to it.
-  // Painting a big window can take 100 ms after the page's work on it is done.
+  // When this frame is on the screen: painting can take 100 ms after the work.
   const onScreen = async () => {
     const dot = document.body.appendChild(document.createElement("div"));
     dot.textContent = ".";
     dot.style.cssText = "position:fixed;top:0;left:0;z-index:2147483647";
     dot.setAttribute("elementtiming", "dot");
-    for (let end = performance.now() + 30_000; performance.now() < end;) {
-      await frame();
-      const paint = paints.find((p) => p.element === dot);
-      if (!paint) continue;
-      dot.remove();
-      return paint.renderTime;
-    }
-    throw new Error("the frame is never put on the screen");
+    const paint = () => paints.find((p) => p.element === dot);
+    await until("the frame on the screen", () => !!paint());
+    // Read first: an entry forgets an element that has left the page.
+    const { renderTime } = paint()!;
+    dot.remove();
+    return renderTime;
   };
 
   /** Those with a part on the screen, clipped as the browser clips them. */
@@ -140,21 +137,17 @@ export function install(watch: string | null) {
     return true;
   };
   /**
-   * The pictures of the app's window that are there in its first frame. They go
-   * on the screen with it, so they are not waited for: in a window that fades
-   * in, Chrome reports no paint for them, or one after the fade.
+   * The window's pictures that are there in its first frame, and so not waited
+   * for: in a window that fades in, Chrome reports no paint for them, or late.
    */
   const there = (id: string) => {
-    const box = document.querySelector(windowOf(id))!;
-    const here = new Set(
-      [...box.querySelectorAll(PICTURES)].filter((el) => file(el) === true),
-    );
+    const pictures = all(`:is(${windowOf(id)}) :is(${PICTURES})`);
+    const here = new Set<Element>(pictures.filter((el) => file(el) === true));
     return (el: Element) => here.has(el);
   };
   /**
-   * `end`, or later: when the last picture of `box` that is in view was put on
-   * the screen. One that is there and is not drawn is an error, because
-   * leaving it out would make that version look faster.
+   * `end`, or later: when the last picture of `box` in view was put on the
+   * screen. One that is there and not drawn is an error: it would flatter.
    */
   const pictured = async (
     box: Element,
@@ -319,17 +312,24 @@ export function install(watch: string | null) {
       find(control)!.click();
       // React has drawn the click's result by the next microtask.
       await null;
+      // Looked at in the content's first frame: by the time Chrome has painted
+      // it, more pictures may have come and the fade may be over.
+      let skip!: (el: Element) => boolean;
+      let fade: Promise<number> | 0 = 0;
+      const first = () => {
+        skip = there(id);
+        const faded = () => shown(id) && clear(id);
+        if (!faded()) fade = until(`${id} to fade in`, faded);
+        return onScreen();
+      };
       const filled = shown(id)
-        ? await onScreen()
-        : await until(id, () => shown(id), onScreen);
+        ? await first()
+        : await until(id, () => shown(id), first);
       // An app that crashed while the frame was drawn was never shown.
       shown(id);
-      // The fade and the pictures run beside each other.
       const [drawn, faded] = await Promise.all([
-        pictured(document.querySelector(windowOf(id))!, filled, there(id)),
-        clear(id)
-          ? filled
-          : until(`${id} to fade in`, () => shown(id) && clear(id)),
+        pictured(document.querySelector(windowOf(id))!, filled, skip),
+        fade,
       ]);
       return {
         drawnMs: drawn - start,

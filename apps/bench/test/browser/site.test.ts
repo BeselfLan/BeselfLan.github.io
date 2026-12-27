@@ -42,7 +42,7 @@ const ask = (src: string, then = "") =>
 const OPEN_ABOUT = `document.body.insertAdjacentHTML("beforeend", '<div data-window-id="about"><div data-window-content>about</div></div>');`;
 
 /** A window, without a fade, that the page has soon done and Chrome has not. */
-const slowToPaint = (after: number) =>
+const slowToPaint = (after: number, more = "") =>
   page(
     `<div data-wallpaper></div><nav data-dock><button data-dock-app="paint">p</button></nav>
 <script>
@@ -50,7 +50,7 @@ document.querySelector("button").onclick = () => {
   const frame = document.createElement("div");
   frame.dataset.windowId = "paint";
   const rect = '<rect width="900" height="600" filter="url(#noise)"/>';
-  const picture = '<svg width="900" height="600"><filter id="noise"><feTurbulence baseFrequency=".05" numOctaves="8"/></filter>' + rect.repeat(10) + "</svg>";
+  const picture = '${more}<svg width="900" height="600"><filter id="noise"><feTurbulence baseFrequency=".05" numOctaves="8"/></filter>' + rect.repeat(10) + "</svg>";
   frame.innerHTML = '<button aria-label="Close">x</button><div data-window-content></div>';
   frame.firstChild.onclick = () => frame.remove();
   document.body.append(frame);
@@ -92,6 +92,8 @@ beforeAll(async () => {
     // At once, and after a skeleton's time: the two ways an open is timed.
     "paint.html": slowToPaint(0),
     "later.html": slowToPaint(200),
+    // Its picture comes while Chrome paints the first frame, and is never seen.
+    "during.html": slowToPaint(0, '<img src="icon.svg" style="opacity:0">'),
     // The frame with the desktop takes 150 ms of the page's own work.
     "heavy.html": page(
       `${DESKTOP}<script>new ResizeObserver(() => { const end = performance.now() + 150; while (performance.now() < end); }).observe(document.querySelector("nav"));</script>`,
@@ -243,6 +245,15 @@ describe("opening an app", () => {
       }
     },
   );
+
+  it("waits for a picture that comes while its frame is painted", async () => {
+    const site = await openSite(`${origin}/during.html`);
+    try {
+      await expect(site.openApp("paint")).rejects.toThrow("never drawn");
+    } finally {
+      await site.close();
+    }
+  });
 
   it("slows the processor on the phone profile", async () => {
     const fast = (await desktop.openApp("busy"))!.first.drawnMs;
