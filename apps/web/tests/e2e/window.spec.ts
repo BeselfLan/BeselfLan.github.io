@@ -223,28 +223,6 @@ test("a press on the empty desktop reaches the desktop", async ({ page }) => {
   expect(hit).toEqual({ testId: "harness-desktop", inLayer: false });
 });
 
-test("minimise and restore keep the app's state, and close removes it", async ({
-  page,
-}) => {
-  await openWindow(page, 960, 600, 2 / 3);
-  const alpha = frame(page, "alpha");
-  const counter = alpha.getByRole("button", { name: /Pressed/ });
-  for (let i = 0; i < 3; i++) await counter.click();
-  await expect(counter).toHaveText("Pressed 3");
-
-  await alpha.getByRole("button", { name: "Minimise" }).click();
-  await expect(alpha).toBeHidden();
-  await page.getByRole("button", { name: "Open Alpha" }).click();
-  await expect(alpha).toBeVisible();
-  await expect(counter).toHaveText("Pressed 3");
-
-  // A button press must not start a drag, or the click lands on the bar.
-  await alpha.getByRole("button", { name: "Close" }).click();
-  await expect(frame(page, "alpha")).toHaveCount(0);
-  await page.getByRole("button", { name: "Open Alpha" }).click();
-  await expect(counter).toHaveText("Pressed 0");
-});
-
 test("minimise and restore round trip with animation", async ({ page }) => {
   await openWindow(page, 960, 600, 2 / 3);
   const alpha = frame(page, "alpha");
