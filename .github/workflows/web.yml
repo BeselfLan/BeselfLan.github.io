@@ -47,30 +47,33 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        workers: [4, 3, 2]
-        repeat: [1, 2]
-    env:
-      E2E_WORKERS: ${{ matrix.workers }}
+        variant: [shell, cache]
+        repeat: [1, 2, 3]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
       - run: npm ci
+      - uses: actions/cache@v5
+        if: matrix.variant == 'cache'
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - name: Install Chromium and its system packages
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps ${{ matrix.variant == 'shell' && '--only-shell' || '' }} chromium
       - name: Run the browser tests
         # Shorter than the job's limit, so that a hung run still uploads.
         timeout-minutes: 10
         run: npm run test:e2e
       - name: Keep what the failed tests left
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           # An artifact's name is taken once per run, and a rerun is the same run.
-          name: test-results-w${{ matrix.workers }}-r${{ matrix.repeat }}-${{ github.run_attempt }}
+          name: test-results-${{ matrix.variant }}-r${{ matrix.repeat }}-${{ github.run_attempt }}
           path: apps/web/test-results
           retention-days: 7
