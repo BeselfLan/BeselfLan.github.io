@@ -477,6 +477,10 @@ test("clicking an item opens the panel beside the ring, and a tech chip opens Sk
   page,
 }) => {
   await openProjects(page);
+  // Third on the ring or nearer, so that no neighbour lies over it.
+  for (let i = 2; i < featured.indexOf("tetris-asm"); i++) {
+    await button(page, "Next item").click();
+  }
   await settle(entry(page, "tetris-asm"));
   const before = await settle(stage(page));
   await entry(page, "tetris-asm").click();
