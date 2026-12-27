@@ -64,11 +64,11 @@ still Hello's values:
   `deepLink` (the copy reads `name`), the component and the comments.
 - The icon path is `/icons/apps/<id>.svg`. Every registered app needs that
   file: `apps/web/src/os/desktop/appIcons.test.ts` checks that each app has
-  one, that the files are one tile family (a 96 x 96 tile with `rx` 22, its own
-  fill, and a `#F7F7F7` glyph), and how many tiles there are. The files
+  one and that the files are one tile family (a 96 x 96 tile with `rx` 22, its
+  own fill, and a `#F7F7F7` glyph). The files
   (`apps/web/public/icons/apps/**` in `docs/OWNERSHIP.json`) belong to
-  `shell-desktop`, so the issue that adds an app lists its icon, and that test,
-  as a contract change.
+  `shell-desktop`, so the issue that adds an app lists its icon as a contract
+  change. No other file outside the app's folder needs an edit.
 
 Then run `npm run check`, and open `/?app=music-player` under `npm run dev`.
 
@@ -236,7 +236,9 @@ deepLink: linkParams<SkillsArgs>({ item: isContentId, tab: isTabId }),
 takes an id's shape up to 64 characters (not whether it exists), and `isText`
 any text but the empty one. An app's own check is a type guard, such as
 `(value: string) => value is TabId`, kept in a file of the app that has only
-type imports. Every arg must be optional, since a link may carry none.
+type imports. Every arg must be optional, since a link may carry none. An app
+with no link parameters, or with an arg that is not text, writes `parse` and
+`format` itself, as About does.
 
 ## 9. When an app crashes
 
@@ -271,7 +273,6 @@ type imports. Every arg must be optional, since a link may carry none.
 - Every visitor downloads an app's first chunk once the desktop is idle, so
   keep it under about 30 KB gzip and `import()` heavy parts from inside the
   component.
-
 - Zod does not ship (ADR-0033). An app may not import `zod` or a value from
   `@beself/content/schema`; a type import is fine. Check data from outside with
   a small guard, as `packages/content/src/media.ts` does.
@@ -295,7 +296,10 @@ import * as m from "motion/react-m";
 - From `motion/react` only `AnimatePresence`, `MotionConfig`, `useIsPresent`,
   `useReducedMotionConfig` and types may be imported.
 - A test of an animation mounts the component inside `Screen`. Bare, it stays
-  at its `initial`, and "nothing moved" then proves nothing.
+  at its `initial`, and "nothing moved" then proves nothing. `Screen` needs
+  `matchMedia` and `ResizeObserver`, which jsdom lacks: stub them with
+  `stubMedia` and `FakeResizeObserver` from
+  `apps/web/tests/unit/helpers/browser.ts`.
 
 ## 11. What an app may import from the OS
 
@@ -360,7 +364,14 @@ bad one.
 - Unit tests go next to the code, in the app's folder, as `*.test.ts(x)`:
   `apps/web/vitest.config.mts` includes `src/**/*.test.{ts,tsx}`, and
   `apps/web/tests/unit/**` belongs to the lead. Render the component directly
-  with a fake `api` made of `vi.fn()`s, as `hello.test.tsx` does.
+  with `fakeAppApi()` from `apps/web/tests/unit/helpers/appApi.ts`, as
+  `hello.test.tsx` does: every member is a `vi.fn()` and the content is real.
+- `apps/web/tests/unit/apps/everyApp.test.ts` checks every registered app with
+  no edit: what `index.ts` imports, that loading the code starts nothing, that
+  the app is drawn in its first commit, and that the folder names no private
+  file, has no phone link and takes content only from `api.content`. So an app
+  draws some text in its first commit (a visually hidden heading is enough),
+  and one with no `defaultArgs` adds a row to that test's `ARGS`.
 - The e2e spec is `apps/web/tests/e2e/<area>.spec.ts`. Import `test` and
   `expect` from `./fixtures`, not from `@playwright/test`: the test then fails
   on any console error or page error. The same file has `openDesktop`,
