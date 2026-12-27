@@ -97,7 +97,6 @@ describe("EntrySchema embed (#197)", () => {
   it.each([
     ["empty", {}],
     ["a note", { note: "n" }],
-    ["both tokens", { sandbox: ["allow-downloads", "allow-modals"] }],
   ])("accepts %s with a site", (_n, embed) => {
     expect(ok(EntrySchema, withEntry({ links, embed }))).toBe(true);
   });
@@ -110,7 +109,7 @@ describe("EntrySchema embed (#197)", () => {
   });
 
   it.each([
-    ["a top navigation token", { sandbox: ["allow-top-navigation"] }],
+    ["a sandbox of its own", { sandbox: ["allow-downloads"] }],
     ["an empty note", { note: "" }],
     ["an unknown key", { allow: "camera" }],
   ])("rejects %s", (_n, embed) => {

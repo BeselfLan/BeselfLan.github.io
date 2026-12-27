@@ -2,11 +2,7 @@ import { describe, expect, it } from "vitest";
 import { staticContent } from "@/content/static";
 import { sitesOf } from "./sites";
 
-// The real content. The sandbox values are literal, so any change to what a
-// framed site may do fails here.
-
-const BASE =
-  "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox";
+// The real content.
 
 const sites = sitesOf(staticContent.entries(), "https://beself.dev");
 const by = (id: string) => sites.find((s) => s.id === id)!;
@@ -17,11 +13,6 @@ describe("sitesOf", () => {
       "todo-fullstack",
       "trivia-knockouts",
     ]);
-  });
-
-  it("gives each its sandbox", () => {
-    expect(by("trivia-knockouts").sandbox).toBe(BASE);
-    expect(by("todo-fullstack").sandbox).toBe(BASE);
   });
 
   it("shows the host", () => {

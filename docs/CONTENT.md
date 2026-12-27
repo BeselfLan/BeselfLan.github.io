@@ -43,12 +43,10 @@ The check is made while the site is built, not in the browser (ADR-0033).
 4. **Optional website window.** Add `embed: {}` to show the entry's
    `links.site` in the Browser app. The site must allow being framed (no
    `X-Frame-Options`, no `frame-ancestors`), must use https, and must not be
-   this portfolio's own address. `note` is one line under the toolbar.
-   `sandbox` adds `allow-downloads` or `allow-modals`; add one only if the site
-   needs it. Add the row to `EMBEDS` in the content test. The live server shows
-   the site only if its origin is in the Content-Security-Policy in
-   `deploy/web/Caddyfile`. List a site only while its owner controls the
-   address.
+   this portfolio's own address. `note` is one line under the toolbar. Add the
+   row to `EMBEDS` in the content test. The live server shows the site only if
+   its origin is in the Content-Security-Policy in `deploy/web/Caddyfile`. List
+   a site only while its owner controls the address.
 5. **Optional app.** If the project has its own app on this site, add
    `launch: { app: "<app id>", label: "<button text>" }`. The app must be
    registered (`docs/APPS.md`).
