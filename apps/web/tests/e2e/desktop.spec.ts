@@ -1090,7 +1090,9 @@ test.describe("the Start here card", () => {
     await expectOnExperience(page);
   });
 
-  test("Skills and About open their windows @dev", async ({ page }) => {
+  test("Skills, About and Projects open from their rows @dev", async ({
+    page,
+  }) => {
     await openDesktop(page);
     for (const id of ["skills", "about"]) {
       await row(page, id).click();
@@ -1103,6 +1105,10 @@ test.describe("the Start here card", () => {
     await row(page, "skills").click();
     await expect(frame(page, "skills")).toHaveAttribute("data-focused", "");
     await expect(frame(page, "skills")).toBeVisible();
+
+    // The one press on the Projects row in a real browser.
+    await row(page, "projects").click();
+    await expect(frame(page, "projects")).toBeVisible({ timeout: 15_000 });
   });
 
   test("Hide holds for the session", async ({ page, browser, baseURL }) => {
