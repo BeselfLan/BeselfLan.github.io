@@ -19,7 +19,8 @@
     "test:e2e": "npm run test:e2e -w apps/web",
     "format": "npm run format --workspaces --if-present",
     "new-app": "node scripts/new-app.ts",
-    "check": "node scripts/check.ts"
+    "check": "node scripts/check.ts",
+    "bench": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON apps/bench/src/cli.ts"
   },
   "devDependencies": {
     "prettier": "3.9.10"

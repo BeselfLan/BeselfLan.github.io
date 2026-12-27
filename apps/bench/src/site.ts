@@ -16,6 +16,7 @@ import {
   type ProfileName,
 } from "./profiles.ts";
 import { ELSEWHERE, readRegistry, ROOT } from "./registry.ts";
+import { NETWORK_CHANGED, onceMore } from "./retry.ts";
 
 export interface Load {
   firstPaintMs: number;
@@ -95,7 +96,7 @@ export async function openSite(
   /** A method that is not GET or HEAD stops every later call too. */
   let written = "";
 
-  const watch = (context: BrowserContext) => {
+  const watch = (context: BrowserContext, changed: () => void) => {
     let open = 0;
     let last = Date.now();
     const moved = (step: number) => {
@@ -110,7 +111,10 @@ export async function openSite(
       }
     });
     context.on("requestfinished", () => moved(-1));
-    context.on("requestfailed", () => moved(-1));
+    context.on("requestfailed", (request) => {
+      if (request.failure()?.errorText === NETWORK_CHANGED) changed();
+      moved(-1);
+    });
     return async () => {
       const end = Date.now() + 30_000;
       while (open > 0 || Date.now() - last < 2000) {
@@ -124,6 +128,7 @@ export async function openSite(
     query: string,
     app: string | null,
     run: (visit: Visit) => Promise<T>,
+    changed: () => void,
   ): Promise<T> => {
     if (written) throw new Error(written);
     // A second between the visits of a live site.
@@ -137,7 +142,7 @@ export async function openSite(
       ignoreHTTPSErrors: local,
     });
     try {
-      const quiet = watch(context);
+      const quiet = watch(context, changed);
       const page = await context.newPage();
       // Emulation belongs to one page, and must be there before it loads.
       const cdp = await context.newCDPSession(page);
@@ -166,8 +171,14 @@ export async function openSite(
     }
   };
   /** One visit at a time, also under Promise.all. */
-  const visit: typeof oneVisit = (...args) => {
-    const next = queue.then(() => oneVisit(...args));
+  const visit = <T>(
+    query: string,
+    app: string | null,
+    run: (visit: Visit) => Promise<T>,
+  ): Promise<T> => {
+    const next = queue.then(() =>
+      onceMore((changed) => oneVisit(query, app, run, changed)),
+    );
     queue = next.catch(() => {});
     return next;
   };
