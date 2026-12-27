@@ -35,6 +35,11 @@ const picture = (bytes: number) =>
 const page = (parts: string) =>
   `<!doctype html><meta charset="utf-8"><body>${parts}</body>`;
 const DESKTOP = "<div data-wallpaper></div><nav data-dock></nav>";
+/** A script that asks for another one, and runs `then` when it has it. */
+const ask = (src: string, then = "") =>
+  `{ const s = document.createElement("script"); s.src = "${src}"; s.onload = () => { ${then} }; document.head.append(s); }`;
+/** The window of About, which the checkout's registry can link to. */
+const OPEN_ABOUT = `document.body.insertAdjacentHTML("beforeend", '<div data-window-id="about"><div data-window-content>about</div></div>');`;
 
 beforeAll(async () => {
   folder = await mkdtemp(join(tmpdir(), "bench-fixture-"));
@@ -42,6 +47,7 @@ beforeAll(async () => {
   const files: Record<string, string> = {
     "big.js": `//${filler(100_000)}\n`,
     "photo.svg": picture(200_000),
+    "icon.svg": picture(500),
     // The script's name is read long before the HTML ends, and a second
     // script arrives long after the desktop is there.
     "long.html": page(
@@ -49,12 +55,26 @@ beforeAll(async () => {
     ),
     "late.js": `//${filler(300_000)}\n`,
     "wallpaper.html": page(
-      `<div data-wallpaper style="background-image:url('photo.svg')"></div><nav data-dock></nav>`,
+      `<div data-wallpaper style="height:99px;background-image:url('photo.svg')"></div><nav data-dock></nav>`,
     ),
     "icons.html": page(
       `<div data-wallpaper></div><nav data-dock><img src="photo.svg"></nav>`,
     ),
     "bare.html": page("<nav data-dock></nav>"),
+    // 200 ms of work before the desktop.
+    "blocked.html": page(
+      `${DESKTOP}<script>const end = performance.now() + 200; while (performance.now() < end);</script>`,
+    ),
+    // A link whose HTML itself asks for the app's file, and one whose script does.
+    "inline.html": page(`${DESKTOP}<script>${ask("/app.js")}</script>`),
+    "chain.html": page(`${DESKTOP}<script async src="/asks.js"></script>`),
+    "asks.js": ask("/app.js"),
+    "app.js": `${OPEN_ABOUT}\n//${filler(40_000)}`,
+    // The app comes after a big file that the HTML does not name.
+    "background.html": page(
+      `${DESKTOP}<script async src="/first.js"></script>`,
+    ),
+    "first.js": ask("/big.js", ask("/app.js")),
   };
   for (const [name, text] of Object.entries(files)) {
     await writeFile(join(folder, name), text);
@@ -85,15 +105,18 @@ const behindSkeleton = ({ drawnMs, seenMs }: Opening) => {
   expect(seenMs).toBe(drawnMs);
 };
 
-/** The first load of one of the small pages, on the phone. */
-async function load(name: string) {
+/** One visit of one of the small pages, on the phone. */
+async function on<T>(name: string, visit: (site: Site) => Promise<T>) {
   const site = await openSite(`${origin}/${name}`, { profile: "phone" });
   try {
-    return await site.firstLoad();
+    return await visit(site);
   } finally {
     await site.close();
   }
 }
+const load = (name: string) => on(name, (site) => site.firstLoad());
+const about = async (name: string) =>
+  (await on(name, (site) => site.link("about")))!;
 
 describe("opening an app", () => {
   it("does not count the skeleton as the app", async () => {
@@ -124,9 +147,23 @@ describe("opening an app", () => {
     expect(first.drawnMs).toBeGreaterThan(150 + (200_000 / LINE) * 1000);
   });
 
-  it("does not wait for a picture that will not come", async () => {
+  it("waits for the poster of a video", async () => {
+    const { first } = (await phone.openApp("poster"))!;
+    expect(first.drawnMs).toBeGreaterThan(150 + (200_000 / LINE) * 1000);
+  });
+
+  it("does not wait for a picture that is broken or out of view", async () => {
     const { first } = (await desktop.openApp("album"))!;
     expect(first.drawnMs).toBeLessThan(500);
+  });
+
+  it("names a picture in view that is never drawn", async () => {
+    await expect(desktop.openApp("ghost")).rejects.toThrow("never drawn");
+  });
+
+  it("ends after the frame is painted", async () => {
+    const { first } = (await desktop.openApp("heavy"))!;
+    expect(first.drawnMs).toBeGreaterThanOrEqual(150);
   });
 
   it("slows the processor on the phone profile", async () => {
@@ -150,6 +187,23 @@ describe("a link", () => {
     expect((await desktop.link("booting"))!.ms).toBeGreaterThanOrEqual(300);
   });
 
+  it.each(["inline.html", "chain.html"])(
+    "is never under its minimum, whoever asks for its file: %s",
+    async (name) => {
+      const { ms, minimumMs } = await about(name);
+      // At least a round trip and the HTML.
+      expect(minimumMs).toBeGreaterThan(150);
+      expect(ms).toBeGreaterThanOrEqual(minimumMs);
+    },
+  );
+
+  it("does not count a file the screen does not need", async () => {
+    // The 100 KB file arrives before the app, and alone takes 480 ms.
+    const { ms, minimumMs } = await about("background.html");
+    expect(ms).toBeGreaterThan(150 + (100_000 / LINE) * 1000);
+    expect(minimumMs).toBeLessThan(150 + (100_000 / LINE) * 1000);
+  });
+
   it("counts the round trips in its minimum", async () => {
     // The same HTML and scripts as a first load of the page.
     const { minimumMs } = await phone.firstLoad();
@@ -163,13 +217,12 @@ describe("a first load", () => {
   it("is never under its minimum, and close to it", async () => {
     const { bytes, minimumMs, readyMs, firstPaintMs } = await phone.firstLoad();
     expect(bytes.scripts).toBeGreaterThan(100_000);
-    // One round trip and everything: more than two and the scripts alone.
-    const all = bytes.html + bytes.scripts;
-    expect(minimumMs).toBeCloseTo(
-      Math.max(150 + (all / LINE) * 1000, 300 + (bytes.scripts / LINE) * 1000),
-    );
+    // One or two round trips, as the browser asks, and everything once.
+    const all = ((bytes.html + bytes.scripts) / LINE) * 1000;
+    within(minimumMs, 150 + all, 300 + all);
     within(readyMs, minimumMs, minimumMs * 1.3);
-    expect(firstPaintMs).toBeLessThanOrEqual(readyMs);
+    // A page that draws all at once can report its first paint a little later.
+    expect(firstPaintMs).toBeLessThanOrEqual(readyMs + 20);
   });
 
   it("does not add up what overlaps or count what came later", async () => {
@@ -190,6 +243,10 @@ describe("a first load", () => {
       expect(readyMs).toBeGreaterThan(150 + (200_000 / LINE) * 1000);
     },
   );
+
+  it("counts the time the page was blocked", async () => {
+    expect((await load("blocked.html")).blockedMs).toBeGreaterThanOrEqual(150);
+  });
 
   it("fails on a desktop with no wallpaper to wait for", async () => {
     await expect(load("bare.html")).rejects.toThrow("data-wallpaper");

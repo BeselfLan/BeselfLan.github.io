@@ -23,20 +23,47 @@ export type ProfileName = keyof typeof PROFILES;
 export const bytesPerSecond = (profile: ProfileName): number =>
   PROFILES[profile].kbps * 128;
 
+/** A file that crossed the line, in the visit's time. */
+export interface Crossing {
+  askedMs: number;
+  arrivedMs: number;
+  bytes: number;
+}
+
 /**
- * The proven minimum. `bytes[i]` must cross the line and cannot be asked for
- * before `i + 1` round trips, so each entry is a bound of its own and the
- * largest holds. They are not added up: the browser asks for a script as soon
- * as it has read its name, while the rest of the HTML is still coming.
- * Connection set-up is left out, as the emulation leaves it out.
+ * The soonest these requests, made in this order, could have reached `endMs`
+ * if only the line took time. Every file asked for at `s` or later that has
+ * arrived by `t` crossed the line after `s` and one round trip, so `t` is no
+ * sooner than `soonest(s)`, a round trip and their bytes. Connection set-up is
+ * left out, as the emulation leaves it out.
  */
-export const minimumMs = (profile: ProfileName, bytes: number[]): number =>
-  Math.max(
-    0,
-    ...bytes.map((size, i) =>
-      size > 0
-        ? (i + 1) * PROFILES[profile].rttMs +
-          (size / bytesPerSecond(profile)) * 1000
-        : 0,
-    ),
-  );
+export function minimumMs(
+  profile: ProfileName,
+  files: Crossing[],
+  endMs: number,
+): number {
+  const { rttMs } = PROFILES[profile];
+  // Nothing happens in the page before the HTML starts to arrive.
+  const known = new Map([[0, 0]]);
+  const soonest = (moment: number): number => {
+    let ms = known.get(moment);
+    if (ms !== undefined) return ms;
+    const there = files.filter(
+      (f) => f.arrivedMs <= moment && f.askedMs < moment,
+    );
+    ms = Math.max(
+      rttMs,
+      ...there.map(({ askedMs }) => {
+        const bytes = there.reduce(
+          (sum, f) => (f.askedMs >= askedMs ? sum + f.bytes : sum),
+          0,
+        );
+        const line = (bytes / bytesPerSecond(profile)) * 1000;
+        return soonest(askedMs) + rttMs + line;
+      }),
+    );
+    known.set(moment, ms);
+    return ms;
+  };
+  return soonest(endMs);
+}

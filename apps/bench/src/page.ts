@@ -46,23 +46,121 @@ export function install(watch: string | null) {
     throw new Error(`timed out waiting for ${what}`);
   };
 
-  /** Whether any of it is within the screen. A hidden box has no rectangle. */
-  const inView = (element: Element) => {
-    const { left, top, right, bottom } = element.getBoundingClientRect();
-    return (
-      element.getClientRects().length > 0 &&
-      right >= 0 &&
-      bottom >= 0 &&
-      left <= innerWidth &&
-      top <= innerHeight
-    );
+  // The browser says when a picture was put on the screen (Element Timing), for
+  // an element marked before that. A CSS background or an SVG <image> inside an
+  // app is not waited for; no app has one.
+  const PICTURES = "img, video[poster], [data-wallpaper]";
+  // Every file must be found again; the browser keeps only 250 by default.
+  performance.setResourceTimingBufferSize(3000);
+  const paints: { element: Element | null; url: string; renderTime: number }[] =
+    [];
+  new PerformanceObserver((list) => {
+    paints.push(...(list.getEntries() as unknown as typeof paints));
+  }).observe({ type: "element", buffered: true });
+  new MutationObserver(() => {
+    for (const el of all(`:is(${PICTURES}):not([elementtiming])`)) {
+      el.setAttribute("elementtiming", "bench");
+    }
+  }).observe(document, {
+    childList: true,
+    subtree: true,
+    attributeFilter: ["poster"],
+  });
+
+  /** Those with a part on the screen, clipped as the browser clips them. */
+  const inView = (elements: Element[]) =>
+    new Promise<Element[]>((done) => {
+      if (elements.length === 0) return done([]);
+      const observer = new IntersectionObserver((entries) => {
+        observer.disconnect();
+        done(
+          entries
+            .filter((e) => e.isIntersecting)
+            .map((e) => e.target)
+            .filter((el) => getComputedStyle(el).visibility !== "hidden"),
+        );
+      });
+      for (const element of elements) observer.observe(element);
+    });
+  /** True when its file is here, false with nothing to draw, null until then. */
+  const file = (el: Element) => {
+    if (el instanceof HTMLImageElement) {
+      return el.complete ? el.naturalWidth > 0 : null;
+    }
+    const url =
+      el instanceof HTMLVideoElement
+        ? el.poster
+        : /url\("(.+?)"\)/.exec(getComputedStyle(el).backgroundImage)?.[1];
+    if (!url) return false;
+    const [entry] = performance.getEntriesByName(
+      url,
+    ) as PerformanceResourceTiming[];
+    if (entry) return entry.responseStatus < 400;
+    return url.startsWith("data:") || null;
   };
-  // A picture that has not arrived is an empty box. A broken one is `complete`
-  // too, and a lazy one out of sight is never asked for.
-  const arrived = (box: Element) =>
-    [...box.querySelectorAll("img")].every(
-      (img) => img.complete || (img.loading === "lazy" && !inView(img)),
+  /** The window's own fade is over: nothing around its content is see-through. */
+  const clear = (id: string) => {
+    let box = document
+      .querySelector(windowOf(id))
+      ?.querySelector("[data-window-content]");
+    for (; box; box = box.parentElement) {
+      if (Number(getComputedStyle(box).opacity) < 1) return false;
+    }
+    return true;
+  };
+  /**
+   * The one case of the builds that Element Timing gets wrong: a picture that is
+   * there in the first frame of a window still fading in from nothing, as
+   * Projects' icons are when it is opened again. Chrome reports no paint for it,
+   * or one after the fade, but it goes on the screen with that frame, so it is
+   * not waited for. Called at that frame; empty for a window that does not fade.
+   */
+  const unreported = (id: string) =>
+    new Set(
+      clear(id)
+        ? []
+        : [
+            ...document.querySelector(windowOf(id))!.querySelectorAll(PICTURES),
+          ].filter((el) => file(el) === true),
     );
+  /**
+   * `end`, or later: when the last picture of `box` that is in view was put on
+   * the screen. One that is there and is not drawn is an error, because
+   * leaving it out would make that version look faster.
+   */
+  const pictured = async (
+    box: Element,
+    end: number,
+    withWindow = new Set<Element>(),
+  ) => {
+    const limit = performance.now() + 30_000;
+    const since = new Map<Element, number>();
+    do {
+      let last = end;
+      let waiting = false;
+      const pictures = [...box.querySelectorAll(PICTURES)].filter(
+        (el) => !withWindow.has(el),
+      );
+      for (const el of await inView(pictures)) {
+        const paint = paints.find((p) => p.element === el);
+        const here = paint ? false : file(el);
+        if (paint) last = Math.max(last, paint.renderTime);
+        // A picture that is here and has no size shows nothing.
+        const { width, height } = el.getBoundingClientRect();
+        if (here === false || (here && width * height === 0)) continue;
+        if (here) {
+          since.set(el, since.get(el) ?? performance.now());
+          if (performance.now() - since.get(el)! > 1000) {
+            throw new Error(`in view and never drawn: ${el.outerHTML}`);
+          }
+        }
+        waiting = true;
+      }
+      if (!waiting) return last;
+      await frame();
+    } while (performance.now() < limit);
+    throw new Error("timed out waiting for a picture");
+  };
 
   /** Content, not the skeleton. The crash screen is an error. */
   const shown = (id: string) => {
@@ -76,26 +174,11 @@ export function install(watch: string | null) {
     }
     if (box.querySelector("[data-app-skeleton]")) return false;
     return (
-      (box.textContent?.trim() !== "" ||
-        box.querySelector("img, svg, canvas, video, iframe") !== null) &&
-      arrived(box)
+      box.textContent?.trim() !== "" ||
+      box.querySelector("img, svg, canvas, video, iframe") !== null
     );
   };
-  /** The window's own fade is over: nothing around its content is see-through. */
-  const clear = (id: string) => {
-    let box = document
-      .querySelector(windowOf(id))
-      ?.querySelector("[data-window-content]");
-    for (; box; box = box.parentElement) {
-      if (Number(getComputedStyle(box).opacity) < 1) return false;
-    }
-    return true;
-  };
-  /**
-   * The dock, its icons and the wallpaper, with no boot screen over them. The
-   * wallpaper's picture has arrived; it may not be drawn yet, so on desktop
-   * this is still about 0.1 s before the eye sees it.
-   */
+  /** The dock and the wallpaper's element, with no boot screen over them. */
   const desktop = () => {
     if (
       document.querySelector("[data-dock]") === null ||
@@ -103,16 +186,11 @@ export function install(watch: string | null) {
     ) {
       return false;
     }
-    const wallpaper = document.querySelector("[data-wallpaper]");
     // Without it the timer would stop early and flatter that version.
-    if (!wallpaper) throw new Error("the desktop has no [data-wallpaper]");
-    const picture = /url\("(.+)"\)/.exec(
-      getComputedStyle(wallpaper).backgroundImage,
-    )?.[1];
-    return (
-      arrived(document.body) &&
-      (!picture || performance.getEntriesByName(picture).length > 0)
-    );
+    if (!document.querySelector("[data-wallpaper]")) {
+      throw new Error("the desktop has no [data-wallpaper]");
+    }
+    return true;
   };
 
   const toggleGrid = async () => {
@@ -131,20 +209,25 @@ export function install(watch: string | null) {
   }).observe({ type: "longtask", buffered: true });
 
   const bench = {
-    /** When the desktop was painted, and what came before it. */
-    desktop: until("the desktop", desktop).then((readyMs) => ({
-      readyMs,
-      firstPaintMs:
-        performance.getEntriesByName("first-contentful-paint")[0]?.startTime ??
+    paints,
+    /** When the desktop was on the screen, and what came before it. */
+    desktop: until("the desktop", desktop)
+      .then((ms) => pictured(document.body, ms))
+      .then((readyMs) => ({
         readyMs,
-      blockedMs,
-    })),
-    /** When the app of the link was painted. Settles only if it is opened. */
+        firstPaintMs:
+          performance.getEntriesByName("first-contentful-paint")[0]
+            ?.startTime ?? readyMs,
+        blockedMs,
+      })),
+    /** When the app of the link was drawn. Settles only if it is opened. */
     linked: watch
-      ? until(watch, () => desktop() && shown(watch)).then((ms) => {
-          shown(watch);
-          return ms;
-        })
+      ? until(watch, () => desktop() && shown(watch))
+          .then((ms) => pictured(document.body, ms, unreported(watch)))
+          .then((ms) => {
+            shown(watch);
+            return ms;
+          })
       : null,
     /** The control that opens the app, with the grid left open for a tile. */
     async reach(id: string): Promise<Control | null> {
@@ -171,15 +254,22 @@ export function install(watch: string | null) {
       find(control)!.click();
       // React has drawn the click's result by the next microtask.
       await null;
-      const drawn = shown(id)
+      const filled = shown(id)
         ? await painted()
         : await until(id, () => shown(id));
       // An app that crashed while the frame was drawn was never shown.
       shown(id);
-      const seen = clear(id)
-        ? drawn
-        : await until(`${id} to fade in`, () => shown(id) && clear(id));
-      return { drawnMs: drawn - start, seenMs: seen - start };
+      // The fade and the pictures run beside each other.
+      const [drawn, faded] = await Promise.all([
+        pictured(document.querySelector(windowOf(id))!, filled, unreported(id)),
+        clear(id)
+          ? filled
+          : until(`${id} to fade in`, () => shown(id) && clear(id)),
+      ]);
+      return {
+        drawnMs: drawn - start,
+        seenMs: Math.max(drawn, faded) - start,
+      };
     },
     async close(id: string) {
       all(windowOf(id))[0]
@@ -198,7 +288,9 @@ export function install(watch: string | null) {
 /**
  * The bytes of this visit as they crossed the line, without headers. `html` is
  * the page's own text, which says what its first load is: the scripts it names.
- * Only what had arrived by `until` is counted, `total` apart.
+ * Only what had arrived by `until` is counted, `total` apart. `files` are what
+ * the minimum is worked out from: the HTML, those scripts and the pictures that
+ * were drawn, without what came from the cache.
  */
 export function transferred({ html, until }: { html: string; until: number }) {
   const named = new Set(
@@ -216,25 +308,39 @@ export function transferred({ html, until }: { html: string; until: number }) {
         ).href,
     ),
   );
-  const page = (
-    performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming
-  ).encodedBodySize;
+  const [page] = performance.getEntriesByType(
+    "navigation",
+  ) as PerformanceNavigationTiming[];
+  const drawn = new Set(
+    window.__bench.paints
+      .filter((paint) => paint.renderTime <= until)
+      .map((paint) => paint.url),
+  );
   const files = performance.getEntriesByType(
     "resource",
   ) as PerformanceResourceTiming[];
   const sum = (list: PerformanceResourceTiming[]) =>
     list.reduce((bytes, file) => bytes + file.encodedBodySize, 0);
   const early = files.filter((file) => file.responseEnd <= until);
-  const scripts = early.filter((file) =>
-    new URL(file.name).pathname.endsWith(".js"),
-  );
   return {
-    html: page,
+    // An HTML that has not ended has a `responseEnd` of 0.
+    files: [page, ...early]
+      .filter(
+        (file) =>
+          (file === page || named.has(file.name) || drawn.has(file.name)) &&
+          file.transferSize > 0 &&
+          file.responseEnd > 0 &&
+          file.responseEnd <= until,
+      )
+      .map((file) => ({
+        askedMs: file.startTime,
+        arrivedMs: file.responseEnd,
+        bytes: file.encodedBodySize,
+      })),
+    html: page.encodedBodySize,
     /** The scripts the HTML names. */
-    named: sum(scripts.filter((file) => named.has(file.name))),
-    /** The others, whose names only a running script knows. */
-    later: sum(scripts.filter((file) => !named.has(file.name))),
-    beforeReady: page + sum(early),
-    total: page + sum(files),
+    scripts: sum(early.filter((file) => named.has(file.name))),
+    beforeReady: page.encodedBodySize + sum(early),
+    total: page.encodedBodySize + sum(files),
   };
 }

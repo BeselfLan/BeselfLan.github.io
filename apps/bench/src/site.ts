@@ -19,10 +19,14 @@ import { ELSEWHERE, readRegistry, ROOT } from "./registry.ts";
 
 export interface Load {
   firstPaintMs: number;
-  /** The desktop is painted. */
+  /** The dock and the wallpaper are on the screen, with every picture in view. */
   readyMs: number;
   blockedMs: number;
-  /** The proven minimum for the bytes the site ships. */
+  /**
+   * With this line, and asking for these files in this order, the screen could
+   * not have been there sooner. Not that no other site could be faster: asking
+   * for a file earlier lowers it, and that is a real way to improve.
+   */
   minimumMs: number;
   bytes: {
     html: number;
@@ -33,18 +37,23 @@ export interface Load {
 }
 export interface Open {
   /**
-   * From the start of the navigation until the app is drawn. A link boots fast,
-   * not skipped, so the boot and what is left of its fade are in the figure.
+   * From the start of the navigation until the app and every picture in view are
+   * on the screen. A link boots fast, not skipped, so the boot is in it.
    */
   ms: number;
+  /**
+   * As a load's. The app's own script is not counted, since nothing in the page
+   * says which file it is, so this is about a round trip low.
+   */
   minimumMs: number;
 }
 export interface Opening {
-  /** Content and pictures are painted; the window is still fading in. */
+  /** The app and every picture in view are on the screen, the window fading in. */
   drawnMs: number;
-  /** The window's fade is over, so the visitor sees the app clearly. */
+  /** Also the fade is over, so the visitor sees the app clearly. */
   seenMs: number;
 }
+// Against a film of the screen, an open can read up to about 35 ms late.
 export interface Opened {
   first: Opening;
   again: Opening;
@@ -197,11 +206,10 @@ export async function openSite(
         const times = await desktop(current.page);
         await current.quiet();
         const bytes = await bytesAt(current, times.readyMs);
-        const { html, named: scripts, beforeReady, total } = bytes;
+        const { files, html, scripts, beforeReady, total } = bytes;
         return {
           ...times,
-          // The script names come with the first round trip, not before.
-          minimumMs: minimumMs(profile, [html + scripts, scripts]),
+          minimumMs: minimumMs(profile, files, times.readyMs),
           bytes: { html, scripts, beforeReady, total },
         };
       }),
@@ -220,17 +228,8 @@ export async function openSite(
         );
         if (!there) return null;
         const ms = await current.page.evaluate(() => window.__bench.linked!);
-        const bytes = await bytesAt(current, ms);
-        const { html, named, later } = bytes;
-        // A script the HTML does not name waits for one that runs: a third trip.
-        return {
-          ms,
-          minimumMs: minimumMs(profile, [
-            html + named + later,
-            named + later,
-            later,
-          ]),
-        };
+        const { files } = await bytesAt(current, ms);
+        return { ms, minimumMs: minimumMs(profile, files, ms) };
       });
     },
 

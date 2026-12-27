@@ -12,6 +12,9 @@
     <button data-dock-app="busy" aria-label="Busy">Busy</button>
     <button data-dock-app="photo" aria-label="Photo">Photo</button>
     <button data-dock-app="album" aria-label="Album">Album</button>
+    <button data-dock-app="poster" aria-label="Poster">Poster</button>
+    <button data-dock-app="ghost" aria-label="Ghost">Ghost</button>
+    <button data-dock-app="heavy" aria-label="Heavy">Heavy</button>
     <button aria-controls="desktop-app-grid">Show Applications</button>
   </nav>
   <div id="grid"></div>
@@ -30,7 +33,8 @@
       // The content is there at once, in a window that takes 300 ms to fade in.
       if (id === "faded") {
         frame.animate([{ opacity: 0 }, { opacity: 1 }], 300);
-        return show("<p>faded</p>");
+        // Opened again, its picture is there in the first frame.
+        return show('<p>faded</p><img src="/icon.svg">');
       }
       // Work for the processor, counted and not timed.
       if (id === "busy") {
@@ -38,15 +42,34 @@
         for (let i = 0; i < 3e7; i++) sum += Math.sqrt(i);
         return show(`<p>${sum}</p>`);
       }
-      if (id === "photo") return show('<p>photo</p><img src="/photo.svg">');
+      if (id === "photo") {
+        return show('<p>photo</p><img loading="lazy" src="/photo.svg">');
+      }
+      if (id === "poster") return show('<video poster="/photo.svg"></video>');
+      // There, in view, and never put on the screen.
+      if (id === "ghost") {
+        return show('<img src="/photo.svg" style="opacity:0">');
+      }
+      // The frame that shows the content takes 150 ms to draw.
+      if (id === "heavy") {
+        show("<p>heavy</p>");
+        return new ResizeObserver(() => {
+          const end = performance.now() + 150;
+          while (performance.now() < end);
+        }).observe(content);
+      }
       // Pictures that never come: broken, out of sight, or in a hidden box.
       if (id === "album") {
+        const lazy = '<img loading="lazy" src="/below.svg">';
+        const below = `<div style="height:400px"></div>${lazy}`;
         return show(
-          '<p>album</p><img src="/missing.svg">' +
-            '<div style="height:50px;overflow:auto"><div style="height:400px">' +
-            '</div><img loading="lazy" src="/below.svg"></div>' +
-            '<div style="display:none"><img loading="lazy" src="/hidden.svg">' +
-            "</div>",
+          '<p>album</p><img src="/missing.svg"><img src="/photo.svg" width="0" height="0">' +
+            '<div style="visibility:hidden"><img src="/icon.svg"></div>' +
+            `<div style="height:50px;overflow:auto">${below}</div>` +
+            `<div style="height:50px;overflow:clip">${below}</div>` +
+            `<div style="content-visibility:hidden">${lazy}</div>` +
+            `<details><summary>more</summary>${lazy}</details>` +
+            `<div style="display:none">${lazy}</div>`,
         );
       }
       // The skeleton first, as for an app whose code is not there yet.
