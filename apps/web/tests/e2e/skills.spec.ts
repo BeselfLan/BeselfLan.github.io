@@ -220,6 +220,23 @@ test("an item and a tab link press the tab and select the item", async ({
   await expect(icon(page, "git")).toHaveAttribute("data-selected", "");
 });
 
+/**
+ * The icons that reach behind the panel. While the panel is still sliding in,
+ * its edge is not where it will be, so this answers that it is sliding.
+ */
+const iconsBehindPanel = (page: Page) =>
+  page.evaluate(() => {
+    const root = document.querySelector('[data-window-id="skills"]')!;
+    const panel = root.querySelector("[data-skill-panel]")!;
+    if (panel.getAnimations().some((a) => a.playState !== "finished")) {
+      return ["the panel is sliding"];
+    }
+    const left = panel.getBoundingClientRect().left;
+    return [...root.querySelectorAll("[data-skill-id]")]
+      .filter((el) => el.getBoundingClientRect().right > left + 2)
+      .map((el) => el.getAttribute("data-skill-id"));
+  });
+
 test("click Python opens the panel, the wall clears it, Escape closes it @dev", async ({
   page,
 }) => {
@@ -239,22 +256,10 @@ test("click Python opens the panel, the wall clears it, Escape closes it @dev", 
   await expect(panel(page)).toContainText(python.howIUsedIt!);
   await expect(icon(page, "python")).toHaveAttribute("aria-expanded", "true");
 
-  // The wall has had 1.5 s of frames to push every icon out from behind the
-  // panel (the world moves on every frame, so wait on the page's own frames).
-  const t = await page.evaluate(() => performance.now());
-  await page.waitForFunction((t0) => performance.now() - t0 >= 1500, t, {
-    polling: "raf",
-  });
-  const behind = await page.evaluate(() => {
-    const root = document.querySelector('[data-window-id="skills"]')!;
-    const left = root
-      .querySelector("[data-skill-panel]")!
-      .getBoundingClientRect().left;
-    return [...root.querySelectorAll("[data-skill-id]")]
-      .filter((el) => el.getBoundingClientRect().right > left + 2)
-      .map((el) => el.getAttribute("data-skill-id"));
-  });
-  expect(behind).toEqual([]);
+  // The wall pushes every icon out from behind the panel.
+  await expect
+    .poll(() => iconsBehindPanel(page), { timeout: 5_000 })
+    .toEqual([]);
 
   // Escape is the app's only while DOM focus is inside it. Chromium focuses a
   // button on mousedown and the stage does not prevent that, so the icon that

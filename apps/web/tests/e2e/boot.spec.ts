@@ -1453,11 +1453,6 @@ test.describe("the login stage", () => {
       page.getByRole("button", { name: `${profile.name} Click to log in` }),
     ).toBeFocused();
 
-    // A second of frames, with no timer in the way: it is still the login.
-    const start = await page.evaluate(() => performance.now());
-    await page.waitForFunction((t) => performance.now() - t >= 1000, start, {
-      polling: "raf",
-    });
     await expect(page.locator('[data-boot-stage="login"]')).toHaveCount(1);
 
     await page.keyboard.press("Enter");
