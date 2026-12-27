@@ -260,6 +260,12 @@ test.describe("the dock", () => {
       const i = await rect(projects);
       expect(m.y + m.height).toBeLessThanOrEqual(i.y + 1);
     }).toPass();
+
+    // And a press on an icon opens its app.
+    await page.keyboard.press("Escape");
+    await expect(menu(page)).toHaveCount(0);
+    await projects.click();
+    await expect(frame(page, "projects")).toBeVisible({ timeout: 15_000 });
   });
 
   test("a click toggles minimise and restore", async ({ page }) => {
@@ -511,7 +517,9 @@ test("the welcome greets the first empty desktop, once per session", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await openDesktop(page, { allowWelcome: true });
+  // A fading boot in the address, so that the reload below boots as a
+  // visitor's does.
+  await openDesktop(page, { path: "/?boot=fast", allowWelcome: true });
 
   // It lives 4 s, so it is asserted at once.
   const welcome = toasts(page).filter({ hasText: "Welcome to BeselfOS" });
@@ -1098,8 +1106,9 @@ test.describe("the Start here card", () => {
   });
 
   test("Hide holds for the session", async ({ page, browser, baseURL }) => {
-    // No window is opened, so the URL stays "/" and a reload does not reopen one.
-    await openDesktop(page);
+    // No window is opened, so the address names none and a reload reopens none.
+    // It names a fading boot, so that the reload boots as a visitor's does.
+    await openDesktop(page, { path: "/?boot=fast" });
     await expect(card(page)).toBeVisible();
 
     await card(page).getByRole("button", { name: "Hide Start here" }).click();

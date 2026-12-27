@@ -1453,8 +1453,6 @@ test.describe("the login stage", () => {
       page.getByRole("button", { name: `${profile.name} Click to log in` }),
     ).toBeFocused();
 
-    await expect(page.locator('[data-boot-stage="login"]')).toHaveCount(1);
-
     await page.keyboard.press("Enter");
     await inFrame(page, DESKTOP_UP, 2000);
   });

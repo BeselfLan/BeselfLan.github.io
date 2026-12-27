@@ -798,6 +798,20 @@ describe("the first press speeds the boot up (ADR-0029)", () => {
     expect(stage()).toBe("desktop-enter");
   });
 
+  it("presses work in the boot after a Restart", () => {
+    render(<BootSequence />);
+    toDesktop();
+    act(() => os.boot.restart());
+    walk(600);
+    walk(300);
+    walk(500);
+    expect(stage()).toBe("boot-log");
+    press.key();
+    expect(boot().hurried).toBe(true);
+    press.key();
+    expect(stage()).toBe("desktop-enter");
+  });
+
   it("a hurried log still stops at the login card", () => {
     os.settings.update({ showLogin: true });
     toLineFive();
