@@ -597,7 +597,7 @@ const unknownMedia = (entries: Entry[], manifest: MediaManifest): string[] => {
   );
 };
 
-describe("gated file checks", () => {
+describe("file checks", () => {
   const temps: string[] = [];
   const tmp = (): string => {
     const dir = mkdtempSync(join(tmpdir(), "content-"));
@@ -636,7 +636,6 @@ describe("gated file checks", () => {
   });
 
   const skillsDir = join(publicDir, "icons/skills");
-  const entriesDir = join(publicDir, "icons/entries");
 
   it.skipIf(!hasSvg(skillsDir))("every skill icon file exists", () => {
     expect(
@@ -647,27 +646,21 @@ describe("gated file checks", () => {
     ).toEqual([]);
   });
 
-  it.skipIf(!hasSvg(entriesDir))(
-    "every featured entry has an icon file",
-    () => {
-      expect(
-        missing(
-          content.entries.filter((e) => e.featured).map((e) => e.icon),
-          publicDir,
-        ),
-      ).toEqual([]);
-    },
-  );
+  it("every featured entry has an icon file", () => {
+    expect(
+      missing(
+        content.entries.filter((e) => e.featured).map((e) => e.icon),
+        publicDir,
+      ),
+    ).toEqual([]);
+  });
 
-  it.skipIf(!existsSync(manifestPath))(
-    "every media id is in the manifest",
-    () => {
-      const manifest = MediaManifestSchema.parse(
-        JSON.parse(readFileSync(manifestPath, "utf8")),
-      );
-      expect(unknownMedia(content.entries, manifest)).toEqual([]);
-    },
-  );
+  it("every media id is in the manifest", () => {
+    const manifest = MediaManifestSchema.parse(
+      JSON.parse(readFileSync(manifestPath, "utf8")),
+    );
+    expect(unknownMedia(content.entries, manifest)).toEqual([]);
+  });
 });
 
 describe("docs", () => {
