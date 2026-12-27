@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./schema": "./src/schema.ts",
+    "./gpt2": "./src/gpt2.ts",
     "./validate": "./src/validate.ts"
   },
   "scripts": {

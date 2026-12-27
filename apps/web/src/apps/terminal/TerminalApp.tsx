@@ -5,13 +5,11 @@
 // (plan 3.4), and every fact comes from api.content (D6).
 import {
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type KeyboardEvent,
   type MouseEvent,
-  type UIEvent,
 } from "react";
 import type { AppProps, NoArgs } from "@/os/apps/types";
 import {
@@ -24,7 +22,8 @@ import {
   type TerminalEnv,
 } from "./commands";
 import { addToHistory, readHistory } from "./history";
-import { isLaptopMode } from "./screenMode";
+import { isLaptopMode } from "@/lib/screenMode";
+import { useStickToBottom } from "@/lib/useStickToBottom";
 import { createTerminalSearch } from "./searchLoader";
 import { EntryView, type LogEntry } from "./TerminalOutput";
 
@@ -34,9 +33,6 @@ const FIRST_ENTRY: LogEntry = {
   echo: null,
   blocks: [{ type: "lines", lines: [BANNER] }],
 };
-
-// How far from the bottom still counts as at the bottom, in pixels.
-const STICK_SLOP = 8;
 
 /** What a run that threw prints. It follows the engine's `notAvailable` wording. */
 function failure(line: string): Block {
@@ -57,14 +53,12 @@ function failure(line: string): Block {
 export default function TerminalApp({ api }: AppProps<NoArgs>) {
   const [entries, setEntries] = useState<LogEntry[]>([FIRST_ENTRY]);
   const [value, setValue] = useState("");
-  const rootRef = useRef<HTMLDivElement>(null);
+  const { ref: rootRef, onScroll } = useStickToBottom<HTMLDivElement>(entries);
   const inputRef = useRef<HTMLInputElement>(null);
   const nextId = useRef(1);
   // Each run chains onto the one before, so an `open` that waits for the search
   // to load never prints after a later command.
   const queue = useRef<Promise<void>>(Promise.resolve());
-  // Whether the visitor was at the bottom of the log at the last scroll.
-  const stick = useRef(true);
   // The history line the input shows, or null while it shows what was typed.
   // `draft` is that typed text, kept while the visitor walks the history.
   const cursor = useRef<number | null>(null);
@@ -214,19 +208,6 @@ export default function TerminalApp({ api }: AppProps<NoArgs>) {
     if (window.getSelection()?.isCollapsed === false) return;
     inputRef.current?.focus({ preventScroll: true });
   };
-
-  const onScroll = (e: UIEvent<HTMLDivElement>) => {
-    const el = e.currentTarget;
-    stick.current =
-      el.scrollHeight - el.scrollTop - el.clientHeight <= STICK_SLOP;
-  };
-
-  // After each change to the log, stay at the bottom if the visitor was there.
-  // `scrollTo` is not used: jsdom has none.
-  useLayoutEffect(() => {
-    const el = rootRef.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [entries]);
 
   return (
     <div

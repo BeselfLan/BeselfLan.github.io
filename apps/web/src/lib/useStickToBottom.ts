@@ -1,0 +1,30 @@
+"use client";
+
+// A scroller that stays at its bottom while its content grows, as long as the
+// visitor is there. The Terminal's log and GPT-2 Chat's both use it.
+import { useLayoutEffect, useRef, type UIEvent } from "react";
+
+// How far from the bottom still counts as at the bottom, in pixels.
+const STICK_SLOP = 8;
+
+/**
+ * Put `ref` and `onScroll` on the scroller. `changed` is what the content is
+ * drawn from: after each new value the scroller is at its bottom again, unless
+ * the visitor had scrolled away at the last scroll. `scrollTo` is not used,
+ * because jsdom has none.
+ */
+export function useStickToBottom<T extends HTMLElement>(changed: unknown) {
+  const ref = useRef<T>(null);
+  // Whether the visitor was at the bottom at the last scroll.
+  const stick = useRef(true);
+  const onScroll = (e: UIEvent<T>) => {
+    const el = e.currentTarget;
+    stick.current =
+      el.scrollHeight - el.scrollTop - el.clientHeight <= STICK_SLOP;
+  };
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el && stick.current) el.scrollTop = el.scrollHeight;
+  }, [changed]);
+  return { ref, onScroll };
+}
