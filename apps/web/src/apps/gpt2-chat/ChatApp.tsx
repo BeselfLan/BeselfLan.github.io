@@ -194,7 +194,7 @@ export default function ChatApp({ api }: AppProps<NoArgs>) {
           <li key={question}>
             <Button
               className="text-left"
-              aria-disabled={writing || (offline && !recordingOf(question))}
+              aria-disabled={writing}
               onClick={() => suggest(question)}
             >
               {question}
@@ -240,11 +240,10 @@ export default function ChatApp({ api }: AppProps<NoArgs>) {
                 It is one item of one list, so it keeps the focus as it moves. */}
             {offline ? [...log, suggestions] : [opened && suggestions, ...log]}
           </ol>
-
-          {/* The last thing in the scroller, and in sight however far up the
-              visitor reads: a small phone has no room for it otherwise. */}
         </div>
       </div>
+      {/* Under the scroller, not in it: always in sight, and a key typed in
+          the box cannot scroll the log. */}
       <div
         data-foot=""
         className="mx-auto flex w-full max-w-2xl flex-col gap-2 border-t border-white/10 px-3 py-2"

@@ -252,20 +252,30 @@ for (const [width, height] of [
     test("a cut reply stays, and can be tried again", async ({ page }) => {
       const gpt2 = await fakeGpt2(page);
       await open(page);
+      // A long exchange first, so that the log can be left far behind.
+      await ask(page, "zero");
+      await gpt2.text(0, LONG);
+      await gpt2.done(0);
       await ask(page, "one");
-      await gpt2.text(0, "Some words");
-      await gpt2.drop(0);
+      await gpt2.text(1, "Some words");
+      await gpt2.drop(1);
       await expect(statusLine(page)).toHaveText(CUT);
       await expect(lastReply(page)).toContainText("GPT-2 · live · cut off");
       await expectNotTooWide(page);
+      // Tried again from the top of the log, the new reply is brought in sight.
+      await scroller(page).evaluate((el) => (el.scrollTop = 0));
+      await page.evaluate(() => new Promise(requestAnimationFrame));
       await appWindow(page).getByRole("button", { name: "Try again" }).click();
-      expect(await gpt2.messages(1)).toEqual([
+      expect(await gpt2.messages(2)).toEqual([
+        { from: "visitor", text: "zero" },
+        { from: "gpt2", text: LONG },
         { from: "visitor", text: "one" },
       ]);
-      await gpt2.text(1, "Whole words.");
-      await gpt2.done(1);
-      await expect(appWindow(page).locator('[data-row="gpt2"]')).toHaveCount(1);
+      await gpt2.text(2, "Whole words.");
+      await gpt2.done(2);
+      await expect(appWindow(page).locator('[data-row="gpt2"]')).toHaveCount(2);
       await expect(lastReply(page)).toContainText("Whole words.");
+      await expectInView(lastReply(page).locator("[data-row-text]"));
     });
 
     test("a refused message is back in the box", async ({ page, errors }) => {
@@ -294,8 +304,6 @@ for (const [width, height] of [
       await expectNotTooWide(page);
       await expectNoSeriousAxe(page, "with no backend", scope);
 
-      // Waits for recordings.json (#241), which only the service writes.
-      test.skip(recordings.replies.length === 0, "no recordings yet");
       for (const { question, text } of recordings.replies) {
         await suggestion(page, question).click();
         const row = appWindow(page).locator('[data-row="recorded"]').last();
@@ -486,8 +494,6 @@ for (const [width, height] of [
     });
 
     test("with no backend, each recording is in sight", async ({ page }) => {
-      // Waits for recordings.json (#241), which only the service writes.
-      test.skip(recordings.replies.length === 0, "no recordings yet");
       await fakeGpt2(page, { wake: "none" });
       await open(page);
       for (const { question } of recordings.replies) {

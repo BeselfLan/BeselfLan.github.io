@@ -3,11 +3,10 @@ import { SUGGESTIONS, type Recordings } from "@beself/content/gpt2";
 import file from "./recordings.json";
 
 // recordings.json is real output of the owner's program, written by its service
-// (#241) and committed unchanged. Until it is, the file holds no reply and this
-// test waits: whoever adds the file takes the skip out.
+// (#241) and committed unchanged. Each suggestion must have its reply.
 const { date, replies } = file as Recordings;
 
-describe.skipIf(replies.length === 0)("the recordings", () => {
+describe("the recordings", () => {
   it("answer the three suggestions, in order, each with text", () => {
     expect(replies.map((reply) => reply.question)).toEqual([...SUGGESTIONS]);
     for (const reply of replies) expect(reply.text.trim()).not.toBe("");
