@@ -7,7 +7,7 @@ Commands say where they run. "Workstation" is your own machine, in a checkout of
 ## 1. Before you start
 
 **You need:**
-- an Ubuntu 24.04 or later VPS with at least 1 GB of RAM (256 MB for the API, 128 MB for Caddy, and 64 MB for the site in (b));
+- an Ubuntu 24.04 or later VPS with at least 1 GB of RAM (256 MB for the API, 128 MB for Caddy, 64 MB for the site in (b), and 900 MB more for GPT-2 Chat's backend, section 16);
 - a domain you can add DNS records to;
 - an SSH key pair for the deploy user;
 - optionally, a Resend account, for the contact form's mail;
@@ -28,6 +28,8 @@ Commands say where they run. "Workstation" is your own machine, in a checkout of
 | (b), our own Caddy | `docker-compose.yml:docker-compose.web.yml` |
 | (b), behind a Caddy the host already runs | `docker-compose.yml:docker-compose.web.yml:docker-compose.edge.yml` |
 
+GPT-2 Chat's backend (section 16) runs beside (b) only: append `:docker-compose.gpt2.yml` at the end of either (b) value.
+
 **The files in `deploy/`:**
 
 | File | What it is for |
@@ -36,6 +38,7 @@ Commands say where they run. "Workstation" is your own machine, in a checkout of
 | `deploy/docker-compose.yml` | The base: the API, our Caddy, and the site (off until (b) turns it on). |
 | `deploy/docker-compose.web.yml` | Topology (b): turns the site on and gives Caddy the site's host. |
 | `deploy/docker-compose.edge.yml` | For a host's own Caddy: ours never starts, and the API joins that Caddy's network. |
+| `deploy/docker-compose.gpt2.yml` | GPT-2 Chat's backend beside (b), optional (section 16). |
 | `deploy/docker-compose.local.yml` | The workstation: builds the images from this checkout, and one loopback port. |
 | `deploy/Caddyfile` | Our Caddy: media straight from the folder, everything else to the API. |
 | `deploy/web/site.caddy` | Our Caddy's block for the site, in (b). |
@@ -49,6 +52,7 @@ Commands say where they run. "Workstation" is your own machine, in a checkout of
 | `deploy/smoke.sh` | A local rehearsal of the API stack (section 15). |
 | `deploy/smoke-web.sh` | A local rehearsal of topology (b), with a browser (section 15). |
 | `deploy/smoke-browser.mts` | The browser half of `deploy/smoke-web.sh`. |
+| `deploy/smoke-gpt2.mts` | The GPT-2 half of it: the rehearsal's tiny model, and the requests. |
 | `deploy/bootstrap-check.sh` | Proves the bootstrap script in throwaway containers (section 15). |
 
 ## 2. DNS
@@ -183,6 +187,8 @@ cd /srv/beselfos && docker compose config --quiet
 | `EDGE_NETWORK` | Required with the edge overlay, unused without. | Compose | `shared-proxy` |
 | `WEB_SITE` | (b) only. A host, or a list. | our Caddy | `example.com` or `example.com, www.example.com` |
 | `WEB_IMAGE` | (b) only. Empty means `beselfos-web:local`. | Compose | `beselfos-web:3f9c2ab` |
+| `GPT2_IMAGE` | GPT-2 Chat only. Empty means `beselfos-gpt2:local`. | Compose | `beselfos-gpt2:3f9c2ab` |
+| `GPT2_WEIGHTS_DIR` | GPT-2 Chat only. Empty means `/srv/beselfos/weights`. | Compose | (empty) |
 | `NEXT_PUBLIC_API_URL` | (b) only, at build time (section 6). An origin: no path, no trailing slash. | the site build | `https://api.example.com` |
 | `RESEND_API_KEY` | Optional. | the API | `re_xxxxxxxx` |
 | `CONTACT_TO` | Optional. | the API | `me@example.com` |
@@ -428,6 +434,8 @@ Before you put a CDN or a second proxy in front of the API, Cloudflare's include
 
 Either one alone changes nothing: every visitor still looks like the CDN's address, and shares one rate limit.
 
+**GPT-2 Chat's service** (section 16) is different. It reads the visitor's address from `CF-Connecting-IP`, which Cloudflare sets, and reads no other proxy header. So neither change above concerns it. Without Cloudflare in front, take `ADDRESS_HEADER` out of `deploy/docker-compose.gpt2.yml`: a visitor could write any address there. All visitors then share one limit. The same holds for anyone who can reach the VPS past Cloudflare; the service's limit of 2,000 replies a day, for everyone together, still applies to them.
+
 ## 11. Frontend switch
 
 Plan 7.7 is described here, not done.
@@ -481,6 +489,14 @@ Run these from the workstation, and read each answer.
    docker compose start api
    ```
 
+8. **GPT-2 Chat** (with section 16). The words arrive one after another, and the headers have no `content-encoding` and one `cache-control: no-store, no-transform`:
+
+   ```sh
+   curl -N -D - https://example.com/api/gpt2/chat -H 'Content-Type: application/json' -H 'Accept-Encoding: gzip, br, zstd' -d '{"messages":[{"from":"visitor","text":"Hi, how are you today?"}]}'
+   ```
+
+   Run it again and press Ctrl+C while the words come. On the VPS, `docker compose logs --tail 3 gpt2` then shows a line with `"ended":"left"`. A cold service first takes some seconds to load the model.
+
 `deploy/smoke-web.sh` checks the offline and tray steps locally (section 15), so you need not stop production to trust them.
 
 ## 13. Rollback
@@ -493,6 +509,8 @@ docker compose ps
 ```
 
 **Check:** `docker compose ps` shows the previous tag in the image column, and section 12 passes again.
+
+GPT-2 Chat's image rolls back on its own, with `GPT2_IMAGE` (section 16). A site image from before GPT-2 Chat starts with the newer Compose files too; it has no `/api/gpt2/` route.
 
 ## 14. CI deploy
 
@@ -511,3 +529,74 @@ deploy/bootstrap-check.sh
 - `deploy/smoke.sh` builds the API image and tests the stack with curl. It needs Docker, ffmpeg, curl and Node, and prints `SMOKE_OK`.
 - `deploy/smoke-web.sh` builds the API and site images and tests topology (b) with a browser. It opens every site in the Browser app as a stand-in page, so it contacts no real site, and runs the race of the two GPT-2 loops. It fails if the policy blocks either. It also checks the encodings: scripts arrive as `br`, gzip or plain bytes as the client asks, with the same bytes and headers, and a `.br` copy asked for by name is a 404. It also needs `npm ci` first (for Playwright's Chromium), and prints `SMOKE_WEB_OK`.
 - `deploy/bootstrap-check.sh` uses no Compose project and no port. It runs `deploy/vps-bootstrap.sh` in throwaway `ubuntu:24.04` containers (`docker run --rm`) with no network, pulls that image once, and prints `BOOTSTRAP_OK`. It builds none of your images.
+
+`deploy/smoke-web.sh` also builds GPT-2 Chat's image (`beselfos-gpt2:local`) and runs it with a tiny model of its own, so it needs no weights. Through both Caddys it checks that a reply streams in pieces and unencoded, that two addresses have a count each, that leaving stops the reply, that the container is shut in, and that the site answers and starts with the service stopped.
+
+## 16. GPT-2 Chat
+
+The chat in the GPT-2 window has a backend of its own (`apps/gpt2/README.md`). It is optional and runs beside (b): the site's Caddy passes `/api/gpt2/*` to it, so there is no DNS record, no CORS and no change to the host's Caddy. Without it the site works as before, and the chat window says that GPT-2 is not running. The container publishes no port, has no way to the internet, has a read-only file system, and is limited to 900 MB and 1.5 processors. It loads the model when someone asks, and unloads it after 10 idle minutes.
+
+The route is part of the **site image**, so build and deploy a site image from a commit that has it (section 6).
+
+### Weights
+
+About 500 MB, never in git or in an image. **Workstation** (Node 24; it downloads 550 MB and checks both files):
+
+```sh
+node apps/gpt2/scripts/weights.ts weights
+ssh deploy@vps.example.com mkdir -p /srv/beselfos/weights
+rsync weights/gpt2_124M.bin deploy@vps.example.com:/srv/beselfos/weights/
+ssh deploy@vps.example.com 'chmod 755 /srv/beselfos/weights && chmod 644 /srv/beselfos/weights/gpt2_124M.bin'
+```
+
+The modes matter: the container does not run as the file's owner. Another folder goes in `GPT2_WEIGHTS_DIR`.
+
+### Image
+
+**Workstation,** with `deploy/.env` as in section 6:
+
+```sh
+BUILDX_NO_DEFAULT_ATTESTATIONS=1 docker compose --env-file deploy/.env -f deploy/docker-compose.yml -f deploy/docker-compose.web.yml -f deploy/docker-compose.local.yml -f deploy/docker-compose.gpt2.yml build gpt2
+tag=$(git rev-parse --short HEAD)
+docker tag beselfos-gpt2:local "beselfos-gpt2:$tag"
+docker save "beselfos-gpt2:$tag" | ssh deploy@vps.example.com docker load
+```
+
+The program is compiled for x86-64-v3 (AVX2), so the VPS needs a processor that has it: `grep -c avx2 /proc/cpuinfo` there prints a number above 0.
+
+### Start
+
+Sync `deploy/` (section 3). **VPS:** in `/srv/beselfos/.env` set `GPT2_IMAGE=beselfos-gpt2:<tag>`, the new `WEB_IMAGE`, and add `:docker-compose.gpt2.yml` at the end of `COMPOSE_FILE` (section 1). Then:
+
+```sh
+cd /srv/beselfos && docker compose up -d --wait
+docker compose ps
+```
+
+The first time, this recreates the site's container, which joins the new network: a gap of seconds. **Check:** `gpt2` is `healthy`, and section 12, step 8, passes.
+
+### Update and roll back
+
+Set `GPT2_IMAGE` to the new or the previous tag, then:
+
+```sh
+cd /srv/beselfos && docker compose up -d --wait gpt2
+```
+
+The site is not touched, and deploying the site does not touch this service.
+
+### Turn off
+
+```sh
+cd /srv/beselfos && docker compose stop gpt2
+```
+
+`/api/gpt2/*` then answers 503 at once, and the window says that GPT-2 is not running. The next `docker compose up -d --wait` starts it again. To keep it off, remove the container first and then the file from `COMPOSE_FILE`:
+
+```sh
+docker compose rm -sf gpt2
+# take :docker-compose.gpt2.yml out of COMPOSE_FILE in .env, then:
+docker compose up -d --wait
+```
+
+That recreates the site's container once more.
