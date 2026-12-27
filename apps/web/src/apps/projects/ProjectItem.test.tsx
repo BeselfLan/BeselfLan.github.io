@@ -124,7 +124,10 @@ describe("ProjectItem", () => {
       <ProjectItem entry={bash} selected={false} onClick={() => {}} />,
     );
     expect(picture(container)?.style.width).toBe("96px");
-    expect(container.querySelector("button")?.textContent).toBe(bash.title);
+    // The drawn SVG brings its line breaks with it.
+    expect(container.querySelector("button")?.textContent?.trim()).toBe(
+      bash.title,
+    );
   });
 
   it("marks selected and front", () => {
