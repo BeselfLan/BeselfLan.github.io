@@ -531,7 +531,7 @@ describe("hobbies and flavour", () => {
     expect(h?.name).toBe("Bouldering");
     expect(h?.period).toEqual({ start: "2026-08", end: "present" });
     expect(h?.bullets).toEqual([
-      "Started in August 2026 and climb at Basecamp's Queens Campus",
+      "Started in August 2026 and climb at Basecamp Climbing Queen West",
       "Currently climbing green and blue tag problems",
     ]);
   });

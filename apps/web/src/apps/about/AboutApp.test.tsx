@@ -355,7 +355,7 @@ describe("the real content renders, with no phone number", () => {
         .getAllByRole("listitem")
         .map((li) => li.textContent),
     ).toEqual([
-      "Started in August 2026 and climb at Basecamp's Queens Campus",
+      "Started in August 2026 and climb at Basecamp Climbing Queen West",
       "Currently climbing green and blue tag problems",
     ]);
   });
