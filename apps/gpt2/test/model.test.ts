@@ -128,6 +128,19 @@ describe("the cache", () => {
     expect(shared).toBeGreaterThan(98);
   });
 
+  it("goes back to an earlier conversation and reads it again", async () => {
+    const want = await fresh(first);
+    const used = model(random);
+    await used.wake();
+    const next = vi.spyOn(used.program, "next");
+    for (const messages of [first, other]) {
+      next.mockRejectedValueOnce(new Error("enough"));
+      await expect(used.reply(messages)).rejects.toThrow("enough");
+    }
+    vi.restoreAllMocks();
+    expect(await replyOf(used, first)).toEqual(want);
+  });
+
   it("reads each visitor's own part, never the introduction again", async () => {
     const m = model(random);
     await m.wake();
@@ -231,6 +244,25 @@ describe("how a reply ends", () => {
     const { text } = await answer("broken", say);
     expect(text).not.toContain("\uFFFD");
     expect(text).toContain("cat");
+  });
+});
+
+describe("the words made less likely", () => {
+  it("are those of the reply so far, each listed once", async () => {
+    const question = chat("Say something.");
+    const [the, cat] = tokenizer.encode(" the cat");
+    const say = [the!, cat!, the!, the!, 198];
+    const m = model(scriptedWeights(dir, "repeated", question, say));
+    await m.wake();
+    const listed: number[][] = [];
+    const next = m.program.next.bind(m.program);
+    vi.spyOn(m.program, "next").mockImplementation((pos, id, penalised) => {
+      listed.push([...penalised]);
+      return next(pos, id, penalised);
+    });
+    await m.reply(question);
+    // Nothing of the prompt, though it has words in common with the reply.
+    expect(listed).toEqual([[], [the], [the, cat], [the, cat], [the, cat]]);
   });
 });
 

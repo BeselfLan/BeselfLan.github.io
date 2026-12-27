@@ -53,6 +53,24 @@ describe("the converter", () => {
     ]);
     const numbers = new Float32Array(new Uint8Array(bytes.subarray(32)).buffer);
     expect([...numbers]).toEqual(names.flatMap((_, i) => [i, i]));
+    // make_refs.py's order, which gpt2.cpp takes them in.
+    const layer = (i: number) =>
+      [
+        "ln_1.weight ln_1.bias attn.c_attn.weight attn.c_attn.bias",
+        "attn.c_proj.weight attn.c_proj.bias ln_2.weight ln_2.bias",
+        "mlp.c_fc.weight mlp.c_fc.bias mlp.c_proj.weight mlp.c_proj.bias",
+      ]
+        .join(" ")
+        .split(" ")
+        .map((name) => `h.${i}.${name}`);
+    expect(names).toEqual([
+      "wte.weight",
+      "wpe.weight",
+      ...layer(0),
+      ...layer(1),
+      "ln_f.weight",
+      "ln_f.bias",
+    ]);
     expect(tensorNames(12)).toHaveLength(148);
   });
 
