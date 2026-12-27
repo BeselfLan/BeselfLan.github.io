@@ -24,9 +24,9 @@ their figures cannot be compared.
      window may still be fading in;
    - **seen:** the fade is over too. Budgets for an app use this one.
 3. **The list of apps is the registry of the checkout that is measured,** so a
-   new app needs no edit. Only an app that is opened from inside another one has
-   a line in `registry.ts`. Override: read the dock and the App Grid from the
-   page, which misses such apps.
+   new app with a dock icon or a tile needs no edit. One that is opened from
+   inside another app needs a line in `registry.ts`, or it is not timed.
+   Override: read the dock and the App Grid from the page, which misses such apps.
 4. **The site is served as in production:** its own Caddyfile and Brotli copies,
    over HTTP/2, on an imitated line. `deploy` uses the live Compose files under
    the fixed project name `beselfos-bench`, which no option changes.
@@ -35,7 +35,9 @@ their figures cannot be compared.
    were set on, and sizes everywhere.
 6. **A limit is proven, a floor of this design, or absent** ("measured only"),
    and `docs/PERFORMANCE.md` says which. "Proven" is only for steps that cannot
-   overlap. A deploy and the opening of an app have a floor and no proof.
+   overlap, and only for the site as it is built and the tests as they are run:
+   naming a file earlier can take a round trip away. A deploy and the opening of
+   an app have a floor and no proof.
 7. **The document is written by hand.** A command that generates it, and one that
    times the tests, were planned and dropped: the tests' own output has the
    lengths, and the arguments need a person. Override: `load` prints Markdown,
