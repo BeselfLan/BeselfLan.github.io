@@ -26,6 +26,10 @@ const EXTRA_ARGS: Record<string, string[]> = {
   // The API suite waits for its slowest file, so more workers than this mostly
   // cost memory.
   "apps/api test": ["--maxWorkers=2"],
+  // The web suite is what makes the peak of a whole run. On 8 cores its own
+  // config takes 4 workers: 2,500 MB, against 2,000 MB with 3 and 5 s more
+  // (measured in #241).
+  "apps/web test": ["--maxWorkers=3"],
 };
 
 interface Job {

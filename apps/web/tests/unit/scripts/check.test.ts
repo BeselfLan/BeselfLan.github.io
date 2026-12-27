@@ -198,14 +198,16 @@ describe("npm run check", () => {
     },
   );
 
-  it("gives the API's tests two workers, and no other job", async () => {
+  it("gives the API's and the site's tests their workers, and no other job", async () => {
     const root = fixture({
       "apps/api": { test: "args" },
       "apps/web": { test: "args" },
+      "apps/other": { test: "args" },
     });
     const { out } = await check(root);
-    expect(out).toContain("args args --maxWorkers=2\n");
-    expect(out).toContain("args args\n");
+    expect(out).toMatch(/apps\/api test: ok .*\nargs args --maxWorkers=2\n/);
+    expect(out).toMatch(/apps\/web test: ok .*\nargs args --maxWorkers=3\n/);
+    expect(out).toMatch(/apps\/other test: ok .*\nargs args\n/);
   });
 
   it("fails when there is nothing to run", async () => {
