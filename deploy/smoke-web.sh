@@ -289,6 +289,10 @@ grep -q '"written":0,' <<<"$cut" || fail "no waiting visitor was cut off: $cut"
 grep -q '"written":[1-9]' <<<"$cut" || fail "no reply was cut off while being written: $cut"
 if grep -qF '"ended":"failed"' <<<"$log"; then fail "the stop made a reply fail"; fi
 node "$root/deploy/smoke-gpt2.mts" down "$port" || fail "the site without GPT-2's service"
+# Visitors left, were cut off by the stop and met no service: the site's Caddy
+# logged none of their addresses. (All the rehearsal's are documentation ones.)
+logged=$(compose logs --no-log-prefix web | grep -E '198\.51\.100\.|203\.0\.113\.' || true)
+[[ -z $logged ]] || fail "the site's log holds a visitor's address: $(head -n 1 <<<"$logged")"
 [[ $(get without br /) == 200 ]] || fail "the site went down with GPT-2's service"
 node "$root/deploy/smoke-browser.mts" no-gpt2 "$site" "$api" >"$work/browser-no-gpt2.log" 2>&1 \
   || fail "$(cat "$work/browser-no-gpt2.log")"

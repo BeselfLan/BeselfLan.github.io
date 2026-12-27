@@ -231,7 +231,9 @@ async function hold(port: number): Promise<void> {
 async function down(port: number): Promise<void> {
   for (const path of ["/api/gpt2/wake", "/api/gpt2/chat"]) {
     const started = performance.now();
-    const { res } = await post(port, path);
+    const { res } = await post(port, path, {
+      "CF-Connecting-IP": "198.51.100.3",
+    });
     const body = await textOf(res);
     const ms = performance.now() - started;
     check(

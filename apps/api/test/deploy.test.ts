@@ -1220,6 +1220,13 @@ describe("the site's headers", () => {
     expect(caddyfile).toMatch(
       /handle_errors 502 503 504 \{\s+header Cache-Control "no-store, no-transform"\s+header Content-Type application\/json\s+respond `.*"code":"unavailable".*` 503\s+\}/,
     );
+    // A service that hangs does not hold requests without an end.
+    expect(caddyfile).toMatch(/^\t\t\t\tresponse_header_timeout 30s$/m);
+    expect(caddyfile).toMatch(/^\t\t\tunhealthy_request_count 64$/m);
+    // The proxy's own lines hold every header of a visitor.
+    expect(caddyfile).toMatch(
+      /log default \{\s+exclude http\.handlers\.reverse_proxy\s+\}/,
+    );
     // The line replaces the service's, so both must say the same.
     expect(read("apps/gpt2/src/stream.ts")).toContain(
       '"Cache-Control": "no-store, no-transform"',
