@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { options, rounds } from "../src/load.ts";
-import { onceMore, NETWORK_CHANGED } from "../src/retry.ts";
 
 describe("load", () => {
   it("takes five rounds of both profiles unless told otherwise", () => {
@@ -38,41 +37,5 @@ describe("load", () => {
     const round = ["new desktop", "old desktop", "new phone", "old phone"];
     expect(visits).toEqual([...round, ...round]);
     expect(found.phone[1]).toEqual([{ visit: 4 }, { visit: 8 }]);
-  });
-});
-
-describe("a visit while the network changes", () => {
-  it("is made once more", async () => {
-    let visits = 0;
-    const result = await onceMore(async () => {
-      if (++visits === 1) throw new Error(`page.goto: ${NETWORK_CHANGED}`);
-      return visits;
-    });
-    expect(result).toBe(2);
-  });
-
-  it("is made once more when only a file was lost", async () => {
-    let visits = 0;
-    const result = await onceMore(async (changed) => {
-      if (++visits === 1) changed();
-      return visits;
-    });
-    expect(result).toBe(2);
-  });
-
-  it("is an error the second time, and any other error at once", async () => {
-    let visits = 0;
-    const lost = onceMore(async (changed) => {
-      visits++;
-      changed();
-    });
-    await expect(lost).rejects.toThrow("two visits in a row");
-    expect(visits).toBe(2);
-    const other = onceMore(async () => {
-      visits++;
-      throw new Error("broken");
-    });
-    await expect(other).rejects.toThrow("broken");
-    expect(visits).toBe(3);
   });
 });

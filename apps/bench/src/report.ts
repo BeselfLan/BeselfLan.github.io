@@ -99,7 +99,7 @@ function rows(apps: AppInfo[]): Row[] {
   ];
 }
 
-export const markdown = (table: string[][]): string =>
+const markdown = (table: string[][]): string =>
   [table[0], table[0].map(() => "---"), ...table.slice(1)]
     .map((row) => `| ${row.join(" | ")} |`)
     .join("\n");

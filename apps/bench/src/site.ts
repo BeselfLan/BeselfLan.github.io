@@ -16,7 +16,6 @@ import {
   type ProfileName,
 } from "./profiles.ts";
 import { ELSEWHERE, readRegistry, ROOT } from "./registry.ts";
-import { NETWORK_CHANGED, onceMore } from "./retry.ts";
 
 export interface Load {
   firstPaintMs: number;
@@ -93,10 +92,10 @@ export async function openSite(
   const browser = await chromium.launch();
   let queue: Promise<unknown> = Promise.resolve();
   let visited = false;
-  /** A method that is not GET or HEAD stops every later call too. */
+  /** What stops the run: a method that is not GET or HEAD, a dropped file. */
   let written = "";
 
-  const watch = (context: BrowserContext, changed: () => void) => {
+  const watch = (context: BrowserContext) => {
     let open = 0;
     let last = Date.now();
     const moved = (step: number) => {
@@ -112,7 +111,10 @@ export async function openSite(
     });
     context.on("requestfinished", () => moved(-1));
     context.on("requestfailed", (request) => {
-      if (request.failure()?.errorText === NETWORK_CHANGED) changed();
+      // A dropped picture must not end in a figure.
+      const why = request.failure()?.errorText;
+      if (why === "net::ERR_NETWORK_CHANGED")
+        written ||= `${why}; run it again`;
       moved(-1);
     });
     return async () => {
@@ -128,7 +130,6 @@ export async function openSite(
     query: string,
     app: string | null,
     run: (visit: Visit) => Promise<T>,
-    changed: () => void,
   ): Promise<T> => {
     if (written) throw new Error(written);
     // A second between the visits of a live site.
@@ -142,7 +143,7 @@ export async function openSite(
       ignoreHTTPSErrors: local,
     });
     try {
-      const quiet = watch(context, changed);
+      const quiet = watch(context);
       const page = await context.newPage();
       // Emulation belongs to one page, and must be there before it loads.
       const cdp = await context.newCDPSession(page);
@@ -163,7 +164,10 @@ export async function openSite(
       if (!response?.ok()) {
         throw new Error(`${base.href} answered ${response?.status()}`);
       }
-      const result = await run({ page, response, quiet });
+      // A wait that timed out after a dropped file says that, not that it did.
+      const result = await run({ page, response, quiet }).catch((error) => {
+        throw written ? new Error(written) : error;
+      });
       if (written) throw new Error(written);
       return result;
     } finally {
@@ -171,14 +175,8 @@ export async function openSite(
     }
   };
   /** One visit at a time, also under Promise.all. */
-  const visit = <T>(
-    query: string,
-    app: string | null,
-    run: (visit: Visit) => Promise<T>,
-  ): Promise<T> => {
-    const next = queue.then(() =>
-      onceMore((changed) => oneVisit(query, app, run, changed)),
-    );
+  const visit: typeof oneVisit = (...args) => {
+    const next = queue.then(() => oneVisit(...args));
     queue = next.catch(() => {});
     return next;
   };

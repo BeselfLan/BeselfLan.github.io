@@ -6,7 +6,8 @@ const budgets: Budgets = {
   limits: {
     desktop: {
       "load.readyMs": 1000,
-      "open.first.drawnMs": 200,
+      "open.first.seenMs": 200,
+      "link.ms": 900,
       "load.bytes.scripts": 2048,
     },
   },
@@ -18,11 +19,13 @@ describe("--check", () => {
   it("passes what is within its budgets", () => {
     const result = run({
       "load.readyMs": 1000,
-      "open.a.first.drawnMs": 200,
+      "open.a.first.seenMs": 200,
       "load.bytes.scripts": 2048,
     });
-    expect(result.over).toBe(false);
-    expect(result.text).not.toContain("Over budget");
+    expect(result).toEqual({
+      text: "All 3 figures compared are within their budgets.",
+      over: false,
+    });
   });
 
   it("names the figure, the value and the budget of one over it", () => {
@@ -35,11 +38,18 @@ describe("--check", () => {
 
   it("holds the budget of an open for every app", () => {
     const result = run({
-      "open.a.first.drawnMs": 100,
-      "open.new-app.first.drawnMs": 201,
+      "open.a.first.seenMs": 100,
+      "open.new-app.first.seenMs": 201,
     });
     expect(result.over).toBe(true);
-    expect(result.text).toContain("open.new-app.first.drawnMs");
+    expect(result.text).toContain("open.new-app.first.seenMs");
+  });
+
+  it("holds one budget for every link", () => {
+    const result = run({ "link.projects.ms": 900, "link.new.ms": 901 });
+    expect(result.text).toBe(
+      "Over budget: desktop, link.new.ms, abc: 901 ms against 900 ms",
+    );
   });
 
   it("checks every target", () => {
