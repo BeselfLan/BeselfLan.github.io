@@ -62,6 +62,8 @@ describe("the chat program", () => {
     expect(some.size).toBeGreaterThan(5);
     expect(some.size).toBeLessThanOrEqual(40);
     expect(some).toContain(likeliest);
+    // So hot that the 40 are picked about equally often: all of them, no more.
+    expect(picks(1000).size).toBe(40);
   });
 
   it.each([
