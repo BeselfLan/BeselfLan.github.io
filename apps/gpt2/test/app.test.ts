@@ -355,20 +355,36 @@ describe("the limits", () => {
   });
 
   it("take 2,000 replies a day from all", { timeout: 30_000 }, async () => {
-    const { url, model, clock } = await setup({ ADDRESS_HEADER: "x-address" });
+    const { url, model, clock, lines, writing } = await setup({
+      ADDRESS_HEADER: "x-address",
+    });
     model.auto = "Yes.";
-    const send = (n: number) =>
-      ask(url, "hi", { "x-address": `10.${n >> 8}.${n & 255}.1` }).done;
-    for (let n = 0; n < REPLIES_PER_DAY; n += 20) {
-      const answers = [];
-      // One at a time would be slow, and more than four would be "busy".
-      for (let i = n; i < n + 20; i += 4) {
-        answers.push(
-          ...(await Promise.all([i, i + 1, i + 2, i + 3].map(send))),
-        );
-      }
+    const from = (n: number) => ({ "x-address": `10.${n >> 8}.${n & 255}.1` });
+    const send = (n: number) => ask(url, "hi", from(n)).done;
+    // All but the last, four at a time: more would be "busy".
+    const most = REPLIES_PER_DAY - 1;
+    for (let n = 0; n < most; n += 4) {
+      const four = [n, n + 1, n + 2, n + 3].filter((i) => i < most);
+      const answers = await Promise.all(four.map(send));
       expect(answers.every((a) => a.status === 200)).toBe(true);
     }
+    // One leaves while GPT-2 has written nothing, one leaves the line.
+    model.auto = undefined;
+    const first = ask(url, "hi", from(3000));
+    await writing(most);
+    const second = ask(url, "hi", from(3001));
+    await until(() => second.body().includes("waiting"));
+    second.leave();
+    await until(() => lines().length === most + 1);
+    first.leave();
+    await until(() => lines().length === most + 2);
+    // Neither was counted, so one more is taken. It is stopped after a word,
+    // and that one counts.
+    const last = ask(url, "hi", from(most));
+    (await writing(most + 1)).write("a ");
+    last.leave();
+    await until(() => lines().length === most + 3);
+    model.auto = "Yes.";
     const over = await send(REPLIES_PER_DAY);
     expect([over.status, codeOf(over.body)]).toEqual([503, "daily_limit"]);
     clock.now += 2 * 60 * 60 * 1000;

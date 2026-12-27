@@ -21,7 +21,10 @@ import { loadTokenizer } from "./tokenizer.ts";
 
 /** How many visitors wait while one reply is written (D6). */
 export const WAITING = 3;
-/** For all visitors together, from midnight UTC (D7). */
+/**
+ * For all visitors together, from midnight UTC (D7). A reply counts once GPT-2
+ * has written a token of it.
+ */
 export const REPLIES_PER_DAY = 2_000;
 /** The program stops after this long without a wake or a reply (D5). */
 export const IDLE_MS = 10 * 60 * 1000;
@@ -192,7 +195,6 @@ export function createApp(deps: AppDeps): express.Express {
       // Others came in while the limiter counted.
       const code = notNow();
       if (code) throw refuse(code);
-      replies++;
 
       const started = performance.now();
       const tally: Tally = { read: 0, written: 0 };
@@ -227,6 +229,11 @@ export function createApp(deps: AppDeps): express.Express {
         if (left.signal.aborted || req.socket.destroyed) ended = "left";
         else failure = error instanceof Error ? error.message : String(error);
       } finally {
+        // Who left before the first word has used none of the day's replies.
+        if (tally.written > 0) {
+          today();
+          replies++;
+        }
         if (release) {
           release();
           rest();
