@@ -9,6 +9,7 @@ import type { SkillsArgs } from "./index";
 import SkillsApp from "./SkillsApp";
 import { createStageLoop, type StageLoop } from "./stageLoop";
 import { fakeAppApi } from "../../../tests/unit/helpers/appApi";
+import { listedSkills } from "../../../tests/unit/helpers/listed";
 
 // The component with an api of vi.fn()s and the real content. It renders
 // outside a Screen, as registry.test.ts does, and imports nothing from
@@ -53,14 +54,10 @@ const ui = (api: AppApi, args: SkillsArgs = {}): ReactElement => (
 
 // Taken before any test renders, so a test that sorts the shared list in place
 // cannot change what it is compared with.
-const PRACTICES = staticContent
-  .skills()
-  .filter((s) => s.category === "practice");
+const PRACTICES = listedSkills((s) => s.category === "practice");
+const inCategory = (c: string) => listedSkills((s) => s.category === c);
 const BEFORE = {
-  all: staticContent
-    .skills()
-    .filter((s) => s.category !== "practice")
-    .map((s) => s.id),
+  all: listedSkills((s) => s.category !== "practice").map((s) => s.id),
   practiceIds: PRACTICES.map((s) => s.id),
   practiceNames: PRACTICES.map((s) => s.name),
 };
@@ -138,19 +135,16 @@ describe("SkillsApp", () => {
       Tools: "false",
     });
     expect(ids(container)).toEqual(BEFORE.all);
-    expect(ids(container)).toHaveLength(46);
-    expect(ids(container)[0]).toBe("python");
-    expect(ids(container).at(-1)).toBe("sharepoint");
     for (const p of BEFORE.practiceIds) {
       expect(ids(container)).not.toContain(p);
     }
     for (const b of icons(container)) expect(b.tagName).toBe("BUTTON");
   });
 
-  it("shows the four practices in the footer as toggle chips", () => {
+  it("shows the practices in the footer as toggle chips", () => {
     const { api } = fakeAppApi();
     render(ui(api));
-    expect(BEFORE.practiceNames).toHaveLength(4);
+    expect(BEFORE.practiceNames.length).toBeGreaterThan(0);
     const group = screen.getByRole("group", { name: "Practices" });
     const buttons = within(group).getAllByRole("button");
     expect(buttons.map((b) => b.textContent)).toEqual(BEFORE.practiceNames);
@@ -162,16 +156,15 @@ describe("SkillsApp", () => {
     const { api } = fakeAppApi();
     const { container } = render(ui(api));
     press("Tools");
-    expect(ids(container)).toHaveLength(17);
-    expect(ids(container)[0]).toBe("git");
+    expect(ids(container)).toEqual(inCategory("tool").map((s) => s.id));
     expect(chip("Tools").getAttribute("aria-pressed")).toBe("true");
     expect(chip("All").getAttribute("aria-pressed")).toBe("false");
     press("Languages");
-    expect(ids(container)).toHaveLength(12);
+    expect(ids(container)).toHaveLength(inCategory("language").length);
     press("Frameworks");
-    expect(ids(container)).toHaveLength(7);
+    expect(ids(container)).toHaveLength(inCategory("framework").length);
     press("Libraries");
-    expect(ids(container)).toHaveLength(10);
+    expect(ids(container)).toHaveLength(inCategory("library").length);
     press("All");
     expect(ids(container)).toEqual(BEFORE.all);
   });
@@ -182,7 +175,7 @@ describe("SkillsApp", () => {
       const { container } = render(ui(api, { item: "git", tab: "tool" }));
       expect(pressed().Tools).toBe("true");
       expect(pressed().All).toBe("false");
-      expect(ids(container)).toHaveLength(17);
+      expect(ids(container)).toHaveLength(inCategory("tool").length);
       expect(selected(container)).toEqual(["git"]);
     });
 
@@ -198,7 +191,7 @@ describe("SkillsApp", () => {
       const { api } = fakeAppApi();
       const { container } = render(ui(api, { item: "oop", tab: "tool" }));
       expect(pressed().Tools).toBe("true");
-      expect(ids(container)).toHaveLength(17);
+      expect(ids(container)).toHaveLength(inCategory("tool").length);
       expect(selected(container)).toEqual([]);
     });
 
@@ -602,7 +595,7 @@ describe("SkillsApp", () => {
       const { api } = fakeAppApi();
       const { container } = render(ui(api));
       frames(1);
-      expect(icons(container)).toHaveLength(46);
+      expect(icons(container)).toHaveLength(BEFORE.all.length);
       for (const b of icons(container)) {
         expect(b.style.transform.startsWith("translate3d(")).toBe(true);
       }
@@ -660,7 +653,7 @@ describe("SkillsApp", () => {
       frames(5);
       press("Tools");
       // No frame has run since the switch.
-      expect(icons(container)).toHaveLength(17);
+      expect(icons(container)).toHaveLength(inCategory("tool").length);
       for (const b of icons(container)) {
         expect(b.style.transform.startsWith("translate3d(")).toBe(true);
       }
@@ -1105,10 +1098,10 @@ describe("SkillsApp", () => {
           container.querySelectorAll(
             "[data-skill-practices] [data-skill-card]",
           ),
-        ).toHaveLength(4);
+        ).toHaveLength(PRACTICES.length);
         expect(
           container.querySelectorAll("[data-skill-cards] [data-skill-card]"),
-        ).toHaveLength(17);
+        ).toHaveLength(inCategory("tool").length);
 
         fireEvent.click(toggle());
         expect(toggle().getAttribute("aria-pressed")).toBe("false");

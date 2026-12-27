@@ -11,6 +11,7 @@ import {
   visibleIn,
   type TabId,
 } from "./tabs";
+import { listedSkills } from "../../../tests/unit/helpers/listed";
 
 // Taken before any selector runs, so a selector that sorts or changes the
 // content package's own array shows up in the last test.
@@ -59,9 +60,9 @@ describe("the tabs", () => {
 describe("skillsFor", () => {
   it("lists every skill but the practices under All, in content order", () => {
     const all = skillsFor("all", staticContent);
-    expect(all).toHaveLength(46);
-    expect(all[0].id).toBe("python");
-    expect(all[all.length - 1].id).toBe("sharepoint");
+    expect(ids(all)).toEqual(
+      ids(listedSkills((s) => s.category !== "practice")),
+    );
     expect(all.some((s) => s.category === "practice")).toBe(false);
     // The same relative order as the content package, with the practices out.
     expect(ids(all)).toEqual(
@@ -70,26 +71,23 @@ describe("skillsFor", () => {
   });
 
   it("lists one category under its tab, in content order", () => {
-    const counts: [TabId, number][] = [
-      ["language", 12],
-      ["framework", 7],
-      ["library", 10],
-      ["tool", 17],
-    ];
-    for (const [tab, n] of counts) {
+    for (const tab of ["language", "framework", "library", "tool"] as const) {
       const list = skillsFor(tab, staticContent);
-      expect(list, tab).toHaveLength(n);
+      expect(list, tab).toHaveLength(
+        listedSkills((s) => s.category === tab).length,
+      );
       for (const s of list) expect(s.category).toBe(tab);
       expect(ids(list)).toEqual(
         ORDER_BEFORE.filter((id) => skill(id).category === tab),
       );
     }
-    expect(skillsFor("tool", staticContent)[0].id).toBe("git");
-    expect(skillsFor("language", staticContent)[0].id).toBe("python");
   });
 
   it("splits the content: the tabs and the practices cover every skill", () => {
-    const total = 46 + practicesOf(staticContent).length; // All plus the practices
+    // All plus the practices.
+    const total =
+      skillsFor("all", staticContent).length +
+      practicesOf(staticContent).length;
     expect(total).toBe(LENGTH_BEFORE);
     const byTab = ["language", "framework", "library", "tool"].flatMap((t) =>
       ids(skillsFor(t as TabId, staticContent)),

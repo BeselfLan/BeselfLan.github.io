@@ -9,6 +9,7 @@ import {
   tileInitials,
 } from "./entryIcon";
 import { contrast } from "../../../tests/unit/helpers/contrast";
+import { listed } from "../../../tests/unit/helpers/listed";
 
 describe("fnv1a", () => {
   it("matches the published 32-bit test vectors", () => {
@@ -67,9 +68,11 @@ describe("tileColour", () => {
     expect(tileColour("fnaf-project")).toBe("#B23A12");
   });
 
-  it("spreads the nine entries without a drawn icon over 4 colours", () => {
-    expect(plain).toHaveLength(9);
-    expect(new Set(plain.map((e) => tileColour(e.id))).size).toBe(4);
+  it("spreads the entries without a drawn icon over 4 colours or more", () => {
+    expect(plain).toHaveLength(listed((e) => !e.featured).length);
+    expect(
+      new Set(plain.map((e) => tileColour(e.id))).size,
+    ).toBeGreaterThanOrEqual(4);
   });
 });
 
@@ -97,8 +100,10 @@ describe("tileInitials", () => {
 
 describe("hasDrawnIcon", () => {
   it("follows featured, for every entry", () => {
-    expect(entries.length).toBe(23);
+    expect(entries).toHaveLength(listed().length);
     for (const e of entries) expect(hasDrawnIcon(e), e.id).toBe(e.featured);
-    expect(entries.filter(hasDrawnIcon)).toHaveLength(14);
+    expect(entries.filter(hasDrawnIcon)).toHaveLength(
+      listed((e) => e.featured).length,
+    );
   });
 });

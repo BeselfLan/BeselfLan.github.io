@@ -6,6 +6,7 @@ import { WindowIdContext } from "@/os/window/useWindowVisible";
 import projects, { type ProjectsArgs } from "./index";
 import ProjectsApp from "./ProjectsApp";
 import { fakeAppApi } from "../../../tests/unit/helpers/appApi";
+import { listed } from "../../../tests/unit/helpers/listed";
 
 // The component with an api of vi.fn()s and the real content. It renders
 // outside a Screen, as registry.test.ts does, and imports nothing from
@@ -77,22 +78,22 @@ const BEFORE = {
   featured: staticContent.featuredEntries().map((e) => e.id),
 };
 
-const FEATURED = [
-  "gpt2-cpp",
-  "bash-shell",
-  "tetris-asm",
-  "trivia-knockouts",
-  "todo-fullstack",
-  "invoice-creator",
-  "painting-ml",
-  "deadknight",
-  "3d-engine",
-  "competitive-programming",
-  "portfolio-site",
-  "emberhacks",
-  "utmist-ai2",
-  "thornhill-cs-club",
-];
+// Each chip's rule, over the raw records. The counts and places follow.
+const ALL = listed();
+const FEATURED = listed((e) => e.featured);
+const PROJECTS = listed(
+  (e) => e.kind === "project" || e.kind === "competition",
+);
+const HACKATHONS = listed((e) => e.kind === "hackathon");
+const EXPERIENCE = listed((e) => e.kind === "experience");
+const VOLUNTEER = listed((e) => e.kind === "volunteer");
+
+/** "2 items", as the count line words it. */
+const items = (list: string[]) =>
+  `${list.length} item${list.length === 1 ? "" : "s"}`;
+/** "3 / 14": where `id` stands in the ring of `list`. */
+const place = (list: string[], id: string) =>
+  `${list.indexOf(id) + 1} / ${list.length}`;
 
 const chip = (name: string) =>
   within(screen.getByRole("group", { name: "Filter" })).getByRole("button", {
@@ -152,7 +153,7 @@ describe("ProjectsApp", () => {
       Experience: "false",
       Volunteer: "false",
     });
-    expect(count(container)).toBe("14 items");
+    expect(count(container)).toBe(items(FEATURED));
     expect(ids(container)).toEqual(FEATURED);
     expect(container.querySelectorAll("[data-selected]")).toHaveLength(0);
   });
@@ -171,27 +172,26 @@ describe("ProjectsApp", () => {
     const { container } = render(ui(api, {}));
 
     press("Hackathons");
-    expect(count(container)).toBe("2 items");
-    expect(ids(container)).toEqual(["emberhacks", "utmist-ai2"]);
+    expect(count(container)).toBe(items(HACKATHONS));
+    expect(ids(container)).toEqual(HACKATHONS);
     expect(pressed().Hackathons).toBe("true");
     expect(pressed().Featured).toBe("false");
 
     press("Experience");
-    expect(count(container)).toBe("1 item");
-    expect(ids(container)).toEqual(["thornhill-cs-club"]);
+    expect(count(container)).toBe(items(EXPERIENCE));
+    expect(ids(container)).toEqual(EXPERIENCE);
 
     press("Volunteer");
-    expect(count(container)).toBe("3 items");
+    expect(count(container)).toBe(items(VOLUNTEER));
+    expect(ids(container)).toEqual(VOLUNTEER);
 
     press("Projects");
-    expect(count(container)).toBe("17 items");
+    expect(count(container)).toBe(items(PROJECTS));
+    expect(ids(container)).toEqual(PROJECTS);
 
     press("All");
-    expect(count(container)).toBe("23 items");
-    const all = ids(container);
-    expect(all).toHaveLength(23);
-    expect(all[14]).toBe("kortright-volunteer");
-    expect(all[22]).toBe("edu-video-generator");
+    expect(count(container)).toBe(items(ALL));
+    expect(ids(container)).toEqual(ALL);
   });
 
   it("draws an icon for featured entries and a tile for the others", () => {
@@ -206,8 +206,10 @@ describe("ProjectsApp", () => {
     const pong = item(container, "pong");
     expect(pong.querySelector("[data-icon-tile]")?.textContent).toBe("P");
     expect(pong.querySelector("img")).toBeNull();
-    expect(container.querySelectorAll("img")).toHaveLength(14);
-    expect(container.querySelectorAll("[data-icon-tile]")).toHaveLength(9);
+    expect(container.querySelectorAll("img")).toHaveLength(FEATURED.length);
+    expect(container.querySelectorAll("[data-icon-tile]")).toHaveLength(
+      ALL.length - FEATURED.length,
+    );
   });
 
   it("selects the entry that the args name", () => {
@@ -227,7 +229,7 @@ describe("ProjectsApp", () => {
     const { api } = makeApi();
     const { container } = render(ui(api, { filter: "volunteer" }));
     expect(pressed().Volunteer).toBe("true");
-    expect(count(container)).toBe("3 items");
+    expect(count(container)).toBe(items(VOLUNTEER));
   });
 
   it("applies new args when the window is opened again", () => {
@@ -238,7 +240,7 @@ describe("ProjectsApp", () => {
     rerender(ui(api, { item: "emberhacks", filter: "hackathon" }));
     expect(pressed().Hackathons).toBe("true");
     expect(selected(container)).toEqual(["emberhacks"]);
-    expect(ids(container)).toEqual(["emberhacks", "utmist-ai2"]);
+    expect(ids(container)).toEqual(HACKATHONS);
   });
 
   it("keeps the visitor's view while the args are the same object", () => {
@@ -320,7 +322,7 @@ describe("ProjectsApp", () => {
     const { container } = render(ui(api, args));
     press("Projects");
     press("All");
-    expect(ids(container)).toHaveLength(23);
+    expect(ids(container)).toHaveLength(ALL.length);
     expect(staticContent.entries().map((e) => e.id)).toEqual(BEFORE.all);
     expect(staticContent.featuredEntries().map((e) => e.id)).toEqual(
       BEFORE.featured,
@@ -355,18 +357,18 @@ describe("ProjectsApp", () => {
     mocks.isVisible.mockReturnValue(false);
     const { container } = render(ui(api, {}));
     next();
-    expect(index(container)).toBe("2 / 14");
+    expect(index(container)).toBe(`2 / ${FEATURED.length}`);
     expect(vi.getTimerCount()).toBe(0);
   });
 
   it("rebuilds the ring for new args", () => {
     const { api } = makeApi();
     const { container, rerender } = render(ui(api, {}));
-    expect(index(container)).toBe("1 / 14");
+    expect(index(container)).toBe(`1 / ${FEATURED.length}`);
 
     rerender(ui(api, { item: "utmist-ai2" }));
     expect(front(container)).toBe("utmist-ai2");
-    expect(index(container)).toBe("13 / 14");
+    expect(index(container)).toBe(place(FEATURED, "utmist-ai2"));
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -376,31 +378,31 @@ describe("ProjectsApp", () => {
     const { container, rerender } = render(ui(api, first));
     next();
     frames(1000);
-    expect(index(container)).toBe("2 / 14");
+    expect(index(container)).toBe(`2 / ${FEATURED.length}`);
 
     // A key that changes on every render would rebuild the ring at item 1.
     rerender(ui(api, first));
-    expect(index(container)).toBe("2 / 14");
-    expect(front(container)).toBe("bash-shell");
+    expect(index(container)).toBe(`2 / ${FEATURED.length}`);
+    expect(front(container)).toBe(FEATURED[1]);
   });
 
   it("rebuilds the ring for a chip", () => {
     const { api } = makeApi();
     const { container } = render(ui(api, {}));
     press("Hackathons");
-    expect(index(container)).toBe("1 / 2");
-    expect(front(container)).toBe("emberhacks");
+    expect(index(container)).toBe(`1 / ${HACKATHONS.length}`);
+    expect(front(container)).toBe(HACKATHONS[0]);
 
     press("All");
-    expect(index(container)).toBe("1 / 23");
+    expect(index(container)).toBe(`1 / ${ALL.length}`);
     fireEvent.click(item(container, "pong"));
     frames(1000);
-    expect(index(container)).toBe("19 / 23");
+    expect(index(container)).toBe(place(ALL, "pong"));
 
     // The selected entry stays in front, with no animation.
     press("Projects");
     expect(front(container)).toBe("pong");
-    expect(index(container)).toBe("13 / 17");
+    expect(index(container)).toBe(place(PROJECTS, "pong"));
     expect(selected(container)).toEqual(["pong"]);
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -414,7 +416,7 @@ describe("ProjectsApp", () => {
     expect(vi.getTimerCount()).toBe(1);
     press("Hackathons");
     expect(vi.getTimerCount()).toBe(0);
-    expect(index(container)).toBe("1 / 2");
+    expect(index(container)).toBe(`1 / ${HACKATHONS.length}`);
   });
 });
 
@@ -449,15 +451,15 @@ describe("ProjectsApp detail panel", () => {
     );
   });
 
-  it("opens the GPT-2 entry from its link, first in the ring", () => {
+  it("opens the GPT-2 entry from its link, at its place in the ring", () => {
     const args = projects.deepLink!.parse(
       new URLSearchParams("app=projects&item=gpt2-cpp"),
     )!;
     const { api } = makeApi();
     const { container } = render(ui(api, args));
     expect(heading(container)).toBe("GPT-2 Inference in C++");
-    expect(index(container)).toBe("1 / 14");
-    expect(ids(container)[0]).toBe("gpt2-cpp");
+    expect(index(container)).toBe(place(FEATURED, "gpt2-cpp"));
+    expect(ids(container)).toEqual(FEATURED);
     expect(
       [...panel(container)!.querySelectorAll("li")].map((li) => li.textContent),
     ).toEqual([
