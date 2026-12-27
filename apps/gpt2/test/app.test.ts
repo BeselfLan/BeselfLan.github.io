@@ -160,6 +160,7 @@ describe("a stream", () => {
       "cache-control": "no-store, no-transform",
       "x-accel-buffering": "no",
     });
+    expect(headers).not.toHaveProperty("x-powered-by");
     expect(textOf(body)).toBe("The cat sat down now.");
     expect(events(body).filter(([name]) => name !== "text")).toEqual([
       ["state", { state: "waking" }],

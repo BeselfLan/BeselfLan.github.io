@@ -69,6 +69,9 @@ describe("the built service", () => {
         expect(await exit).toEqual([0, null]);
         expect(performance.now() - sent).toBeLessThan(5_000);
         expect(() => process.kill(child, 0)).toThrow("ESRCH");
+        // The reply that was cut off is no failure of GPT-2's.
+        await until(() => out.includes('"ended"'));
+        expect(out).toContain('"ended":"left"');
       } finally {
         service.kill("SIGKILL");
       }

@@ -83,6 +83,7 @@ export function createApp(deps: AppDeps): express.Express {
   const tokenizer = loadTokenizer();
   const line = new Line(WAITING);
   const app = express();
+  app.disable("x-powered-by");
 
   // Nothing of a request is logged: no address, header or text (D10). One
   // line for each reply says how it went.
@@ -178,7 +179,7 @@ export function createApp(deps: AppDeps): express.Express {
     express.json({ limit: "32kb" }),
     check,
     limiter,
-    async (_req, res) => {
+    async (req, res) => {
       // Others came in while the limiter counted.
       const code = notNow();
       if (code) throw refuse(code);
@@ -212,8 +213,9 @@ export function createApp(deps: AppDeps): express.Express {
         events.send("done", done);
         ended = done.reason;
       } catch (error) {
-        // The stream just ends: there is no error event.
-        if (left.signal.aborted) ended = "left";
+        // The stream just ends: there is no error event. On SIGTERM the
+        // program is stopped before the close is heard, so ask the socket too.
+        if (left.signal.aborted || req.socket.destroyed) ended = "left";
         else failure = error instanceof Error ? error.message : String(error);
       } finally {
         if (release) {
