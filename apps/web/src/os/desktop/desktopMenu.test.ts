@@ -109,7 +109,7 @@ describe("desktopMenu", () => {
       expect(state().settings.wallpaper).toBe("aubergine");
     });
 
-    it("nextWallpaper follows the schema and wraps round", () => {
+    it("nextWallpaper follows SETTINGS_OPTIONS and wraps round", () => {
       const options = SETTINGS_OPTIONS.wallpaper;
       for (const [i, id] of options.entries()) {
         expect(nextWallpaper(id)).toBe(options[(i + 1) % options.length]);
