@@ -26,16 +26,6 @@ import type { AnyAppDefinition } from "@/os/apps/types";
 import { CATEGORY_LABEL, KIND_LABEL, SEPARATOR, withYears } from "./labels";
 import { handleOf } from "./url";
 
-/** The group a result belongs to. A competition counts as a project. */
-export type SearchKind =
-  | "project"
-  | "hackathon"
-  | "experience"
-  | "volunteer"
-  | "skill"
-  | "app"
-  | "about";
-
 /** The collection a record came from. */
 export type SearchSource =
   | "entry"
@@ -55,7 +45,6 @@ export interface SearchTarget {
 export interface SearchResult {
   /** `${source}:${id}`. Unique in an index. */
   key: string;
-  kind: SearchKind;
   source: SearchSource;
   /**
    * The entry, skill, app, education or hobby id, or `contact` for the Contact
@@ -90,7 +79,6 @@ export interface SearchOptions {
 /** One searchable record. Callers read `SearchIndex.size` only. */
 export interface IndexedRecord {
   key: string;
-  kind: SearchKind;
   source: SearchSource;
   id: string;
   title: string;
@@ -137,14 +125,6 @@ export const ALIASES: Readonly<Record<string, string>> = Object.freeze({
 
 const GROUP = { skill: 0, entry: 1, app: 2, about: 3 } as const;
 
-const KIND: Readonly<Record<EntryKind, SearchKind>> = {
-  project: "project",
-  competition: "project",
-  hackathon: "hackathon",
-  experience: "experience",
-  volunteer: "volunteer",
-};
-
 // The Projects chip that lists each kind (filters.ts). A competition has no
 // chip of its own, so it sits under Projects. The type fails the build if a
 // chip is not one of the app's filters.
@@ -186,12 +166,9 @@ function aliasesBySkill(): Map<string, string[]> {
   return bySkill;
 }
 
-/** Entries by `order`; entries with the same `order` keep their array order. */
+/** Entries by `order`; `sort` is stable, so equal ones keep their array order. */
 function byOrder(entries: readonly Entry[]): Entry[] {
-  return entries
-    .map((entry, position) => ({ entry, position }))
-    .sort((a, b) => a.entry.order - b.entry.order || a.position - b.position)
-    .map(({ entry }) => entry);
+  return [...entries].sort((a, b) => a.order - b.order);
 }
 
 // Apps the index leaves out, by id. Hello is the developer template (plan 2.4),
@@ -206,14 +183,8 @@ const NOT_INDEXED: ReadonlySet<string> = new Set(["hello"]);
 function indexedApps(apps: readonly SearchApp[]): SearchApp[] {
   const listed = apps.filter((app) => !NOT_INDEXED.has(app.id));
   const docked = listed
-    .map((app, position) => ({ app, position }))
-    .filter(({ app }) => app.dock !== null)
-    .sort(
-      (a, b) =>
-        (a.app.dock?.order ?? 0) - (b.app.dock?.order ?? 0) ||
-        a.position - b.position,
-    )
-    .map(({ app }) => app);
+    .filter((app) => app.dock !== null)
+    .sort((a, b) => (a.dock?.order ?? 0) - (b.dock?.order ?? 0));
   const gridOnly = listed.filter(
     (app) => app.dock === null && app.showInAppGrid,
   );
@@ -230,15 +201,43 @@ export function buildSearchIndex(
   apps: readonly SearchApp[],
 ): SearchIndex {
   const records: IndexedRecord[] = [];
+  // Only entries have tech, a summary, bullets or a `featured` of their own.
+  // `args` has no default: a record without them has no such key.
+  const add = (
+    record: Pick<
+      IndexedRecord,
+      | "source"
+      | "id"
+      | "title"
+      | "detail"
+      | "appId"
+      | "names"
+      | "group"
+      | "order"
+    > &
+      Partial<
+        Pick<
+          IndexedRecord,
+          "args" | "tech" | "summary" | "bullets" | "featured"
+        >
+      >,
+  ) => {
+    records.push({
+      key: `${record.source}:${record.id}`,
+      tech: [],
+      summary: "",
+      bullets: [],
+      featured: false,
+      ...record,
+    });
+  };
   const aliases = aliasesBySkill();
   const skills = content.skills();
   const skillById = new Map(skills.map((s) => [s.id, s] as const));
 
   // Skills.
   skills.forEach((skill, order) => {
-    records.push({
-      key: `skill:${skill.id}`,
-      kind: "skill",
+    add({
       source: "skill",
       id: skill.id,
       title: skill.name,
@@ -250,11 +249,7 @@ export function buildSearchIndex(
         fold(skill.id),
         ...(aliases.get(skill.id) ?? []),
       ],
-      tech: [],
-      summary: "",
-      bullets: [],
       group: GROUP.skill,
-      featured: false,
       order,
     });
   });
@@ -271,9 +266,7 @@ export function buildSearchIndex(
         ...(aliases.get(skill.id) ?? []),
       );
     }
-    records.push({
-      key: `entry:${entry.id}`,
-      kind: KIND[entry.kind],
+    add({
       source: "entry",
       id: entry.id,
       title: entry.title,
@@ -296,20 +289,14 @@ export function buildSearchIndex(
 
   // Apps.
   indexedApps(apps).forEach((app, order) => {
-    records.push({
-      key: `app:${app.id}`,
-      kind: "app",
+    add({
       source: "app",
       id: app.id,
       title: app.name,
       detail: "App",
       appId: app.id,
       names: [fold(app.name), fold(app.id)],
-      tech: [],
-      summary: "",
-      bullets: [],
       group: GROUP.app,
-      featured: false,
       order,
     });
   });
@@ -318,65 +305,45 @@ export function buildSearchIndex(
   // `order` runs on across the four.
   let aboutOrder = 0;
   for (const school of content.education()) {
-    records.push({
-      key: `education:${school.id}`,
-      kind: "about",
+    add({
       source: "education",
       id: school.id,
       title: school.school,
       detail: withYears("Education", school.period),
       appId: "about",
       names: [fold(school.school), fold(school.program), fold(school.id)],
-      tech: [],
-      summary: "",
-      bullets: [],
       group: GROUP.about,
-      featured: false,
       order: aboutOrder++,
     });
   }
   content.certifications().forEach((cert, index) => {
-    records.push({
-      key: `certification:${index}`,
-      kind: "about",
+    add({
       source: "certification",
       id: String(index),
       title: cert.name,
       detail: `Certification${SEPARATOR}${cert.issuer}`,
       appId: "about",
       names: [fold(cert.name)],
-      tech: [],
-      summary: "",
-      bullets: [],
       group: GROUP.about,
-      featured: false,
       order: aboutOrder++,
     });
   });
   for (const hobby of content.hobbies()) {
-    records.push({
-      key: `hobby:${hobby.id}`,
-      kind: "about",
+    add({
       source: "hobby",
       id: hobby.id,
       title: hobby.name,
       detail: withYears("Hobby", hobby.period),
       appId: "about",
       names: [fold(hobby.name), fold(hobby.id)],
-      tech: [],
-      summary: "",
-      bullets: [],
       group: GROUP.about,
-      featured: false,
       order: aboutOrder++,
     });
   }
 
   // Contact, after the hobbies. It has no `args` key: About takes none.
   const profile = content.profile();
-  records.push({
-    key: `contact:${CONTACT_ID}`,
-    kind: "about",
+  add({
     source: "contact",
     id: CONTACT_ID,
     title: CONTACT_TITLE,
@@ -390,11 +357,7 @@ export function buildSearchIndex(
       fold(profile.email),
       fold(handleOf(profile.github)),
     ],
-    tech: [],
-    summary: "",
-    bullets: [],
     group: GROUP.about,
-    featured: false,
     order: aboutOrder++,
   });
 
@@ -454,7 +417,6 @@ function toResult(record: IndexedRecord): SearchResult {
   if (record.args) target.args = { ...record.args };
   return {
     key: record.key,
-    kind: record.kind,
     source: record.source,
     id: record.id,
     title: record.title,

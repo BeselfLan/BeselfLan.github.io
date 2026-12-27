@@ -217,12 +217,11 @@ describe("the limit", () => {
 });
 
 describe("real content: details and targets", () => {
-  // The first result of each query: key, kind, detail and target.
+  // The first result of each query: key, detail and target.
   const rows = [
     [
       "trivia",
       "entry:trivia-knockouts",
-      "project",
       "Project · 2026–present",
       {
         appId: "projects",
@@ -232,7 +231,6 @@ describe("real content: details and targets", () => {
     [
       "competitive programming",
       "entry:competitive-programming",
-      "project",
       "Competition · 2021–present",
       {
         appId: "projects",
@@ -242,7 +240,6 @@ describe("real content: details and targets", () => {
     [
       "emberhacks",
       "entry:emberhacks",
-      "hackathon",
       "Hackathon · 2026",
       {
         appId: "projects",
@@ -252,7 +249,6 @@ describe("real content: details and targets", () => {
     [
       "kortright",
       "entry:kortright-volunteer",
-      "volunteer",
       "Volunteer · 2022–2023",
       {
         appId: "projects",
@@ -262,7 +258,6 @@ describe("real content: details and targets", () => {
     [
       "computer programming club",
       "entry:thornhill-cs-club",
-      "experience",
       "Experience · 2021–2024",
       {
         appId: "projects",
@@ -272,38 +267,23 @@ describe("real content: details and targets", () => {
     [
       "python",
       "skill:python",
-      "skill",
       "Language",
       { appId: "skills", args: { item: "python" } },
     ],
-    ["skills", "app:skills", "app", "App", { appId: "skills" }],
-    [
-      "utm",
-      "education:utm",
-      "about",
-      "Education · 2024–2029",
-      { appId: "about" },
-    ],
+    ["skills", "app:skills", "App", { appId: "skills" }],
+    ["utm", "education:utm", "Education · 2024–2029", { appId: "about" }],
     [
       "bronze cross",
       "certification:1",
-      "about",
       "Certification · Lifesaving Society",
       { appId: "about" },
     ],
-    [
-      "piano",
-      "hobby:piano",
-      "about",
-      "Hobby · 2014–present",
-      { appId: "about" },
-    ],
+    ["piano", "hobby:piano", "Hobby · 2014–present", { appId: "about" }],
   ] as const;
 
-  it.each(rows)("%s", (query, key, kind, detail, target) => {
+  it.each(rows)("%s", (query, key, detail, target) => {
     const first = searchContent(index, query)[0];
     expect(first.key).toBe(key);
-    expect(first.kind).toBe(kind);
     expect(first.detail).toBe(detail);
     expect(first.target).toEqual(target);
   });
@@ -494,6 +474,36 @@ describe("the Terminal app", () => {
   });
 });
 
+describe("equal `order`", () => {
+  it("keeps entries in their array order", () => {
+    const idx = fixtureIndex([
+      entry({ id: "later", title: "Later", order: 2 }),
+      entry({ id: "zz", title: "Zz", order: 1 }),
+      entry({ id: "aa", title: "Aa", order: 1 }),
+    ]);
+    expect(
+      idx.records.filter((r) => r.source === "entry").map((r) => r.id),
+    ).toEqual(["zz", "aa", "later"]);
+  });
+
+  it("keeps dock apps in their list order", () => {
+    const docked = (id: string, order: number): SearchApp => ({
+      id,
+      name: id,
+      dock: { pinned: true, order },
+      showInAppGrid: true,
+    });
+    const idx = fixtureIndex(
+      [],
+      [],
+      [docked("later", 2), docked("zz", 1), docked("aa", 1)],
+    );
+    expect(
+      idx.records.filter((r) => r.source === "app").map((r) => r.id),
+    ).toEqual(["zz", "aa", "later"]);
+  });
+});
+
 describe("the Hello template app", () => {
   it("is in the registry but not in the index", () => {
     // The precondition: without it, the checks below would pass for nothing.
@@ -523,7 +533,6 @@ describe("the Contact record", () => {
     const found = searchContent(index, word);
     expect(found[0].key).toBe("contact:contact");
     expect(found[0].title).toBe("Contact");
-    expect(found[0].kind).toBe("about");
     expect(found[0].detail).toBe("Email, GitHub and LinkedIn");
     expect(found[0].target).toEqual({ appId: "about" });
     expect("args" in found[0].target).toBe(false);

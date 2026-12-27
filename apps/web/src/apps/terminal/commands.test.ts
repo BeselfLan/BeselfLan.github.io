@@ -1369,7 +1369,6 @@ describe("complete (T1: Tab never traps focus)", () => {
 function hit(over: Partial<SearchResult> = {}): SearchResult {
   return {
     key: "skill:python",
-    kind: "skill",
     source: "skill",
     id: "python",
     title: "Python",
@@ -1419,7 +1418,6 @@ describe("open, with a stub search", () => {
   it("opens an entry with its args", async () => {
     const entryHit = hit({
       key: "entry:pong",
-      kind: "project",
       source: "entry",
       id: "pong",
       title: "Pong",
@@ -1440,7 +1438,6 @@ describe("open, with a stub search", () => {
   it("opens About with no args key at all", async () => {
     const aboutHit = hit({
       key: "contact:contact",
-      kind: "about",
       source: "contact",
       id: "contact",
       title: "Contact",
@@ -1572,7 +1569,6 @@ describe("search, with a stub that has one result of each source", () => {
     hit({
       key: "entry:pong",
       source: "entry",
-      kind: "project",
       id: "pong",
       title: "Pong",
       detail: "Project · 2025",
@@ -1588,7 +1584,6 @@ describe("search, with a stub that has one result of each source", () => {
     hit({
       key: "app:projects",
       source: "app",
-      kind: "app",
       id: "projects",
       title: "Projects",
       detail: "App",
@@ -1596,7 +1591,6 @@ describe("search, with a stub that has one result of each source", () => {
     hit({
       key: "education:utm",
       source: "education",
-      kind: "about",
       id: "utm",
       title: "University of Toronto Mississauga",
       detail: "Education · 2024–present",
@@ -1604,7 +1598,6 @@ describe("search, with a stub that has one result of each source", () => {
     hit({
       key: "certification:0",
       source: "certification",
-      kind: "about",
       id: "0",
       title: "Some Certificate",
       detail: "Certification · Someone",
@@ -1612,7 +1605,6 @@ describe("search, with a stub that has one result of each source", () => {
     hit({
       key: "hobby:chess",
       source: "hobby",
-      kind: "about",
       id: "chess",
       title: "Chess",
       detail: "Hobby · 2020–present",
@@ -1620,7 +1612,6 @@ describe("search, with a stub that has one result of each source", () => {
     hit({
       key: "contact:contact",
       source: "contact",
-      kind: "about",
       id: "contact",
       title: "Contact",
       detail: "Email and GitHub",
