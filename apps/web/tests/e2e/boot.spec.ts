@@ -1389,6 +1389,23 @@ test.describe("the power cycle", () => {
     await page.goto("/");
     await inFrame(page, DESKTOP_UP);
     await page.evaluate(record);
+    // When each stage came up. `record` sees a stage up to a frame late, and a
+    // late first frame on GitHub's runner read the 600 ms restart as 542 ms.
+    await page.evaluate(() => {
+      const seen: Record<string, number> = ((
+        window as unknown as { __cameUp: Record<string, number> }
+      ).__cameUp = {});
+      new MutationObserver(() => {
+        const stage = document
+          .querySelector("[data-boot-stage]")
+          ?.getAttribute("data-boot-stage");
+        if (stage) seen[stage] ??= performance.now();
+      }).observe(document.body, {
+        subtree: true,
+        childList: true,
+        attributeFilter: ["data-boot-stage"],
+      });
+    });
 
     await choose(page, "Restart");
     await runUntil(page, DESKTOP_UP);
@@ -1404,7 +1421,11 @@ test.describe("the power cycle", () => {
       "desktop-enter",
       "gone",
     ]);
-    const restarting = lasted(rs, 0);
+    const cameUp = await page.evaluate(
+      () =>
+        (window as unknown as { __cameUp: Record<string, number> }).__cameUp,
+    );
+    const restarting = cameUp["power-on"] - cameUp.restarting;
     expect(restarting).toBeGreaterThanOrEqual(550);
     expect(restarting).toBeLessThanOrEqual(1000);
     expect(
