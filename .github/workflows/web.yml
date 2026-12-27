@@ -3,8 +3,7 @@ name: web
 on:
   pull_request:
   push:
-    # TEMPORARY (#233): the branch is here until the job has been measured.
-    branches: [v2, feat/233-browser-tests-on-github]
+    branches: [v2]
 
 permissions:
   contents: read
