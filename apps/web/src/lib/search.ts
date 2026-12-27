@@ -1,8 +1,8 @@
 // Content search, shared by the top-bar search (#171) and the Terminal (#172).
 //
 // It is a pure module (#169, D1): no React, no DOM, no store and no registry
-// import. Every import below is `import type`, so loading it pulls in only the
-// code in this file. Callers load it with a dynamic `import()`, so neither this
+// import. Its only value imports are labels.ts and url.ts, which have only type
+// imports, so loading it pulls in only these three files. Callers load it with a dynamic `import()`, so neither this
 // file nor the content package it is given sits in the page's first chunk
 // (plan 8.3). The app list comes in as an argument for the same reason: the
 // registry imports React.
@@ -18,26 +18,13 @@
 // shows the email. An entry's bullets match at
 // the lowest rank. The Hello template app is left out.
 
-import type {
-  Entry,
-  EntryKind,
-  EntryPeriod,
-  SkillCategory,
-} from "@beself/content";
+import type { Entry, EntryKind } from "@beself/content";
 import type { ProjectsArgs } from "@/apps/projects";
 import type { SkillsArgs } from "@/apps/skills";
 import type { ContentProvider } from "@/content/provider";
 import type { AnyAppDefinition } from "@/os/apps/types";
-
-/** The group a result belongs to. A competition counts as a project. */
-export type SearchKind =
-  | "project"
-  | "hackathon"
-  | "experience"
-  | "volunteer"
-  | "skill"
-  | "app"
-  | "about";
+import { CATEGORY_LABEL, KIND_LABEL, SEPARATOR, withYears } from "./labels";
+import { handleOf } from "./url";
 
 /** The collection a record came from. */
 export type SearchSource =
@@ -58,7 +45,6 @@ export interface SearchTarget {
 export interface SearchResult {
   /** `${source}:${id}`. Unique in an index. */
   key: string;
-  kind: SearchKind;
   source: SearchSource;
   /**
    * The entry, skill, app, education or hobby id, or `contact` for the Contact
@@ -93,7 +79,6 @@ export interface SearchOptions {
 /** One searchable record. Callers read `SearchIndex.size` only. */
 export interface IndexedRecord {
   key: string;
-  kind: SearchKind;
   source: SearchSource;
   id: string;
   title: string;
@@ -140,22 +125,6 @@ export const ALIASES: Readonly<Record<string, string>> = Object.freeze({
 
 const GROUP = { skill: 0, entry: 1, app: 2, about: 3 } as const;
 
-const KIND: Readonly<Record<EntryKind, SearchKind>> = {
-  project: "project",
-  competition: "project",
-  hackathon: "hackathon",
-  experience: "experience",
-  volunteer: "volunteer",
-};
-
-const KIND_LABEL: Readonly<Record<EntryKind, string>> = {
-  project: "Project",
-  competition: "Competition",
-  hackathon: "Hackathon",
-  experience: "Experience",
-  volunteer: "Volunteer",
-};
-
 // The Projects chip that lists each kind (filters.ts). A competition has no
 // chip of its own, so it sits under Projects. The type fails the build if a
 // chip is not one of the app's filters.
@@ -166,18 +135,6 @@ const CHIP: Readonly<Record<EntryKind, NonNullable<ProjectsArgs["filter"]>>> = {
   experience: "experience",
   volunteer: "volunteer",
 };
-
-// The singular category names of the Skills panel (skills/tabs.ts), repeated
-// because lib imports only types from app folders.
-const CATEGORY_LABEL: Readonly<Record<SkillCategory, string>> = {
-  language: "Language",
-  framework: "Framework",
-  library: "Library",
-  tool: "Tool",
-  practice: "Practice",
-};
-
-const SEPARATOR = " · ";
 
 /**
  * Lower case, no accents, one space between words, no space at the ends. The
@@ -192,44 +149,11 @@ function fold(s: string): string {
     .trim();
 }
 
-/**
- * "2026", "2021–2024" or "2026–present", as in projects/detail.ts
- * `periodLabel` (copied, because lib imports no app code at runtime). Null for
- * an unknown start.
- */
-function years(period: EntryPeriod): string | null {
-  if (period.start === "unknown") return null;
-  const from = period.start.slice(0, 4);
-  if (period.end === undefined) return from;
-  if (period.end === "present") return `${from}–present`;
-  const to = period.end.slice(0, 4);
-  return to === from ? from : `${from}–${to}`;
-}
-
-/**
- * The last non-empty path segment of a profile URL: `BeselfLan` for
- * `https://github.com/BeselfLan`. Copied from about/format.ts `handleOf`,
- * because lib imports no app code at runtime, as `years` is.
- */
-function handleOf(url: string): string {
-  try {
-    const { pathname, hostname } = new URL(url);
-    return pathname.split("/").filter(Boolean).at(-1) ?? hostname;
-  } catch {
-    return url.split("/").filter(Boolean).at(-1) ?? url;
-  }
-}
-
 // The Contact record. Its title and detail never hold the email: a result row
 // shows them, and the email is found by typing it.
 const CONTACT_ID = "contact";
 const CONTACT_TITLE = "Contact";
 const CONTACT_WORDS: readonly string[] = ["contact", "email", "github"];
-
-function detailOf(label: string, period?: EntryPeriod): string {
-  const range = period ? years(period) : null;
-  return range === null ? label : `${label}${SEPARATOR}${range}`;
-}
 
 /** The skill id to its folded aliases. Skills with none are absent. */
 function aliasesBySkill(): Map<string, string[]> {
@@ -242,12 +166,9 @@ function aliasesBySkill(): Map<string, string[]> {
   return bySkill;
 }
 
-/** Entries by `order`; entries with the same `order` keep their array order. */
+/** Entries by `order`; `sort` is stable, so equal ones keep their array order. */
 function byOrder(entries: readonly Entry[]): Entry[] {
-  return entries
-    .map((entry, position) => ({ entry, position }))
-    .sort((a, b) => a.entry.order - b.entry.order || a.position - b.position)
-    .map(({ entry }) => entry);
+  return [...entries].sort((a, b) => a.order - b.order);
 }
 
 // Apps the index leaves out, by id. Hello is the developer template (plan 2.4),
@@ -262,14 +183,8 @@ const NOT_INDEXED: ReadonlySet<string> = new Set(["hello"]);
 function indexedApps(apps: readonly SearchApp[]): SearchApp[] {
   const listed = apps.filter((app) => !NOT_INDEXED.has(app.id));
   const docked = listed
-    .map((app, position) => ({ app, position }))
-    .filter(({ app }) => app.dock !== null)
-    .sort(
-      (a, b) =>
-        (a.app.dock?.order ?? 0) - (b.app.dock?.order ?? 0) ||
-        a.position - b.position,
-    )
-    .map(({ app }) => app);
+    .filter((app) => app.dock !== null)
+    .sort((a, b) => (a.dock?.order ?? 0) - (b.dock?.order ?? 0));
   const gridOnly = listed.filter(
     (app) => app.dock === null && app.showInAppGrid,
   );
@@ -286,15 +201,43 @@ export function buildSearchIndex(
   apps: readonly SearchApp[],
 ): SearchIndex {
   const records: IndexedRecord[] = [];
+  // Only entries have tech, a summary, bullets or a `featured` of their own.
+  // `args` has no default: a record without them has no such key.
+  const add = (
+    record: Pick<
+      IndexedRecord,
+      | "source"
+      | "id"
+      | "title"
+      | "detail"
+      | "appId"
+      | "names"
+      | "group"
+      | "order"
+    > &
+      Partial<
+        Pick<
+          IndexedRecord,
+          "args" | "tech" | "summary" | "bullets" | "featured"
+        >
+      >,
+  ) => {
+    records.push({
+      key: `${record.source}:${record.id}`,
+      tech: [],
+      summary: "",
+      bullets: [],
+      featured: false,
+      ...record,
+    });
+  };
   const aliases = aliasesBySkill();
   const skills = content.skills();
   const skillById = new Map(skills.map((s) => [s.id, s] as const));
 
   // Skills.
   skills.forEach((skill, order) => {
-    records.push({
-      key: `skill:${skill.id}`,
-      kind: "skill",
+    add({
       source: "skill",
       id: skill.id,
       title: skill.name,
@@ -306,11 +249,7 @@ export function buildSearchIndex(
         fold(skill.id),
         ...(aliases.get(skill.id) ?? []),
       ],
-      tech: [],
-      summary: "",
-      bullets: [],
       group: GROUP.skill,
-      featured: false,
       order,
     });
   });
@@ -327,13 +266,11 @@ export function buildSearchIndex(
         ...(aliases.get(skill.id) ?? []),
       );
     }
-    records.push({
-      key: `entry:${entry.id}`,
-      kind: KIND[entry.kind],
+    add({
       source: "entry",
       id: entry.id,
       title: entry.title,
-      detail: detailOf(KIND_LABEL[entry.kind], entry.period),
+      detail: withYears(KIND_LABEL[entry.kind], entry.period),
       appId: "projects",
       args: { item: entry.id, filter: CHIP[entry.kind] },
       names: [
@@ -352,20 +289,14 @@ export function buildSearchIndex(
 
   // Apps.
   indexedApps(apps).forEach((app, order) => {
-    records.push({
-      key: `app:${app.id}`,
-      kind: "app",
+    add({
       source: "app",
       id: app.id,
       title: app.name,
       detail: "App",
       appId: app.id,
       names: [fold(app.name), fold(app.id)],
-      tech: [],
-      summary: "",
-      bullets: [],
       group: GROUP.app,
-      featured: false,
       order,
     });
   });
@@ -374,65 +305,45 @@ export function buildSearchIndex(
   // `order` runs on across the four.
   let aboutOrder = 0;
   for (const school of content.education()) {
-    records.push({
-      key: `education:${school.id}`,
-      kind: "about",
+    add({
       source: "education",
       id: school.id,
       title: school.school,
-      detail: detailOf("Education", school.period),
+      detail: withYears("Education", school.period),
       appId: "about",
       names: [fold(school.school), fold(school.program), fold(school.id)],
-      tech: [],
-      summary: "",
-      bullets: [],
       group: GROUP.about,
-      featured: false,
       order: aboutOrder++,
     });
   }
   content.certifications().forEach((cert, index) => {
-    records.push({
-      key: `certification:${index}`,
-      kind: "about",
+    add({
       source: "certification",
       id: String(index),
       title: cert.name,
       detail: `Certification${SEPARATOR}${cert.issuer}`,
       appId: "about",
       names: [fold(cert.name)],
-      tech: [],
-      summary: "",
-      bullets: [],
       group: GROUP.about,
-      featured: false,
       order: aboutOrder++,
     });
   });
   for (const hobby of content.hobbies()) {
-    records.push({
-      key: `hobby:${hobby.id}`,
-      kind: "about",
+    add({
       source: "hobby",
       id: hobby.id,
       title: hobby.name,
-      detail: detailOf("Hobby", hobby.period),
+      detail: withYears("Hobby", hobby.period),
       appId: "about",
       names: [fold(hobby.name), fold(hobby.id)],
-      tech: [],
-      summary: "",
-      bullets: [],
       group: GROUP.about,
-      featured: false,
       order: aboutOrder++,
     });
   }
 
   // Contact, after the hobbies. It has no `args` key: About takes none.
   const profile = content.profile();
-  records.push({
-    key: `contact:${CONTACT_ID}`,
-    kind: "about",
+  add({
     source: "contact",
     id: CONTACT_ID,
     title: CONTACT_TITLE,
@@ -446,11 +357,7 @@ export function buildSearchIndex(
       fold(profile.email),
       fold(handleOf(profile.github)),
     ],
-    tech: [],
-    summary: "",
-    bullets: [],
     group: GROUP.about,
-    featured: false,
     order: aboutOrder++,
   });
 
@@ -510,7 +417,6 @@ function toResult(record: IndexedRecord): SearchResult {
   if (record.args) target.args = { ...record.args };
   return {
     key: record.key,
-    kind: record.kind,
     source: record.source,
     id: record.id,
     title: record.title,

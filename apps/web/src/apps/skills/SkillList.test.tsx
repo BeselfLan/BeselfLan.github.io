@@ -3,7 +3,8 @@ import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { staticContent } from "@/content/static";
 import { SkillList, type SkillListProps } from "./SkillList";
-import { CATEGORY_LABEL, practicesOf, skillsFor } from "./tabs";
+import { CATEGORY_LABEL } from "@/lib/labels";
+import { practicesOf, skillsFor } from "./tabs";
 
 // The list with the real content: the Tools tab, which lists 17 skills, and the
 // four practices after them.

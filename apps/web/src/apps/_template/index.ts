@@ -1,4 +1,5 @@
 import { lazyApp } from "@/os/apps/lazyApp";
+import { isText, linkParams } from "@/os/apps/linkParams";
 import { defineApp } from "@/os/apps/types";
 
 // The example app (plan 2.4). `npm run new-app <id>` copies this folder. It
@@ -30,13 +31,7 @@ export default defineApp<TemplateArgs>({
   // Downloaded on first use or earlier, with a skeleton until it is there
   // (lazyApp.tsx).
   component: lazyApp(() => import("./TemplateApp")),
-  // `?app=hello&name=Ann` opens the app with { name: "Ann" } (D16). `parse`
-  // reads the URL, `format` writes it back when this window is focused.
-  deepLink: {
-    parse: (params) => {
-      const name = params.get("name");
-      return name ? { name } : {};
-    },
-    format: ({ name }): Record<string, string> => (name ? { name } : {}),
-  },
+  // `?app=hello&name=Ann` opens the app with { name: "Ann" } (D16). Name each
+  // parameter of the link and its check (os/apps/linkParams.ts).
+  deepLink: linkParams<TemplateArgs>({ name: isText }),
 });

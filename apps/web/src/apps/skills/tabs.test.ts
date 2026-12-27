@@ -2,7 +2,6 @@
 import { describe, expect, it } from "vitest";
 import { staticContent } from "@/content/static";
 import {
-  CATEGORY_LABEL,
   DEFAULT_TAB,
   isTabId,
   practicesOf,
@@ -107,18 +106,6 @@ describe("practicesOf", () => {
       "rest-api",
       "oauth-jwt",
     ]);
-  });
-});
-
-describe("CATEGORY_LABEL", () => {
-  it("names each category in the singular", () => {
-    expect(CATEGORY_LABEL).toEqual({
-      language: "Language",
-      framework: "Framework",
-      library: "Library",
-      tool: "Tool",
-      practice: "Practice",
-    });
   });
 });
 

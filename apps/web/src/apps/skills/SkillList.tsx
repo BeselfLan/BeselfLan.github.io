@@ -3,7 +3,7 @@
 import type { Skill } from "@beself/content";
 import { useId } from "react";
 import { SkillIcon } from "./SkillIcon";
-import { CATEGORY_LABEL } from "./tabs";
+import { CATEGORY_LABEL } from "@/lib/labels";
 
 // The list view (plan 6.6): the tab's skills as a grid of cards, then the
 // practices. It is the accessible fallback of the floating stage and the

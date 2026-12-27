@@ -123,7 +123,7 @@ describe("the eager chunk", () => {
     const text = source("index.ts");
     const lines = importLines(text);
     // No side-effect import and no import type slips by the count below.
-    expect(lines).toHaveLength(3);
+    expect(lines).toHaveLength(4);
     const values = [
       ...text.matchAll(
         /^\s*import\s+(?!type\b)[^;]*?\bfrom\s*["']([^"']+)["']/gm,
@@ -132,6 +132,7 @@ describe("the eager chunk", () => {
     expect(values.sort()).toEqual([
       "./tabs",
       "@/os/apps/lazyApp",
+      "@/os/apps/linkParams",
       "@/os/apps/types",
     ]);
     const dynamic = [
