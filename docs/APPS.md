@@ -96,7 +96,7 @@ Hello's, from `apps/web/src/apps/_template/index.ts`.
 | `showInAppGrid`                 | `true`                            | Lists the app in the App Grid, which Activities and Show Applications open.                                                          |
 | `component`                     | `lazyApp(...)` of `./TemplateApp` | `lazyApp(() => import("./TemplateApp"))` from `@/os/apps/lazyApp`. A skeleton shows until the code is there (section 4).             |
 | `defaultArgs`                   | `{}`                              | What a first open without args uses.                                                                                                 |
-| `deepLink`                      | `parse` and `format` on `name`    | Lets `?app=<id>` open the app (section 8).                                                                                           |
+| `deepLink`                      | `linkParams` on `name`            | Lets `?app=<id>` open the app (section 8).                                                                                           |
 | `title`                         | not set                           | `(args) => string`, for a window title that depends on the args. Without it the title is `name`.                                     |
 | `menu`                          | not set                           | For a later top-bar app menu. Nothing reads it yet.                                                                                  |
 | `shortcuts`                     | not set                           | Nothing reads it yet. Use `api.registerShortcut` (section 5).                                                                        |
@@ -224,6 +224,20 @@ The rules are in `apps/web/src/os/apps/deepLink.ts`.
 - `useKernel()` in `apps/web/src/os/apps/kernel.ts` does this once, from
   `page.tsx`. The app does nothing.
 
+`linkParams` from `@/os/apps/linkParams` makes both from one list of the
+link's parameters and a check for each:
+
+```ts
+deepLink: linkParams<SkillsArgs>({ item: isContentId, tab: isTabId }),
+```
+
+`parse` keeps what passes its check, drops the rest and never returns `null`.
+`format` writes the args that are set, in the order of the list. `isContentId`
+takes an id's shape up to 64 characters (not whether it exists), and `isText`
+any text but the empty one. An app's own check is a type guard, such as
+`(value: string) => value is TabId`, kept in a file of the app that has only
+type imports. Every arg must be optional, since a link may carry none.
+
 ## 9. When an app crashes
 
 - Each window has its own error boundary (`apps/web/src/os/apps/AppHost.tsx`).
@@ -289,6 +303,13 @@ This is the set that Hello uses and the other apps may use:
 
 - `@/os/apps/types`: `AppProps`, `AppDefinition`, `defineApp`.
 - `@/os/apps/lazyApp`: `lazyApp`, which makes the definition's `component`.
+- `@/os/apps/linkParams`: `linkParams`, `isContentId` and `isText`, for the
+  definition's `deepLink` (section 8).
+- `@/lib/labels`: `KIND_LABEL`, `CATEGORY_LABEL`, `SEPARATOR`, `years(period)`
+  and `withYears(label, period?)`, the words the search and the Terminal use.
+  `@/lib/url`: `handleOf` and `bareUrl`. Import both from a component or a file
+  it loads, never from `index.ts` or a file `index.ts` imports: they stay out of
+  the first load (ADR-0035).
 - `@/os/ui/Button`: variants `default`, `primary` and `ghost`; `type` defaults
   to `"button"`.
 - `@/os/ui/Chip`: a label. `selected` makes it a toggle, and `onClick` makes it
