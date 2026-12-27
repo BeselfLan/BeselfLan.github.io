@@ -4,7 +4,7 @@
 // it uses only syntax that is erasable (no enum, namespace or parameter
 // property).
 // Usage: node deploy/smoke-gpt2.mts weights <folder>
-//        node deploy/smoke-gpt2.mts <live|down> <port>
+//        node deploy/smoke-gpt2.mts <live|hold|down> <port>
 // Exits 2 on a bad call and 1, with SMOKE GPT2 FAIL: <what>, on a failed check.
 import { mkdirSync } from "node:fs";
 import { request, type IncomingMessage } from "node:http";
@@ -13,9 +13,9 @@ import { writeScriptedModel } from "../apps/gpt2/scripts/tiny-model.ts";
 import { loadTokenizer } from "../apps/gpt2/src/tokenizer.ts";
 
 const [mode, argument] = process.argv.slice(2);
-if (!argument || !["weights", "live", "down"].includes(mode ?? "")) {
+if (!argument || !["weights", "live", "hold", "down"].includes(mode ?? "")) {
   console.error(
-    "usage: node deploy/smoke-gpt2.mts weights <folder> | <live|down> <port>",
+    "usage: node deploy/smoke-gpt2.mts weights <folder> | <live|hold|down> <port>",
   );
   process.exit(2);
 }
@@ -191,6 +191,42 @@ async function live(port: number): Promise<void> {
   console.log(`gpt2: messages left by address: ${counts}`);
 }
 
+// Keeps one reply being written and two waiting until the service goes, so that
+// whenever it is stopped there is a visitor of each kind. Prints "holding" once
+// there is, and ends when every stream has been cut off.
+async function hold(port: number): Promise<void> {
+  let visitors = 0;
+  let waiting = 0;
+  const lane = async () => {
+    // Far more replies than a stop takes to come.
+    for (let i = 0; i < 20; i++) {
+      let done = false;
+      try {
+        const { res } = await post(
+          port,
+          "/api/gpt2/chat",
+          // A new address each time, so none reaches its limit.
+          { "CF-Connecting-IP": `203.0.113.${++visitors}` },
+          { messages: [{ from: "visitor", text: "Hi, how are you today?" }] },
+        );
+        if (res.statusCode !== 200) return;
+        for await (const chunk of res) {
+          const text = String(chunk);
+          if (text.includes('"waiting"') && ++waiting === 2) {
+            console.log("holding");
+          }
+          done ||= text.includes("event: done");
+        }
+      } catch {
+        // The connection was cut, which is what is waited for.
+      }
+      if (!done) return;
+    }
+    throw new Error("the service was not stopped");
+  };
+  await Promise.all([lane(), lane(), lane()]);
+}
+
 // Without the service: the contract's words, at once.
 async function down(port: number): Promise<void> {
   for (const path of ["/api/gpt2/wake", "/api/gpt2/chat"]) {
@@ -213,7 +249,9 @@ async function down(port: number): Promise<void> {
 
 async function main(): Promise<void> {
   if (mode === "weights") return weights(argument!);
-  await (mode === "live" ? live : down)(Number(argument));
+  await { live, hold, down }[mode as "live" | "hold" | "down"](
+    Number(argument),
+  );
 }
 
 main().catch((error: unknown) => {

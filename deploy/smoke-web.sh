@@ -6,9 +6,10 @@
 # API, that the policy lets the Browser app show its sites (stand-ins: no real
 # site is contacted) and nothing else, that the worker of GPT-2 Chat's race runs, that a tiny
 # model's reply streams from GPT-2's service through both Caddys and stops when
-# the visitor leaves, that the service is shut in and the site is fine without
-# it, that the site stays up and shows "Demo offline" once the API is stopped,
-# and that tearing the project down leaves nothing of it behind. Prints
+# the visitor leaves, that the service is shut in, stops at once with visitors
+# in line, and that the site is fine without it, that the site stays up and
+# shows "Demo offline" once the API is stopped, and that tearing the project
+# down leaves nothing of it behind. Prints
 # SMOKE_WEB_OK.
 # Needs docker (with compose), curl, node and `npm ci` (for Playwright's
 # Chromium). It uses only its own project and one port on 127.0.0.1 (at least
@@ -264,7 +265,28 @@ node "$root/deploy/smoke-browser.mts" online "$site" "$api" >"$work/browser-onli
 # 7a. Stop GPT-2's service: the site does not notice, its path says so at once,
 # and the site still starts.
 before=$(docker inspect -f '{{.State.StartedAt}} {{.RestartCount}}' "$web")
+# Stopped with one reply being written and others waiting, it ends at once, not
+# after Docker's 10 s, and cuts each of them off as left.
+node "$root/deploy/smoke-gpt2.mts" hold "$port" >"$work/hold.log" 2>&1 &
+holder=$!
+for _ in {1..100}; do
+  grep -q holding "$work/hold.log" && break
+  sleep 0.1
+done
+grep -q holding "$work/hold.log" || fail "no full line at GPT-2's service: $(cat "$work/hold.log")"
+before_stop=$(compose logs --no-log-prefix gpt2 | grep -c '"ended":"left"' || true)
+started=$(date +%s%N)
 compose stop gpt2 >/dev/null || fail "could not stop GPT-2's service"
+ms=$((($(date +%s%N) - started) / 1000000))
+echo "gpt2: stopped in $ms ms with a reply being written and others waiting"
+((ms < 5000)) || fail "GPT-2's service took $ms ms to stop"
+[[ $(docker inspect -f '{{.State.ExitCode}}' "$gpt2") == 0 ]] || fail "GPT-2's service did not end by itself"
+wait "$holder" || fail "$(cat "$work/hold.log")"
+log=$(compose logs --no-log-prefix gpt2)
+cut=$(grep -F '"ended":"left"' <<<"$log" | tail -n +$((before_stop + 1)) || true)
+grep -q '"written":0,' <<<"$cut" || fail "no waiting visitor was cut off: $cut"
+grep -q '"written":[1-9]' <<<"$cut" || fail "no reply was cut off while being written: $cut"
+if grep -qF '"ended":"failed"' <<<"$log"; then fail "the stop made a reply fail"; fi
 node "$root/deploy/smoke-gpt2.mts" down "$port" || fail "the site without GPT-2's service"
 [[ $(get without br /) == 200 ]] || fail "the site went down with GPT-2's service"
 node "$root/deploy/smoke-browser.mts" no-gpt2 "$site" "$api" >"$work/browser-no-gpt2.log" 2>&1 \

@@ -530,13 +530,15 @@ deploy/bootstrap-check.sh
 - `deploy/smoke-web.sh` builds the API and site images and tests topology (b) with a browser. It opens every site in the Browser app as a stand-in page, so it contacts no real site, and runs the race of the two GPT-2 loops. It fails if the policy blocks either. It also checks the encodings: scripts arrive as `br`, gzip or plain bytes as the client asks, with the same bytes and headers, and a `.br` copy asked for by name is a 404. It also needs `npm ci` first (for Playwright's Chromium), and prints `SMOKE_WEB_OK`.
 - `deploy/bootstrap-check.sh` uses no Compose project and no port. It runs `deploy/vps-bootstrap.sh` in throwaway `ubuntu:24.04` containers (`docker run --rm`) with no network, pulls that image once, and prints `BOOTSTRAP_OK`. It builds none of your images.
 
-`deploy/smoke-web.sh` also builds GPT-2 Chat's image (`beselfos-gpt2:local`) and runs it with a tiny model of its own, so it needs no weights. Through both Caddys it checks that a reply streams in pieces and unencoded, that two addresses have a count each, that leaving stops the reply, that the container is shut in, and that the site answers and starts with the service stopped. The browser gets a reply in the chat window, and with the service stopped finds it saying so.
+`deploy/smoke-web.sh` also builds GPT-2 Chat's image (`beselfos-gpt2:local`) and runs it with a tiny model of its own, so it needs no weights. Through both Caddys it checks that a reply streams in pieces and unencoded, that two addresses have a count each, that leaving stops the reply, that the container is shut in and stops at once with visitors in line, and that the site answers and starts with the service stopped. The browser gets a reply in the chat window, and with the service stopped finds it saying so.
 
 ## 16. GPT-2 Chat
 
-The chat in the GPT-2 window has a backend of its own (`apps/gpt2/README.md`). It is optional and runs beside (b): the site's Caddy passes `/api/gpt2/*` to it, so there is no DNS record, no CORS and no change to the host's Caddy. Without it the site works as before, and the chat window says that GPT-2 is not running. The container publishes no port, has no way to the internet, has a read-only file system, and is limited to 900 MB and 1.5 processors. It loads the model when someone asks, and unloads it after 10 idle minutes.
+The chat in the GPT-2 window has a backend of its own (`apps/gpt2/README.md`). It is optional and runs beside (b): the site's Caddy passes `/api/gpt2/*` to it, so there is no DNS record, no CORS and no change to the host's Caddy. Without it the site works as before, and the chat window says that GPT-2 is not running. The container publishes no port, has no way to the internet, has a read-only file system, and is limited to 900 MB and 1.5 processors, with at most 30 MB of log. It loads the model when someone asks, and unloads it after 10 idle minutes.
 
 The route is part of the **site image**, so build and deploy a site image from a commit that has it (section 6).
+
+**On a host where the API is not deployed, never run a bare `docker compose up`** (section 7, "Site first, API later"): it would try to start the API. That holds for every section of this page. Name the services, as the commands here do: `web`, `gpt2`.
 
 ### Weights
 
@@ -573,7 +575,7 @@ cd /srv/beselfos && docker compose up -d --wait web gpt2
 docker compose ps
 ```
 
-Name the two services, as here: where the API is not deployed yet (section 7, "Site first, API later"), a bare `up` would try to start it. The first time, this recreates the site's container, which joins the new network: a gap of seconds. **Check:** `gpt2` is `healthy`, and section 12, step 8, passes.
+The first time, this recreates the site's container, which joins the new network: a gap of seconds. **Check:** `gpt2` is `healthy`, and section 12, step 8, passes.
 
 ### Update and roll back
 
