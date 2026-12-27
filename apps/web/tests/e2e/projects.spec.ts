@@ -58,10 +58,9 @@ test("a deep link opens Projects on Featured", async ({ page }) => {
     "gpt2-cpp",
   );
   await expect(win(page).locator("[data-selected]")).toHaveCount(0);
-});
 
-test("every icon loads", async ({ page }) => {
-  await openProjects(page);
+  // Every icon loads. The error guard fails on a console error or an /icons/
+  // response of 400 or more, so a file that is missing fails twice.
   const images = win(page).locator("img");
   await expect(images).toHaveCount(14);
   await expect
@@ -75,8 +74,6 @@ test("every icon loads", async ({ page }) => {
       ),
     )
     .toBe(true);
-  // The error guard fails on a console error or an /icons/ response of 400 or
-  // more, so a file that is missing fails twice.
 });
 
 test("the chips filter the entries", async ({ page }) => {
@@ -101,17 +98,6 @@ test("the chips filter the entries", async ({ page }) => {
   // Fourteen drawn icons stay, and nine entries have a tile.
   await expect(win(page).locator("img")).toHaveCount(14);
   await expect(win(page).locator("[data-icon-tile]")).toHaveCount(9);
-});
-
-test("an item link selects it", async ({ page }) => {
-  await openProjects(page, "&item=pong");
-  // Pong is not featured, so the view switches to All.
-  await expect(chip(page, "All")).toHaveAttribute("aria-pressed", "true");
-  await expect(win(page).locator("[data-selected]")).toHaveCount(1);
-  await expect(win(page).locator("[data-selected]")).toHaveAttribute(
-    "data-entry-id",
-    "pong",
-  );
 });
 
 // The ring (#94). Client px are compared with client px only: the screen is
@@ -217,6 +203,11 @@ test("a link to an item brings it to the front", async ({ page }) => {
   await expect(indicator(page)).toHaveText(/^3 \/ 14\b/);
   await expect(inFront(page)).toHaveAttribute("data-entry-id", "tetris-asm");
   await expect(entry(page, "tetris-asm")).toHaveAttribute("data-selected", "");
+  // Before the desktop moves focus into a window, focus is on the page; after
+  // it, on the window's title bar. Either way it is outside the app, and the
+  // panel takes it.
+  await expect(panel(page)).toBeVisible();
+  await expect(panel(page)).toBeFocused();
 });
 
 test("a link to an item that is not featured opens All at that item", async ({
@@ -227,6 +218,7 @@ test("a link to an item that is not featured opens All at that item", async ({
   await expect(indicator(page)).toHaveText(/^19 \/ 23\b/);
   await expect(inFront(page)).toHaveAttribute("data-entry-id", "pong");
   await expect(entry(page, "pong")).toHaveAttribute("data-selected", "");
+  await expect(win(page).locator("[data-selected]")).toHaveCount(1);
 });
 
 test("reduced motion jumps instead of turning", async ({ page }) => {
@@ -559,28 +551,6 @@ test("a link to an item lands with the panel open, and the X and Esc close it", 
   await expect(win(page)).toBeVisible();
 });
 
-test("Play opens a window whose title contains Demo, and it closes", async ({
-  page,
-}) => {
-  await routeManifest(page, FIXTURE_MANIFEST);
-  await openProjects(page, "&item=deadknight");
-
-  // "ready" means the static provider fetched the manifest, parsed it and found
-  // the entry in a real browser.
-  await expect(play(page)).toHaveAttribute("data-media", "ready", {
-    timeout: 15_000,
-  });
-  await expect(play(page)).toBeEnabled();
-  await play(page).click();
-
-  const player = page.locator('[data-window-id="video-player:deadknight"]');
-  await expect(player).toBeVisible({ timeout: 15_000 });
-  await expect(player.locator("[data-titlebar] h2")).toContainText("Demo");
-
-  await player.getByRole("button", { name: "Close", exact: true }).click();
-  await expect(player).toHaveCount(0);
-});
-
 test("Play says Demo offline when the media is unavailable @dev", async ({
   page,
 }) => {
@@ -707,9 +677,12 @@ test("the demo window is titled after the entry, with minimise and close, and sh
 }) => {
   await routeManifest(page, FIXTURE_MANIFEST);
   await openProjects(page, "&item=deadknight");
+  // "ready" means the static provider fetched the manifest, parsed it and found
+  // the entry in a real browser.
   await expect(play(page)).toHaveAttribute("data-media", "ready", {
     timeout: 15_000,
   });
+  await expect(play(page)).toBeEnabled();
   await play(page).click();
 
   const demo = player(page, "deadknight");
@@ -743,6 +716,9 @@ test("the demo window is titled after the entry, with minimise and close, and sh
   await expect(
     failed.getByRole("button", { name: "Retry", exact: true }),
   ).toBeVisible();
+
+  await demo.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(demo).toHaveCount(0);
 });
 
 test("one window per demo, and two demos side by side @dev", async ({
@@ -813,17 +789,6 @@ test("a click that does not focus still lets Escape close the panel", async ({
   await page.keyboard.press("Escape");
   await expect(panel(page)).toHaveCount(0);
   await expect(inFront(page)).toBeFocused();
-});
-
-test("a deep link to an item starts with focus in the panel", async ({
-  page,
-}) => {
-  // Before the desktop moves focus into a window, focus is on the page; after
-  // it, on the window's title bar. Either way it is outside the app, and the
-  // panel takes it.
-  await openProjects(page, "&item=tetris-asm");
-  await expect(panel(page)).toBeVisible();
-  await expect(panel(page)).toBeFocused();
 });
 
 test("the keyboard reaches the offline Play", async ({ page }) => {

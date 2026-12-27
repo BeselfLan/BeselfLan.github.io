@@ -19,6 +19,15 @@ import { expectNoSeriousAxe } from "./axe";
 // from there too.
 const { profile } = content;
 
+// The window that holds keyboard focus, or null.
+const focusedWindowId = (page: Page) =>
+  page.evaluate(
+    () =>
+      document.activeElement
+        ?.closest("[data-window-id]")
+        ?.getAttribute("data-window-id") ?? null,
+  );
+
 const dock = (page: Page) => page.locator("[data-dock]");
 const dockIcon = (page: Page, id: string) =>
   page.locator(`[data-dock-app="${id}"]`);
@@ -356,6 +365,8 @@ test.describe("the App Grid", () => {
     const win = page.locator('[data-window-id="skills"]');
     await expect(win).toBeVisible();
     await expect(win).toHaveAttribute("data-focused", "");
+    // The grid gives focus back to Activities as it closes; the window wins.
+    await expect.poll(() => focusedWindowId(page)).toBe("skills");
   });
 
   test("Show Applications opens the grid below the top bar; Esc and Super close it", async ({
@@ -566,14 +577,6 @@ test.describe("the keyboard", () => {
   const strip = (page: Page) => page.locator("[data-alt-tab]");
   const selected = (page: Page) =>
     strip(page).getByRole("option", { selected: true });
-  // The window that holds keyboard focus, or null.
-  const focusedWindowId = (page: Page) =>
-    page.evaluate(
-      () =>
-        document.activeElement
-          ?.closest("[data-window-id]")
-          ?.getAttribute("data-window-id") ?? null,
-    );
   const blurActive = (page: Page) =>
     page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   // Which part of the desktop holds focus: the bar, the dock, the Start here
@@ -722,6 +725,8 @@ test.describe("the keyboard", () => {
     await expect(projects).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(frame(page, "projects")).toBeVisible({ timeout: 15_000 });
+    // Not left on the dock icon, which a desktop without the hook would do.
+    await expect.poll(() => focusedWindowId(page)).toBe("projects");
   });
 
   test("Hide from the keyboard hands focus to Show Applications", async ({
@@ -799,38 +804,6 @@ test.describe("the keyboard", () => {
   // Focus follows the window (#146): opening, restoring or choosing a window
   // puts keyboard focus inside it, and closing the one that has it hands focus
   // on.
-
-  test("Enter on a dock icon puts focus in the new window", async ({
-    page,
-  }) => {
-    await openDesktop(page);
-    await blurActive(page);
-
-    const projects = dockIcon(page, "projects");
-    for (let i = 0; i < 20; i++) {
-      await page.keyboard.press("Tab");
-      if (await isFocused(projects)) break;
-    }
-    await expect(projects).toBeFocused();
-    await page.keyboard.press("Enter");
-    await expect(frame(page, "projects")).toBeVisible({ timeout: 15_000 });
-    // Not left on the dock icon, which a desktop without the hook would do.
-    await expect.poll(() => focusedWindowId(page)).toBe("projects");
-  });
-
-  test("a launch from the App Grid focuses the window", async ({ page }) => {
-    await openDesktop(page);
-    await page.getByRole("button", { name: "Activities" }).click();
-    await expect(page.locator('[data-app-grid-tile="projects"]')).toBeFocused();
-    // Projects, Skills, About: two arrows reach About.
-    await page.keyboard.press("ArrowRight");
-    await page.keyboard.press("ArrowRight");
-    await expect(page.locator('[data-app-grid-tile="about"]')).toBeFocused();
-    await page.keyboard.press("Enter");
-    await expect(frame(page, "about")).toBeVisible({ timeout: 15_000 });
-    // The grid gives focus back to Activities as it closes; the window wins.
-    await expect.poll(() => focusedWindowId(page)).toBe("about");
-  });
 
   test("a deep link starts with focus in its window", async ({ page }) => {
     await openDesktop(page, { path: "/?app=about" });
@@ -1520,43 +1493,47 @@ test.describe("the top-bar search", () => {
     await expect(field(page)).toHaveValue("");
   });
 
-  test("/ closes the App Grid and focuses the field", async ({ page }) => {
-    await openDesktop(page);
-    await page.getByRole("button", { name: "Activities" }).click();
-    const grid = page.getByRole("dialog", { name: "Applications" });
-    await expect(grid).toBeVisible();
-    await expect(page.locator('[data-app-grid-tile="projects"]')).toBeFocused();
-
-    await page.keyboard.press("/");
-    await expect(grid).toBeHidden();
-    await expect(field(page)).toBeFocused();
-    await expect(field(page)).toHaveValue("");
-  });
-
-  test("a click on it closes the App Grid and keeps the focus", async ({
+  test("/, a click and Ctrl+K leave the App Grid and the calendar for the field", async ({
     page,
   }) => {
     await openDesktop(page);
-    await page.getByRole("button", { name: "Activities" }).click();
+    const activities = page.getByRole("button", { name: "Activities" });
     const grid = page.getByRole("dialog", { name: "Applications" });
-    await expect(grid).toBeVisible();
+    const tile = page.locator('[data-app-grid-tile="projects"]');
 
-    await field(page).click();
-    await expect(grid).toBeHidden();
-    await expect(field(page)).toBeFocused();
-  });
+    await test.step("/ closes the App Grid and focuses the field", async () => {
+      await activities.click();
+      await expect(grid).toBeVisible();
+      await expect(tile).toBeFocused();
 
-  test("Ctrl+K closes the calendar and focuses the field", async ({ page }) => {
-    await openDesktop(page);
-    await bar(page).locator("[data-clock]").click();
-    const calendar = page.getByRole("dialog", {
-      name: "Calendar and notifications",
+      await page.keyboard.press("/");
+      await expect(grid).toBeHidden();
+      await expect(field(page)).toBeFocused();
+      await expect(field(page)).toHaveValue("");
     });
-    await expect(calendar).toBeVisible();
 
-    await page.keyboard.press("Control+k");
-    await expect(calendar).toHaveCount(0);
-    await expect(field(page)).toBeFocused();
+    await test.step("a click on it closes the App Grid and keeps the focus", async () => {
+      await activities.click();
+      await expect(grid).toBeVisible();
+      await expect(tile).toBeFocused();
+
+      await field(page).click();
+      await expect(grid).toBeHidden();
+      await expect(field(page)).toBeFocused();
+    });
+
+    await test.step("Ctrl+K closes the calendar and focuses the field", async () => {
+      await bar(page).locator("[data-clock]").click();
+      const calendar = page.getByRole("dialog", {
+        name: "Calendar and notifications",
+      });
+      await expect(calendar).toBeVisible();
+      await expect(field(page)).not.toBeFocused();
+
+      await page.keyboard.press("Control+k");
+      await expect(calendar).toHaveCount(0);
+      await expect(field(page)).toBeFocused();
+    });
   });
 
   test.describe("at 1440x900 with reduced motion", () => {
