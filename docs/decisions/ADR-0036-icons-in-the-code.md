@@ -17,9 +17,11 @@ open.
    `next.config.ts` has a rule that reads `?raw` as text. The files stay, and a
    new icon is still "put the file in the folder".
 2. **`os/ui/SvgIcon` draws the text into the page.** It is put in as HTML, so it
-   must be the repository's own. `icons.test.ts` bans scripts, `on...`
-   attributes, styles, classes and outside links. Ids get `useId` added, so two
-   pictures never share one.
+   must be the repository's own. `icons.test.ts` lists the elements and
+   attributes an icon may use, shapes, gradients and clips, and lets `href` and
+   `url()` point only into the file. So an icon cannot run, load or cover
+   anything. A name joins the lists only if it can do none of the three. Ids
+   get `useId` added, so two pictures never share one.
 3. **Projects and the Browser's start page use it.** Without it the Browser
    would ask for files that Projects no longer leaves in the cache. An address
    with no SVG in the code is an `<img>`, as before.
@@ -50,8 +52,8 @@ so it is 17 to 34 ms behind a second open and the 30 ms of #230 are not met in
 every run. No file is waited for any more. What is left is the first drawing of
 the app, after which the window still fades in.
 
-`data:` was to be taken if it came within 10 ms of the drawn version in both figures on the
-phone. It did not.
+`data:` was to be taken if it came within 10 ms of the drawn version in both
+figures on the phone. It did not.
 
 ## Consequences
 

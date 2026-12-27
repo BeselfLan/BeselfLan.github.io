@@ -116,8 +116,58 @@ describe("entry icon files", () => {
   });
 });
 
-// The icons are drawn into the page (ADR-0036), so nothing in one may run, load
-// or take on the site's own styles: hence no script, `on...`, style or class.
+// The icons are drawn into the page (ADR-0036), so this is what keeps one from
+// running, loading or covering anything: it may hold only what is listed here.
+// A list can grow by a name that can do none of the three.
+const ELEMENTS = new Set([
+  ...["svg", "g", "rect", "circle", "path", "use"],
+  ...["defs", "linearGradient", "radialGradient", "stop", "clipPath"],
+]);
+const ATTRIBUTES = new Set([
+  ...["xmlns", "viewBox", "width", "height", "x", "y", "cx", "cy", "r", "rx"],
+  ...["d", "transform", "fill", "stroke", "stroke-width", "stroke-dasharray"],
+  ...["stroke-linecap", "stroke-linejoin"],
+  // Gradients, clips and `use`.
+  ...["id", "href", "offset", "stop-color", "stop-opacity", "x1", "y1", "x2"],
+  ...["y2", "fx", "fy", "gradientUnits", "gradientTransform", "spreadMethod"],
+  ...["clip-path", "clipPathUnits"],
+]);
+
+/** What makes an icon unfit to be part of the page, [] when nothing does. */
+function unsafe(text: string): string[] {
+  const problems: string[] = [];
+  if (!text.startsWith("<svg")) problems.push("does not start with <svg");
+  // A comment, CDATA, a DOCTYPE or `<?...`: the page's HTML parser can read
+  // elements in one where the XML parser below sees none.
+  if (/<[!?]/.test(text)) problems.push("holds <! or <?");
+  if (text.includes("currentColor")) problems.push("holds currentColor");
+  const notXml = parseProblem(text);
+  if (notXml) return [...problems, notXml];
+  const doc = new DOMParser().parseFromString(text, "image/svg+xml");
+  const hint = "is not listed; list it only if it cannot run, load or cover";
+  for (const el of Array.from(doc.querySelectorAll("*"))) {
+    // The names as written, with any prefix: the HTML parser knows no prefix.
+    if (!ELEMENTS.has(el.nodeName)) {
+      problems.push(`element <${el.nodeName}> ${hint}`);
+    }
+    for (const { name, value } of Array.from(el.attributes)) {
+      if (!ATTRIBUTES.has(name)) problems.push(`attribute ${name} ${hint}`);
+      if (name === "href" && !value.startsWith("#")) {
+        problems.push(`href links out: ${value}`);
+      }
+      // A backslash could spell `url` as an escape.
+      if (/url\(\s*(?!\s|["']?#)|\\/i.test(value)) {
+        problems.push(`${name} loads from outside: ${value}`);
+      }
+    }
+  }
+  return problems;
+}
+
+/** An icon made of `body`, for a test of the rules above. */
+const made = (body: string, root = "") =>
+  `<svg xmlns="http://www.w3.org/2000/svg"${root}>${body}</svg>`;
+
 describe("icon files are safe and small", () => {
   it("covers every file in the folder", () => {
     expect(svgFiles.length).toBeGreaterThanOrEqual(
@@ -127,7 +177,7 @@ describe("icon files are safe and small", () => {
 
   it.each(svgFiles)("%s", (file) => {
     const text = read(file);
-    expect(text.startsWith("<svg")).toBe(true);
+    expect(unsafe(text), file).toEqual([]);
     // On the root element, not anywhere in the text: the tile rect also has
     // a width and a height.
     const root = new DOMParser().parseFromString(
@@ -140,33 +190,46 @@ describe("icon files are safe and small", () => {
     expect(root.getAttribute("width")).toBe("96");
     expect(root.getAttribute("height")).toBe("96");
     expect(statSync(`${iconsDir}${file}`).size).toBeLessThanOrEqual(2048);
+  });
 
-    for (const banned of [
-      "<?xml",
-      "<!--",
-      "<text",
-      "<tspan",
-      "<script",
-      "<style",
-      "<foreignObject",
-      "<image",
-      "<title",
-      "<desc",
-      "<metadata",
-      "<a ",
-      "xmlns:",
-      "currentColor",
-      "class=",
-    ]) {
-      expect(text, `${file} holds ${banned}`).not.toContain(banned);
-    }
-    expect(text).not.toMatch(/\son[a-zA-Z]+\s*=/);
-    for (const m of text.matchAll(/href\s*=\s*["']([^"']*)["']/g)) {
-      expect(m[1], `${file} links out`).toMatch(/^#/);
-    }
-    for (const m of text.matchAll(/url\(\s*["']?([^)"']*)/g)) {
-      expect(m[1], `${file} loads from outside`).toMatch(/^#/);
-    }
+  const OUT = "https://example.test/x.svg";
+  it.each([
+    [
+      "a link that sets its href",
+      made(`<a><set attributeName="href" to="javascript:alert(1)"/></a>`),
+      "element <set>",
+    ],
+    [
+      "a use that animates its href",
+      made(`<use href="#a"><animate attributeName="href" to="${OUT}"/></use>`),
+      "element <animate>",
+    ],
+    ["an HTML image", made(`<img src="${OUT}"/>`), "element <img>"],
+    [
+      "a style that covers the page",
+      made(`<rect style="position:fixed"/>`),
+      "attribute style",
+    ],
+    ["a handler", made(`<rect onclick="alert(1)"/>`), "attribute onclick"],
+    ["a foreignObject", made("<foreignObject/>"), "element <foreignObject>"],
+    [
+      "a prefixed href",
+      made(`<use xmlns:x="http://www.w3.org/1999/xlink" x:href="${OUT}"/>`),
+      "attribute x:href",
+    ],
+    ["an href to outside", made(`<use href="${OUT}"/>`), "links out"],
+    ["a fill from outside", made(`<rect fill="URL(${OUT}#a)"/>`), "outside"],
+    ["a hidden element", made(`<?a ><img src="x"?>`), "<! or <?"],
+  ])("refuses %s", (_, text, why) => {
+    expect(unsafe(text).join("\n")).toContain(why);
+  });
+
+  it("accepts a gradient, a clip and a use of its own", () => {
+    const body =
+      '<defs><linearGradient id="a" x1="0" x2="1"><stop offset="0" stop-color="#000000"/></linearGradient>' +
+      '<clipPath id="b"><circle r="9"/></clipPath><path id="c" d="M0 0h9"/></defs>' +
+      '<g clip-path="url(#b)"><rect fill="url(#a)"/><use href="#c"/></g>';
+    expect(unsafe(made(body))).toEqual([]);
   });
 });
 
