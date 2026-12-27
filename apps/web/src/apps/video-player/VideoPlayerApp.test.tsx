@@ -21,6 +21,7 @@ import type { MediaProvider, ResolvedMedia } from "@/media/provider";
 import type { AppApi } from "@/os/apps/types";
 import type { VideoPlayerArgs } from "./index";
 import VideoPlayerApp from "./VideoPlayerApp";
+import { fakeAppApi } from "../../../tests/unit/helpers/appApi";
 
 // The component with an api of vi.fn()s and the real content. It renders
 // outside a Screen, as registry.test.ts does. jsdom implements neither pause,
@@ -64,16 +65,6 @@ const FIXTURE: ResolvedMedia = {
   durationMs: 5000,
 };
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 // A few microtasks inside act(): the resolve runs one microtask late.
 const flush = () =>
   act(async () => {
@@ -83,34 +74,12 @@ const flush = () =>
 function makeApi(
   resolve: MediaProvider["resolve"] = () => Promise.resolve(FIXTURE),
 ) {
-  let visible: (v: boolean) => void = () => {};
-  const unsubscribe = vi.fn();
-  const media = { resolve: vi.fn(resolve), status: vi.fn(() => "online") };
-  const subscribeVisible = vi.fn((cb: (v: boolean) => void) => {
-    visible = cb;
-    return unsubscribe;
-  });
-  const api = {
-    close: vi.fn(),
-    minimize: vi.fn(),
-    focus: vi.fn(),
-    setTitle: vi.fn(),
-    openApp: vi.fn(),
-    notify: vi.fn(),
-    isVisible: vi.fn(() => true),
-    subscribeVisible,
-    bounds: vi.fn(() => ({ width: 880, height: 500 })),
-    registerShortcut: vi.fn(() => () => {}),
-    content: staticContent,
-    media,
-  } as unknown as AppApi;
-  return {
-    api,
-    media,
-    unsubscribe,
-    subscribeVisible,
-    setVisible: (v: boolean) => visible(v),
+  const media = {
+    resolve: vi.fn(resolve),
+    status: vi.fn(() => "online" as const),
   };
+  const made = fakeAppApi({ media });
+  return { ...made, media, subscribeVisible: made.mocks.subscribeVisible };
 }
 
 const DEADKNIGHT: VideoPlayerArgs = {
@@ -150,7 +119,7 @@ async function ready(
 
 describe("the states", () => {
   it("loading while the media resolves", async () => {
-    const pending = deferred<ResolvedMedia | null>();
+    const pending = Promise.withResolvers<ResolvedMedia | null>();
     const { api } = makeApi(() => pending.promise);
     render(ui(api));
     await flush();
@@ -166,7 +135,7 @@ describe("the states", () => {
   });
 
   it("one status region from the first render", async () => {
-    const pending = deferred<ResolvedMedia | null>();
+    const pending = Promise.withResolvers<ResolvedMedia | null>();
     const { api } = makeApi(() => pending.promise);
     render(ui(api));
 
@@ -298,7 +267,7 @@ describe("the states", () => {
 
 describe("Demo offline", () => {
   it("Demo offline, then Retry", async () => {
-    const second = deferred<ResolvedMedia | null>();
+    const second = Promise.withResolvers<ResolvedMedia | null>();
     const { api, media } = makeApi();
     media.resolve
       .mockImplementationOnce(() => Promise.resolve(null))
@@ -331,7 +300,7 @@ describe("Demo offline", () => {
     // the button first, as the visitor's Tab or press does.
 
     it("Retry keeps focus", async () => {
-      const second = deferred<ResolvedMedia | null>();
+      const second = Promise.withResolvers<ResolvedMedia | null>();
       const { api, media } = makeApi();
       media.resolve
         .mockImplementationOnce(() => Promise.resolve(null))
@@ -402,7 +371,7 @@ describe("Demo offline", () => {
     });
 
     it("focus the visitor moved is left alone", async () => {
-      const second = deferred<ResolvedMedia | null>();
+      const second = Promise.withResolvers<ResolvedMedia | null>();
       const { api, media } = makeApi();
       media.resolve
         .mockImplementationOnce(() => Promise.resolve(null))
@@ -515,7 +484,7 @@ describe("hidden and closed", () => {
   });
 
   it("hidden before there is a video does nothing", async () => {
-    const pending = deferred<ResolvedMedia | null>();
+    const pending = Promise.withResolvers<ResolvedMedia | null>();
     const { api, setVisible } = makeApi(() => pending.promise);
     render(ui(api));
     await flush();
@@ -572,7 +541,7 @@ describe("hidden and closed", () => {
 
   it("a late answer after closing is ignored", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    const pending = deferred<ResolvedMedia | null>();
+    const pending = Promise.withResolvers<ResolvedMedia | null>();
     const { api, media } = makeApi(() => pending.promise);
     const { unmount } = render(ui(api));
     await flush();

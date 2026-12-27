@@ -23,14 +23,6 @@ const FIXTURE = (id: string) => ({
   durationMs: 1000,
 });
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((r) => {
-    resolve = r;
-  });
-  return { promise, resolve };
-}
-
 const flush = () =>
   act(async () => {
     for (let i = 0; i < 10; i++) await Promise.resolve();
@@ -141,7 +133,7 @@ describe("useMediaAvailability", () => {
   });
 
   it("ignores a late answer for another id", async () => {
-    const a = deferred<ReturnType<typeof FIXTURE> | null>();
+    const a = Promise.withResolvers<ReturnType<typeof FIXTURE> | null>();
     const media = provider((id) =>
       id === "deadknight" ? a.promise : Promise.resolve(FIXTURE(id)),
     );
@@ -163,7 +155,7 @@ describe("useMediaAvailability", () => {
   });
 
   it("ignores a late answer that would have been ready, too", async () => {
-    const a = deferred<ReturnType<typeof FIXTURE> | null>();
+    const a = Promise.withResolvers<ReturnType<typeof FIXTURE> | null>();
     const media = provider((id) =>
       id === "deadknight" ? a.promise : Promise.resolve(null),
     );

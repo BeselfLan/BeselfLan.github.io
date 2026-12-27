@@ -5,6 +5,7 @@ import type { AppApi } from "@/os/apps/types";
 import { WindowIdContext } from "@/os/window/useWindowVisible";
 import projects, { type ProjectsArgs } from "./index";
 import ProjectsApp from "./ProjectsApp";
+import { fakeAppApi } from "../../../tests/unit/helpers/appApi";
 
 // The component with an api of vi.fn()s and the real content. It renders
 // outside a Screen, as registry.test.ts does, and imports nothing from
@@ -57,24 +58,10 @@ function makeApi(
   resolve: () => Promise<typeof FIXTURE | null> = () =>
     Promise.resolve(FIXTURE),
 ) {
-  const mocks = {
-    close: vi.fn(),
-    minimize: vi.fn(),
-    focus: vi.fn(),
-    setTitle: vi.fn(),
-    openApp: vi.fn(),
-    notify: vi.fn(),
-    isVisible: vi.fn(() => true),
-    subscribeVisible: vi.fn<AppApi["subscribeVisible"]>(() => () => {}),
-    bounds: vi.fn(() => ({ width: 1040, height: 600 })),
-    registerShortcut: vi.fn(() => () => {}),
-  };
-  const api = {
-    ...mocks,
+  return fakeAppApi({
     content,
     media: { status: () => "unknown", resolve: vi.fn(resolve) },
-  } as unknown as AppApi;
-  return { api, mocks };
+  });
 }
 
 const ui = (api: AppApi, args: ProjectsArgs) => (

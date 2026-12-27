@@ -8,6 +8,7 @@ import { WindowIdContext } from "@/os/window/useWindowVisible";
 import type { SkillsArgs } from "./index";
 import SkillsApp from "./SkillsApp";
 import { createStageLoop, type StageLoop } from "./stageLoop";
+import { fakeAppApi } from "../../../tests/unit/helpers/appApi";
 
 // The component with an api of vi.fn()s and the real content. It renders
 // outside a Screen, as registry.test.ts does, and imports nothing from
@@ -43,31 +44,6 @@ const tick = (ms: number) =>
 const frames = (n: number) => {
   for (let i = 0; i < n; i++) tick(16);
 };
-
-function makeApi() {
-  let onVisible: (visible: boolean) => void = () => {};
-  const mocks = {
-    close: vi.fn(),
-    minimize: vi.fn(),
-    focus: vi.fn(),
-    setTitle: vi.fn(),
-    openApp: vi.fn(),
-    notify: vi.fn(),
-    isVisible: vi.fn(() => true),
-    subscribeVisible: vi.fn<AppApi["subscribeVisible"]>((cb) => {
-      onVisible = cb;
-      return () => {};
-    }),
-    bounds: vi.fn(() => ({ width: 1000, height: 580 })),
-    registerShortcut: vi.fn<AppApi["registerShortcut"]>(() => () => {}),
-  };
-  const api = {
-    ...mocks,
-    content: staticContent,
-    media: { status: () => "unknown", resolve: vi.fn() },
-  } as unknown as AppApi;
-  return { api, mocks, setVisible: (v: boolean) => onVisible(v) };
-}
 
 const ui = (api: AppApi, args: SkillsArgs = {}): ReactElement => (
   <WindowIdContext value="skills">
@@ -144,7 +120,7 @@ const focus = (el: HTMLElement) =>
 
 describe("SkillsApp", () => {
   it("keeps the Skills heading", () => {
-    const { api } = makeApi();
+    const { api } = fakeAppApi();
     render(ui(api));
     const headings = screen.getAllByRole("heading", { name: /Skills/ });
     expect(headings).toHaveLength(1);
@@ -152,7 +128,7 @@ describe("SkillsApp", () => {
   });
 
   it("opens on All, with every skill but the practices", () => {
-    const { api } = makeApi();
+    const { api } = fakeAppApi();
     const { container } = render(ui(api));
     expect(pressed()).toEqual({
       All: "true",
@@ -172,7 +148,7 @@ describe("SkillsApp", () => {
   });
 
   it("shows the four practices in the footer as toggle chips", () => {
-    const { api } = makeApi();
+    const { api } = fakeAppApi();
     render(ui(api));
     expect(BEFORE.practiceNames).toHaveLength(4);
     const group = screen.getByRole("group", { name: "Practices" });
@@ -183,7 +159,7 @@ describe("SkillsApp", () => {
   });
 
   it("lists what each tab lists", () => {
-    const { api } = makeApi();
+    const { api } = fakeAppApi();
     const { container } = render(ui(api));
     press("Tools");
     expect(ids(container)).toHaveLength(17);
@@ -202,7 +178,7 @@ describe("SkillsApp", () => {
 
   describe("the args", () => {
     it("selects the item and presses its tab", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api, { item: "git", tab: "tool" }));
       expect(pressed().Tools).toBe("true");
       expect(pressed().All).toBe("false");
@@ -211,7 +187,7 @@ describe("SkillsApp", () => {
     });
 
     it("switches to All for an item the tab does not list", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api, { item: "python", tab: "tool" }));
       expect(pressed().All).toBe("true");
       expect(pressed().Tools).toBe("false");
@@ -219,7 +195,7 @@ describe("SkillsApp", () => {
     });
 
     it("selects no icon for a practice, and keeps its tab", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api, { item: "oop", tab: "tool" }));
       expect(pressed().Tools).toBe("true");
       expect(ids(container)).toHaveLength(17);
@@ -227,14 +203,14 @@ describe("SkillsApp", () => {
     });
 
     it("selects nothing for an item that is not a skill", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api, { item: "nope" }));
       expect(selected(container)).toEqual([]);
       expect(container.querySelector("[data-selected]")).toBeNull();
     });
 
     it("applies new args that arrive in a re-render", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const view = render(ui(api, { item: "git", tab: "tool" }));
       view.rerender(ui(api, { item: "docker", tab: "tool" }));
       expect(pressed().Tools).toBe("true");
@@ -249,7 +225,7 @@ describe("SkillsApp", () => {
     });
 
     it("keeps the visitor's view when the same args come again", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const A: SkillsArgs = {};
       const view = render(ui(api, A));
       press("Tools");
@@ -263,7 +239,7 @@ describe("SkillsApp", () => {
 
   describe("the selection", () => {
     it("stays across a tab that lists it, and clears across one that does not", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api));
       click(icon(container, "git"));
       expect(selected(container)).toEqual(["git"]);
@@ -276,7 +252,7 @@ describe("SkillsApp", () => {
     });
 
     it("keeps an icon selected when it is selected again", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api));
       click(icon(container, "python"));
       click(icon(container, "python"));
@@ -288,7 +264,7 @@ describe("SkillsApp", () => {
 
   describe("the pointer", () => {
     it("selects on a click and not after a drag", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api));
       const python = icon(container, "python");
       const java = icon(container, "java");
@@ -307,7 +283,7 @@ describe("SkillsApp", () => {
     });
 
     it("leaves the transform to the loop after a selection", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api));
       frames(2);
       const python = icon(container, "python");
@@ -321,7 +297,7 @@ describe("SkillsApp", () => {
     });
 
     it("swallows the click of a drag once, and only that one", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api));
       const java = icon(container, "java");
       down(java);
@@ -337,7 +313,7 @@ describe("SkillsApp", () => {
     });
 
     it("does not let a drag with no click after it eat a key press", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api));
       const java = icon(container, "java");
       down(java);
@@ -350,7 +326,7 @@ describe("SkillsApp", () => {
     });
 
     it("counts a drag that comes back to its start as a drag", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api));
       const java = icon(container, "java");
       down(java);
@@ -362,7 +338,7 @@ describe("SkillsApp", () => {
     });
 
     it("treats a press held for 250 ms as a drag, not a click", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api));
       const java = icon(container, "java");
       down(java);
@@ -379,7 +355,7 @@ describe("SkillsApp", () => {
     });
 
     it("lets a small wobble stay a click", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api));
       const java = icon(container, "java");
       down(java);
@@ -391,7 +367,7 @@ describe("SkillsApp", () => {
     });
 
     it("ignores a press that is not the primary button of the primary pointer", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api));
       const java = icon(container, "java");
       // A drag by a right button or a second finger starts nothing, so no
@@ -407,7 +383,7 @@ describe("SkillsApp", () => {
     });
 
     it("ignores the moves and the release of another pointer", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api));
       const java = icon(container, "java");
       down(java, 500, 250, { pointerId: 1 });
@@ -421,7 +397,7 @@ describe("SkillsApp", () => {
     });
 
     it("lets go of a cancelled press without selecting", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api));
       const java = icon(container, "java");
       down(java);
@@ -435,7 +411,7 @@ describe("SkillsApp", () => {
     });
 
     it("captures the pointer where the browser can", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api));
       const python = icon(container, "python");
       const capture = vi.fn();
@@ -445,7 +421,7 @@ describe("SkillsApp", () => {
     });
 
     it("moves the dragged icon with the pointer", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api));
       frames(3);
       const python = icon(container, "python");
@@ -464,7 +440,7 @@ describe("SkillsApp", () => {
     it("flicks the icon on release with the speed of the drag", () => {
       // A fixed seed, so the layout is the same on every run.
       vi.spyOn(Math, "random").mockReturnValue(0.5);
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api));
       frames(3);
       const python = icon(container, "python");
@@ -489,7 +465,7 @@ describe("SkillsApp", () => {
 
     it("does not flick an icon that was held still", () => {
       vi.spyOn(Math, "random").mockReturnValue(0.5);
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api));
       frames(3);
       const python = icon(container, "python");
@@ -508,7 +484,7 @@ describe("SkillsApp", () => {
 
   describe("the keyboard", () => {
     it("has one tab stop, on the first icon", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api));
       const stops = icons(container).filter((b) => b.tabIndex === 0);
       expect(stops.map((b) => b.dataset.skillId)).toEqual(["python"]);
@@ -516,14 +492,14 @@ describe("SkillsApp", () => {
     });
 
     it("starts the tab stop on the selected icon when there is one", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api, { item: "git" }));
       const stops = icons(container).filter((b) => b.tabIndex === 0);
       expect(stops.map((b) => b.dataset.skillId)).toEqual(["git"]);
     });
 
     it("moves the focus and the tab stop with the arrow keys", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api));
       const python = icon(container, "python");
       const java = icon(container, "java");
@@ -542,7 +518,7 @@ describe("SkillsApp", () => {
     });
 
     it("wraps at both ends, and Home and End jump", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api));
       const all = icons(container);
       const first = all[0];
@@ -563,7 +539,7 @@ describe("SkillsApp", () => {
     });
 
     it("leaves keys with a modifier, and other keys, alone", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api));
       const python = icon(container, "python");
       focus(python);
@@ -581,7 +557,7 @@ describe("SkillsApp", () => {
     });
 
     it("keeps the tab stop where a click or a Tab put the focus", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api));
       const git = icon(container, "git");
       focus(git);
@@ -593,7 +569,7 @@ describe("SkillsApp", () => {
     });
 
     it("falls back to the first icon when the focused one leaves the stage", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api));
       focus(icon(container, "git"));
       press("Languages");
@@ -603,7 +579,7 @@ describe("SkillsApp", () => {
     });
 
     it("selects with Enter and Space, which the browser turns into a click", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api));
       const java = icon(container, "java");
       // A key's click has detail 0, which is what fireEvent.click sends.
@@ -614,7 +590,7 @@ describe("SkillsApp", () => {
     });
 
     it("names each icon after its skill", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       render(ui(api));
       expect(screen.getByRole("button", { name: "Python" })).toBeTruthy();
       expect(screen.getByRole("button", { name: "Git" })).toBeTruthy();
@@ -623,7 +599,7 @@ describe("SkillsApp", () => {
 
   describe("the loop", () => {
     it("writes a translate3d to every icon after a frame", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api));
       frames(1);
       expect(icons(container)).toHaveLength(46);
@@ -633,7 +609,7 @@ describe("SkillsApp", () => {
     });
 
     it("sets the size and nothing else of the transform in JSX", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api));
       for (const b of icons(container)) {
         expect(b.style.width).toBe("56px");
@@ -642,7 +618,7 @@ describe("SkillsApp", () => {
     });
 
     it("renders no React commit per frame", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const onRender = vi.fn();
       const { container } = render(
         <Profiler id="skills" onRender={onRender}>
@@ -661,7 +637,7 @@ describe("SkillsApp", () => {
     });
 
     it("stops while the window is hidden and runs again when it shows", () => {
-      const { api, setVisible } = makeApi();
+      const { api, setVisible } = fakeAppApi();
       render(ui(api));
       expect(vi.getTimerCount()).toBe(1);
       act(() => setVisible(false));
@@ -671,7 +647,7 @@ describe("SkillsApp", () => {
     });
 
     it("stops for good when the app unmounts", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const view = render(ui(api));
       expect(vi.getTimerCount()).toBe(1);
       view.unmount();
@@ -679,7 +655,7 @@ describe("SkillsApp", () => {
     });
 
     it("re-seeds the icons on a tab switch, with every icon placed at once", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api));
       frames(5);
       press("Tools");
@@ -696,7 +672,7 @@ describe("SkillsApp", () => {
       c.querySelector<HTMLElement>(".skills-set")!;
 
     it("fades the new set in on a tab switch", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api));
       const first = set(container);
       expect(first.classList.contains("skills-set-enter")).toBe(true);
@@ -707,7 +683,7 @@ describe("SkillsApp", () => {
     });
 
     it("keeps the same set while the tab stays", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api));
       const first = set(container);
       click(icon(container, "git"));
@@ -716,7 +692,7 @@ describe("SkillsApp", () => {
     });
 
     it("does not fade under reduced motion", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(
         <MotionConfig reducedMotion="always">{ui(api)}</MotionConfig>,
       );
@@ -728,7 +704,7 @@ describe("SkillsApp", () => {
     });
 
     it("hands the stylesheet the hover scale and the fade length", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api));
       const stage = container.querySelector<HTMLElement>(
         "[data-skills-stage]",
@@ -744,7 +720,7 @@ describe("SkillsApp", () => {
     ];
 
     it("is 56 across, and 48 in the fullscreen mode", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const plain = render(ui(api));
       expect(widths(plain.container)).toEqual(["56px"]);
       plain.unmount();
@@ -767,7 +743,7 @@ describe("SkillsApp", () => {
     });
 
     it("follows a change of the mode", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       let listener: (() => void) | null = null;
       const list = {
         matches: false,
@@ -809,7 +785,7 @@ describe("SkillsApp", () => {
       fireEvent.keyDown(el, { key: "Escape", ...over });
 
     it("click opens the panel", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api));
       expect(panel(container)).toBeNull();
       click(icon(container, "python"));
@@ -835,7 +811,7 @@ describe("SkillsApp", () => {
     });
 
     it("args open the panel", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api, { item: "python" }));
       expect(panel(container)).not.toBeNull();
       expect(heading().textContent).toBe("Python");
@@ -844,7 +820,7 @@ describe("SkillsApp", () => {
     });
 
     it("lets a Used in chip open the entry in Projects", () => {
-      const { api, mocks } = makeApi();
+      const { api, mocks } = fakeAppApi();
       render(ui(api, { item: "python" }));
       fireEvent.click(
         screen.getByRole("button", { name: "Bash Terminal Recreation in C" }),
@@ -856,7 +832,7 @@ describe("SkillsApp", () => {
     });
 
     it("slides the wall with no React commit", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const onRender = vi.fn();
       const { container } = render(
         <Profiler id="skills" onRender={onRender}>
@@ -875,7 +851,7 @@ describe("SkillsApp", () => {
     });
 
     it("another skill keeps the wall and swaps the text", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api));
       click(icon(container, "python"));
       settle();
@@ -887,7 +863,7 @@ describe("SkillsApp", () => {
     });
 
     it("practices select, keep the tab, and toggle", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api));
       press("Tools");
       fireEvent.click(practice(AGILE));
@@ -912,7 +888,7 @@ describe("SkillsApp", () => {
     });
 
     it("opens a practice from the args and keeps the tab", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api, { item: "oop", tab: "tool" }));
       expect(heading().textContent).toBe(OOP);
       expect(pressed().Tools).toBe("true");
@@ -921,7 +897,7 @@ describe("SkillsApp", () => {
     });
 
     it("closing clears the selection, unmounts the panel and moves the wall back", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api));
       click(icon(container, "python"));
       settle();
@@ -943,7 +919,7 @@ describe("SkillsApp", () => {
     });
 
     it("closing leaves the focus alone when it was not in the panel", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api));
       click(icon(container, "python"));
       focus(icon(container, "git"));
@@ -953,7 +929,7 @@ describe("SkillsApp", () => {
     });
 
     it("Escape on the app root", () => {
-      const { api, mocks } = makeApi();
+      const { api, mocks } = fakeAppApi();
       const { container } = render(ui(api));
       const python = () => icon(container, "python");
       click(python());
@@ -994,7 +970,7 @@ describe("SkillsApp", () => {
     });
 
     it("Escape returns focus to the practice chip that opened the panel", () => {
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api));
       fireEvent.click(practice(AGILE));
       const close = screen.getByRole("button", { name: "Close panel" });
@@ -1013,7 +989,7 @@ describe("SkillsApp", () => {
         document.querySelector<HTMLElement>(`[data-skill-card="${id}"]`)!;
 
       it("a selection with focus outside the app focuses the panel", () => {
-        const { api } = makeApi();
+        const { api } = fakeAppApi();
         const { container } = render(ui(api));
         fireEvent.click(toggle());
         expect(document.activeElement).toBe(document.body);
@@ -1028,7 +1004,7 @@ describe("SkillsApp", () => {
       });
 
       it("the same for a practice chip", () => {
-        const { api } = makeApi();
+        const { api } = fakeAppApi();
         const { container } = render(ui(api));
         expect(document.activeElement).toBe(document.body);
 
@@ -1041,7 +1017,7 @@ describe("SkillsApp", () => {
       });
 
       it("a selection from inside the app keeps focus", () => {
-        const { api } = makeApi();
+        const { api } = fakeAppApi();
         const { container } = render(ui(api));
 
         // The stage: an icon with focus stays focused after its click.
@@ -1065,14 +1041,14 @@ describe("SkillsApp", () => {
       });
 
       it("a deep-linked skill starts with focus in the panel", () => {
-        const { api } = makeApi();
+        const { api } = fakeAppApi();
         const { container } = render(ui(api, { item: "python" }));
         expect(panel(container)).not.toBeNull();
         expect(document.activeElement).toBe(panel(container));
       });
 
       it("opens nothing and moves no focus while no skill is selected", () => {
-        const { api } = makeApi();
+        const { api } = fakeAppApi();
         const { container } = render(ui(api));
         expect(panel(container)).toBeNull();
         expect(document.activeElement).toBe(document.body);
@@ -1081,7 +1057,7 @@ describe("SkillsApp", () => {
       it("focus in the window's title bar is outside the app", () => {
         // What the window frame holds around the app: a title bar button with
         // focus (#146 puts it there on open) is not inside the app's root.
-        const { api } = makeApi();
+        const { api } = fakeAppApi();
         const { container } = render(
           <div data-window-id="skills">
             <button type="button">Minimise</button>
@@ -1101,7 +1077,7 @@ describe("SkillsApp", () => {
       const stage = (c: HTMLElement) => c.querySelector("[data-skills-stage]");
 
       it("replaces the stage, and keeps the tab and the selection", () => {
-        const { api } = makeApi();
+        const { api } = fakeAppApi();
         const { container } = render(ui(api));
         expect(toggle().getAttribute("aria-pressed")).toBe("false");
         press("Tools");
@@ -1143,7 +1119,7 @@ describe("SkillsApp", () => {
       });
 
       it("opens the panel from a card, and from a practice card", () => {
-        const { api } = makeApi();
+        const { api } = fakeAppApi();
         const { container } = render(ui(api));
         fireEvent.click(toggle());
         fireEvent.click(
@@ -1162,7 +1138,7 @@ describe("SkillsApp", () => {
       });
 
       it("returns focus to the card that opened the panel", () => {
-        const { api } = makeApi();
+        const { api } = fakeAppApi();
         const { container } = render(ui(api));
         fireEvent.click(toggle());
         const card = container.querySelector<HTMLElement>(
@@ -1177,7 +1153,7 @@ describe("SkillsApp", () => {
       });
 
       it("defaults to the list under reduced motion, and the choice wins", () => {
-        const { api } = makeApi();
+        const { api } = fakeAppApi();
         const view = render(
           <MotionConfig reducedMotion="always">{ui(api)}</MotionConfig>,
         );
@@ -1207,7 +1183,7 @@ describe("SkillsApp", () => {
       });
 
       it("puts the wall in at once under reduced motion", () => {
-        const { api } = makeApi();
+        const { api } = fakeAppApi();
         const { container } = render(
           <MotionConfig reducedMotion="always">{ui(api)}</MotionConfig>,
         );
@@ -1228,7 +1204,7 @@ describe("SkillsApp", () => {
         addListener: vi.fn(),
         removeListener: vi.fn(),
       }));
-      const { api } = makeApi();
+      const { api } = fakeAppApi();
       const { container } = render(ui(api));
       click(icon(container, "python"));
       expect(panel(container)!.style.width).toBe("100%");
@@ -1238,7 +1214,7 @@ describe("SkillsApp", () => {
   });
 
   it("never writes its args, its title or the URL", () => {
-    const { api, mocks } = makeApi();
+    const { api, mocks } = fakeAppApi();
     const { container } = render(ui(api, { item: "git", tab: "tool" }));
     press("All");
     press("Languages");

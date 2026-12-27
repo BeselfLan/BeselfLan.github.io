@@ -19,6 +19,7 @@ import {
 } from "./commands";
 import { clearHistory } from "./history";
 import TerminalApp from "./TerminalApp";
+import { fakeAppApi } from "../../../tests/unit/helpers/appApi";
 
 // The panel, drawn in jsdom with the real engine and the real search loader.
 // The loader is wrapped so a test can hold a search shut, as SkillsApp.test.tsx
@@ -48,29 +49,11 @@ vi.mock("./searchLoader", async (importOriginal) => {
   };
 });
 
-// The api is made of vi.fn()s, as tests/unit/apps/hello.test.tsx does it.
-
 type Content = AppApi["content"];
 
-function makeApi(content: Content = staticContent) {
-  const mocks = {
-    close: vi.fn(),
-    minimize: vi.fn(),
-    focus: vi.fn(),
-    setTitle: vi.fn(),
-    openApp: vi.fn(() => "window"),
-    notify: vi.fn(),
-  };
-  const api = {
-    ...mocks,
-    content,
-    media: { status: () => "unknown" },
-  } as unknown as AppApi;
-  return { api, mocks };
-}
-
-function mount(content?: Content) {
-  const made = makeApi(content);
+function mount(content: Content = staticContent) {
+  const made = fakeAppApi({ content });
+  made.mocks.openApp.mockReturnValue("window");
   const view = render(
     <TerminalApp windowId="terminal" args={{}} api={made.api} />,
   );

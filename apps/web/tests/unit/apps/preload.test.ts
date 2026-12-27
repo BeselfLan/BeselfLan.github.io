@@ -13,12 +13,6 @@ function fake(id: string, preload = () => Promise.resolve()) {
   return { app: app as unknown as AnyAppDefinition, preload: spy };
 }
 
-function deferred() {
-  let resolve!: () => void;
-  const promise = new Promise<void>((yes) => (resolve = yes));
-  return { promise, resolve };
-}
-
 /** Lets every settled promise run its handlers. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -111,7 +105,7 @@ describe("preloadLinkedApp", () => {
 
 describe("the idle fetch", () => {
   it("takes the apps one at a time, in order", async () => {
-    const first = deferred();
+    const first = Promise.withResolvers<void>();
     const a = fake("a", () => first.promise);
     const b = fake("b");
     install(a, b);
@@ -154,7 +148,7 @@ describe("the idle fetch", () => {
   });
 
   it("is cancelled by the uninstall, also between two apps", async () => {
-    const first = deferred();
+    const first = Promise.withResolvers<void>();
     const a = fake("a", () => first.promise);
     const b = fake("b");
     const off = install(a, b);
