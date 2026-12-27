@@ -336,6 +336,19 @@ describe("try again", () => {
     expect(hook.state().draft).toBe("something new");
   });
 
+  it("never asks a recording's question", async () => {
+    const hook = await asked("hello");
+    const recording = { question: "q", text: "a", ...DONE };
+    await hook.run(() => hook.chat().play(recording, "2026-12-28"));
+    const reply = await calls[1].stream();
+    await reply.write(event("text", { text: "Hi" }));
+    await reply.end();
+    await hook.run(() => hook.chat().tryAgain());
+    expect(JSON.parse(calls[2].init.body as string)).toEqual({
+      messages: [{ from: "visitor", text: "hello" }],
+    });
+  });
+
   it("does nothing after a whole reply", async () => {
     const hook = await asked();
     const reply = await calls[1].stream();
