@@ -1,4 +1,5 @@
 import { content } from "@beself/content";
+import { listed } from "../unit/helpers/listed";
 import { expect, test, type Locator, type Page } from "./fixtures";
 import { expectNoSeriousAxe } from "./axe";
 
@@ -8,6 +9,19 @@ import { expectNoSeriousAxe } from "./axe";
 // buttons under the title (#199).
 
 test.use({ viewport: { width: 1440, height: 900 } });
+
+// The entries come from the content, in its order, so a new one breaks nothing
+// here (#228). Featured, which opens first, has a drawn icon each (plan 5.7).
+const all = listed();
+const featured = listed((e) => e.featured);
+const hackathons = listed((e) => e.kind === "hackathon");
+const [firstId, secondId] = featured;
+const lastId = featured.at(-1)!;
+const counted = (n: number) => (n === 1 ? "1 item" : `${n} items`);
+/** What the indicator of the ring starts with at item `k` of `n`. */
+const place = (k: number, n = featured.length) => new RegExp(`^${k} / ${n}\\b`);
+const placeOf = (id: string, list = featured) =>
+  place(list.indexOf(id) + 1, list.length);
 
 // A missing icon file is a 404 on /icons/, which the browser also logs as a
 // console error. Recording the response names the file.
@@ -51,18 +65,15 @@ test("a deep link opens Projects on Featured", async ({ page }) => {
   ]) {
     await expect(chip(page, other)).toHaveAttribute("aria-pressed", "false");
   }
-  await expect(count(page)).toHaveText("14 items");
-  await expect(entries(page)).toHaveCount(14);
-  await expect(entries(page).first()).toHaveAttribute(
-    "data-entry-id",
-    "gpt2-cpp",
-  );
+  await expect(count(page)).toHaveText(counted(featured.length));
+  await expect(entries(page)).toHaveCount(featured.length);
+  await expect(entries(page).first()).toHaveAttribute("data-entry-id", firstId);
   await expect(win(page).locator("[data-selected]")).toHaveCount(0);
 
   // Every icon loads. The error guard fails on a console error or an /icons/
   // response of 400 or more, so a file that is missing fails twice.
   const images = win(page).locator("img");
-  await expect(images).toHaveCount(14);
+  await expect(images).toHaveCount(featured.length);
   await expect
     .poll(() =>
       images.evaluateAll((list) =>
@@ -84,20 +95,22 @@ test("the chips filter the entries", async ({ page }) => {
     "aria-pressed",
     "true",
   );
-  await expect(entries(page)).toHaveCount(2);
-  await expect(count(page)).toHaveText("2 items");
+  await expect(entries(page)).toHaveCount(hackathons.length);
+  await expect(count(page)).toHaveText(counted(hackathons.length));
 
   await chip(page, "All").click();
-  await expect(entries(page)).toHaveCount(23);
-  await expect(count(page)).toHaveText("23 items");
+  await expect(entries(page)).toHaveCount(all.length);
+  await expect(count(page)).toHaveText(counted(all.length));
 
   // Pong has no drawn icon: a tile of its initial, and no image.
   const pong = win(page).locator('[data-entry-id="pong"]');
   await expect(pong.locator("[data-icon-tile]")).toHaveText("P");
   await expect(pong.locator("img")).toHaveCount(0);
-  // Fourteen drawn icons stay, and nine entries have a tile.
-  await expect(win(page).locator("img")).toHaveCount(14);
-  await expect(win(page).locator("[data-icon-tile]")).toHaveCount(9);
+  // The drawn icons of the featured entries stay, and the rest have a tile.
+  await expect(win(page).locator("img")).toHaveCount(featured.length);
+  await expect(win(page).locator("[data-icon-tile]")).toHaveCount(
+    all.length - featured.length,
+  );
 });
 
 // The ring (#94). Client px are compared with client px only: the screen is
@@ -152,55 +165,56 @@ test("the items face the viewer, with depth", async ({ page }) => {
   await expect(ring(page)).toHaveCSS("transform-style", "preserve-3d");
   await expect(stage(page)).toHaveCSS("overflow", "hidden");
 
-  const front = await settle(entry(page, "gpt2-cpp"));
-  const side = await settle(entry(page, "trivia-knockouts"));
-  const back = await settle(entry(page, "deadknight"));
-  // Index 3 sits 77 degrees round. Without the counter-rotation it would be
+  const opposite = featured[Math.floor(featured.length / 2)];
+  const front = await settle(entry(page, firstId));
+  const side = await settle(entry(page, featured[3]));
+  const back = await settle(entry(page, opposite));
+  // Index 3 sits about 77 degrees round. Without the counter-rotation it would be
   // nearly edge-on.
   expect(side.width).toBeGreaterThanOrEqual(front.width / 2);
-  // Index 7 is exactly opposite: smaller and faded.
+  // The item half way round is opposite: smaller and faded.
   expect(back.width).toBeLessThan(front.width);
-  const opacity = await entry(page, "deadknight").evaluate(
+  const opacity = await entry(page, opposite).evaluate(
     (el) => getComputedStyle(el).opacity,
   );
   // Faded, but not below the 0.5 floor (#147).
   expect(Number(opacity)).toBeGreaterThanOrEqual(0.5);
   expect(Number(opacity)).toBeLessThan(0.55);
-  await expect(entry(page, "gpt2-cpp")).toHaveCSS("opacity", "1");
+  await expect(entry(page, firstId)).toHaveCSS("opacity", "1");
 });
 
 test("the buttons turn the ring", async ({ page }) => {
   await openProjects(page);
-  await expect(indicator(page)).toHaveText(/^1 \/ 14\b/);
-  await settle(entry(page, "gpt2-cpp"));
+  await expect(indicator(page)).toHaveText(place(1));
+  await settle(entry(page, firstId));
 
   await button(page, "Next item").click();
-  await expect(indicator(page)).toHaveText(/^2 \/ 14\b/);
-  await expect(inFront(page)).toHaveAttribute("data-entry-id", "bash-shell");
-  const second = await settle(entry(page, "bash-shell"));
+  await expect(indicator(page)).toHaveText(place(2));
+  await expect(inFront(page)).toHaveAttribute("data-entry-id", secondId);
+  const second = await settle(entry(page, secondId));
   const frame = await settle(stage(page));
   expect(Math.abs(centreX(second) - centreX(frame))).toBeLessThanOrEqual(2);
 
   await button(page, "Previous item").click();
-  await expect(indicator(page)).toHaveText(/^1 \/ 14\b/);
-  await expect(inFront(page)).toHaveAttribute("data-entry-id", "gpt2-cpp");
+  await expect(indicator(page)).toHaveText(place(1));
+  await expect(inFront(page)).toHaveAttribute("data-entry-id", firstId);
 });
 
 test("a side item comes to the front when it is clicked", async ({ page }) => {
   await openProjects(page);
-  await settle(entry(page, "bash-shell"));
-  await expect(inFront(page)).toHaveAttribute("data-entry-id", "gpt2-cpp");
+  await settle(entry(page, secondId));
+  await expect(inFront(page)).toHaveAttribute("data-entry-id", firstId);
 
-  await entry(page, "bash-shell").click();
-  await expect(indicator(page)).toHaveText(/^2 \/ 14\b/);
-  await expect(entry(page, "bash-shell")).toHaveAttribute("data-front", "");
-  await expect(entry(page, "bash-shell")).toHaveAttribute("data-selected", "");
+  await entry(page, secondId).click();
+  await expect(indicator(page)).toHaveText(place(2));
+  await expect(entry(page, secondId)).toHaveAttribute("data-front", "");
+  await expect(entry(page, secondId)).toHaveAttribute("data-selected", "");
   await expect(win(page).locator("[data-selected]")).toHaveCount(1);
 });
 
 test("a link to an item brings it to the front", async ({ page }) => {
   await openProjects(page, "&item=tetris-asm");
-  await expect(indicator(page)).toHaveText(/^3 \/ 14\b/);
+  await expect(indicator(page)).toHaveText(placeOf("tetris-asm"));
   await expect(inFront(page)).toHaveAttribute("data-entry-id", "tetris-asm");
   await expect(entry(page, "tetris-asm")).toHaveAttribute("data-selected", "");
   // Before the desktop moves focus into a window, focus is on the page; after
@@ -215,7 +229,7 @@ test("a link to an item that is not featured opens All at that item", async ({
 }) => {
   await openProjects(page, "&item=pong");
   await expect(chip(page, "All")).toHaveAttribute("aria-pressed", "true");
-  await expect(indicator(page)).toHaveText(/^19 \/ 23\b/);
+  await expect(indicator(page)).toHaveText(placeOf("pong", all));
   await expect(inFront(page)).toHaveAttribute("data-entry-id", "pong");
   await expect(entry(page, "pong")).toHaveAttribute("data-selected", "");
   await expect(win(page).locator("[data-selected]")).toHaveCount(1);
@@ -224,11 +238,11 @@ test("a link to an item that is not featured opens All at that item", async ({
 test("reduced motion jumps instead of turning", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await openProjects(page);
-  await settle(entry(page, "gpt2-cpp"));
+  await settle(entry(page, firstId));
 
   // One evaluate: a click from Playwright, then a measurement, would let
   // frames pass in between and a spring would look finished.
-  const at = await page.evaluate(async () => {
+  const at = await page.evaluate(async (id) => {
     const root = document.querySelector('[data-window-id="projects"]')!;
     const next = root.querySelector<HTMLElement>('[aria-label="Next item"]')!;
     next.click();
@@ -238,25 +252,25 @@ test("reduced motion jumps instead of turning", async ({ page }) => {
       return r.x + r.width / 2;
     };
     return {
-      item: centre(root.querySelector('[data-entry-id="bash-shell"]')!),
+      item: centre(root.querySelector(`[data-entry-id="${id}"]`)!),
       stage: centre(root.querySelector("[data-carousel]")!),
     };
-  });
+  }, secondId);
   expect(Math.abs(at.item - at.stage)).toBeLessThanOrEqual(2);
-  await expect(indicator(page)).toHaveText(/^2 \/ 14\b/);
+  await expect(indicator(page)).toHaveText(place(2));
 });
 
 test("the chips rebuild the ring", async ({ page }) => {
   await openProjects(page);
 
   await chip(page, "Hackathons").click();
-  await expect(indicator(page)).toHaveText(/^1 \/ 2\b/);
-  await expect(inFront(page)).toHaveAttribute("data-entry-id", "emberhacks");
+  await expect(indicator(page)).toHaveText(place(1, hackathons.length));
+  await expect(inFront(page)).toHaveAttribute("data-entry-id", hackathons[0]);
 
   await chip(page, "All").click();
-  await expect(indicator(page)).toHaveText(/^1 \/ 23\b/);
-  await expect(entries(page)).toHaveCount(23);
-  await settle(entry(page, "gpt2-cpp"));
+  await expect(indicator(page)).toHaveText(place(1, all.length));
+  await expect(entries(page)).toHaveCount(all.length);
+  await settle(entry(page, all[0]));
 
   // The widest ring fills the stage with 15 units to spare (#81). Every item
   // lies inside it, so a stage with padding or a narrower stage fails.
@@ -270,7 +284,7 @@ test("the chips rebuild the ring", async ({ page }) => {
       items: [...root.querySelectorAll("[data-entry-id]")].map(rect),
     };
   });
-  expect(boxes.items).toHaveLength(23);
+  expect(boxes.items).toHaveLength(all.length);
   for (const b of boxes.items) {
     expect(b.left).toBeGreaterThanOrEqual(boxes.stage.left - 1);
     expect(b.right).toBeLessThanOrEqual(boxes.stage.right + 1);
@@ -284,7 +298,7 @@ test("the chips rebuild the ring", async ({ page }) => {
 // nothing here clicks an item while the ring turns. Positions are read only
 // after settleRotation, because the ring springs after every input.
 
-const THETA = 360 / 14;
+const THETA = 360 / featured.length;
 
 // The ring's rotation, from the `rotateY` of its inline transform.
 async function ringRotation(page: Page): Promise<number> {
@@ -346,14 +360,14 @@ async function dragLeft(page: Page, held: boolean) {
 
 test("wheel 3 notches changes the front item", async ({ page }) => {
   await openProjects(page);
-  await settle(entry(page, "gpt2-cpp"));
+  await settle(entry(page, firstId));
   const c = await centreOf(stage(page));
   await page.mouse.move(c.x, c.y);
   for (let i = 0; i < 3; i++) await page.mouse.wheel(0, 100);
 
   await settleRotation(page);
-  // Wheel-down moves forward. Three notches in one run are 3 / 14, and each
-  // notch that settles before the next one arrives makes it 4 / 14.
+  // Wheel-down moves forward. Three notches in one run are item 3, and each
+  // notch that settles before the next one arrives makes it item 4.
   expect([3, 4]).toContain(await frontNumber(page));
   const front = await centreOf(inFront(page));
   const frame = await centreOf(stage(page));
@@ -362,7 +376,7 @@ test("wheel 3 notches changes the front item", async ({ page }) => {
 
 test("a drag follows the pointer and snaps @dev", async ({ page }) => {
   await openProjects(page);
-  await settle(entry(page, "gpt2-cpp"));
+  await settle(entry(page, firstId));
   await dragLeft(page, true);
 
   const rot = await settleRotation(page);
@@ -370,7 +384,7 @@ test("a drag follows the pointer and snaps @dev", async ({ page }) => {
   expect(await frontNumber(page)).toBeGreaterThan(1);
   // The pointer went left and the ring followed it, so the first item is now
   // on the left. C.1's sign would send it right.
-  const first = await centreOf(entry(page, "gpt2-cpp"));
+  const first = await centreOf(entry(page, firstId));
   const frame = await centreOf(stage(page));
   expect(first.x).toBeLessThan(frame.x);
   await expect(win(page).locator("[data-selected]")).toHaveCount(0);
@@ -378,7 +392,7 @@ test("a drag follows the pointer and snaps @dev", async ({ page }) => {
 
 test("a short drag selects nothing", async ({ page }) => {
   await openProjects(page);
-  const c = await centreOf(entry(page, "gpt2-cpp"));
+  const c = await centreOf(entry(page, firstId));
   await page.mouse.move(c.x, c.y);
   await page.mouse.down();
   await page.mouse.move(c.x - 20, c.y, { steps: 2 });
@@ -388,7 +402,7 @@ test("a short drag selects nothing", async ({ page }) => {
   await page.mouse.up();
 
   await settleRotation(page);
-  await expect(indicator(page)).toHaveText(/^1 \/ 14\b/);
+  await expect(indicator(page)).toHaveText(place(1));
   // Without the capture at the threshold and the swallow, Chromium clicks the
   // item the press began on.
   await expect(win(page).locator("[data-selected]")).toHaveCount(0);
@@ -396,7 +410,7 @@ test("a short drag selects nothing", async ({ page }) => {
 
 test("a flick carries on", async ({ page }) => {
   await openProjects(page);
-  await settle(entry(page, "gpt2-cpp"));
+  await settle(entry(page, firstId));
   await dragLeft(page, true);
   const held = await settleRotation(page);
 
@@ -409,21 +423,21 @@ test("a flick carries on", async ({ page }) => {
 
 test("the keys step the ring and move focus", async ({ page }) => {
   await openProjects(page);
-  await settle(entry(page, "gpt2-cpp"));
-  await entry(page, "gpt2-cpp").focus();
+  await settle(entry(page, firstId));
+  await entry(page, firstId).focus();
 
   await page.keyboard.press("ArrowRight");
-  await expect(indicator(page)).toHaveText(/^2 \/ 14\b/);
-  await expect(entry(page, "bash-shell")).toHaveAttribute("data-front", "");
-  await expect(entry(page, "bash-shell")).toBeFocused();
+  await expect(indicator(page)).toHaveText(place(2));
+  await expect(entry(page, secondId)).toHaveAttribute("data-front", "");
+  await expect(entry(page, secondId)).toBeFocused();
 
   await page.keyboard.press("End");
-  await expect(indicator(page)).toHaveText(/^14 \/ 14\b/);
-  await expect(entry(page, "thornhill-cs-club")).toBeFocused();
+  await expect(indicator(page)).toHaveText(place(featured.length));
+  await expect(entry(page, lastId)).toBeFocused();
 
   await page.keyboard.press("Home");
-  await expect(indicator(page)).toHaveText(/^1 \/ 14\b/);
-  await expect(entry(page, "gpt2-cpp")).toBeFocused();
+  await expect(indicator(page)).toHaveText(place(1));
+  await expect(entry(page, firstId)).toBeFocused();
 });
 
 // The detail panel and Play (#117). No demo file has to exist: a test that
