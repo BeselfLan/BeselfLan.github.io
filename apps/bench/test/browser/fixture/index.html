@@ -4,9 +4,14 @@
 <title>fixture</title>
 <body>
   <script src="/big.js"></script>
+  <div data-wallpaper></div>
   <nav data-dock>
     <button data-dock-app="slow" aria-label="Slow">Slow</button>
     <button data-dock-app="crash" aria-label="Crash">Crash</button>
+    <button data-dock-app="faded" aria-label="Faded">Faded</button>
+    <button data-dock-app="busy" aria-label="Busy">Busy</button>
+    <button data-dock-app="photo" aria-label="Photo">Photo</button>
+    <button data-dock-app="album" aria-label="Album">Album</button>
     <button aria-controls="desktop-app-grid">Show Applications</button>
   </nav>
   <div id="grid"></div>
@@ -19,14 +24,35 @@
       frame.firstChild.onclick = () => frame.remove();
       document.body.append(frame);
       const content = frame.lastChild;
-      if (id === "crash") {
-        content.innerHTML = '<div role="alert">This app crashed.</div>';
-        return;
+      const show = (html) => (content.innerHTML = html);
+      if (id === "crash") return show('<div role="alert">crashed</div>');
+      if (id === "booting") return show("<p>here at once</p>");
+      // The content is there at once, in a window that takes 300 ms to fade in.
+      if (id === "faded") {
+        frame.animate([{ opacity: 0 }, { opacity: 1 }], 300);
+        return show("<p>faded</p>");
+      }
+      // Work for the processor, counted and not timed.
+      if (id === "busy") {
+        let sum = 0;
+        for (let i = 0; i < 3e7; i++) sum += Math.sqrt(i);
+        return show(`<p>${sum}</p>`);
+      }
+      if (id === "photo") return show('<p>photo</p><img src="/photo.svg">');
+      // Pictures that never come: broken, out of sight, or in a hidden box.
+      if (id === "album") {
+        return show(
+          '<p>album</p><img src="/missing.svg">' +
+            '<div style="height:50px;overflow:auto"><div style="height:400px">' +
+            '</div><img loading="lazy" src="/below.svg"></div>' +
+            '<div style="display:none"><img loading="lazy" src="/hidden.svg">' +
+            "</div>",
+        );
       }
       // The skeleton first, as for an app whose code is not there yet.
-      content.innerHTML = "<div data-app-skeleton>loading</div>";
+      show("<div data-app-skeleton>loading</div>");
       setTimeout(() => {
-        content.innerHTML = `<p>${id}</p>`;
+        show(`<p>${id}</p>`);
         if (id !== "projects") return;
         content.innerHTML += "<button>Play demo</button>";
         content.lastChild.onclick = () => open("video-player");
@@ -44,9 +70,16 @@
         open("tile");
       };
     };
-    const query = new URLSearchParams(location.search);
-    const linked = ["slow", "crash", "projects", "gpt2-speed"];
-    if (linked.includes(query.get("app"))) open(query.get("app"));
-    if (query.get("app") === "post") fetch("/", { method: "POST" });
+    const app = new URLSearchParams(location.search).get("app");
+    if (["slow", "crash", "projects"].includes(app)) open(app);
+    // A boot screen over the app for 300 ms.
+    if (app === "booting") {
+      const boot = document.createElement("div");
+      boot.dataset.bootStage = "log";
+      document.body.append(boot);
+      open(app);
+      setTimeout(() => boot.remove(), 300);
+    }
+    if (app === "post") fetch("/", { method: "POST" });
   </script>
 </body>

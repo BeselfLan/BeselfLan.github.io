@@ -15,7 +15,7 @@ import {
   PROFILES,
   type ProfileName,
 } from "./profiles.ts";
-import { ELSEWHERE, readRegistry, ROOT, type AppInfo } from "./registry.ts";
+import { ELSEWHERE, readRegistry, ROOT } from "./registry.ts";
 
 export interface Load {
   firstPaintMs: number;
@@ -32,23 +32,34 @@ export interface Load {
   };
 }
 export interface Open {
+  /**
+   * From the start of the navigation until the app is drawn. A link boots fast,
+   * not skipped, so the boot and what is left of its fade are in the figure.
+   */
   ms: number;
   minimumMs: number;
 }
+export interface Opening {
+  /** Content and pictures are painted; the window is still fading in. */
+  drawnMs: number;
+  /** The window's fade is over, so the visitor sees the app clearly. */
+  seenMs: number;
+}
 export interface Opened {
-  first: number;
-  again: number;
+  first: Opening;
+  again: Opening;
 }
 
 export interface Site {
   readonly url: string;
-  /** The registry's apps that this version of the site has. */
-  apps(): Promise<AppInfo[]>;
   firstLoad(): Promise<Load>;
   /** null: this version has no such app, or no link to it. */
   link(appId: string): Promise<Open | null>;
   openApp(appId: string): Promise<Opened | null>;
-  /** Several in one visit, each on an empty desktop. */
+  /**
+   * Several in one visit, each on an empty desktop. An app this version does
+   * not have is left out; `readRegistry(root)` gives the checkout's own list.
+   */
   openApps(ids: string[]): Promise<Map<string, Opened>>;
   close(): Promise<void>;
 }
@@ -162,16 +173,6 @@ export async function openSite(
     button: { selector: "button", text: ELSEWHERE[id].button },
   });
 
-  const hasWay = (id: string) =>
-    visit(way(id).query, null, async ({ page, quiet }) => {
-      await desktop(page);
-      await quiet();
-      return page.evaluate(
-        (button) => window.__bench.has(button!),
-        way(id).button,
-      );
-    });
-
   const twice = async (page: Page, id: string, control: Control) => {
     const open = (at: Control) =>
       page.evaluate(([app, c]) => window.__bench.open(app, c), [
@@ -191,40 +192,16 @@ export async function openSite(
   const site: Site = {
     url: base.href,
 
-    async apps() {
-      const seen = await visit("boot=skip", null, async ({ page }) => {
-        await desktop(page);
-        return page.evaluate(() => window.__bench.listing());
-      });
-      const found: AppInfo[] = [];
-      for (const app of registry) {
-        const control = seen.find((s) => s.id === app.id)?.control;
-        if (control) found.push({ ...app, control });
-        else if (app.control === "elsewhere" && (await hasWay(app.id))) {
-          found.push(app);
-        } else if (app.hasLink && (await site.link(app.id))) {
-          found.push({ ...app, control: null });
-        }
-      }
-      // What the page has and the checkout does not.
-      for (const extra of seen) {
-        if (![...registry, ...found].some((app) => app.id === extra.id)) {
-          found.push({ ...extra, hasLink: false });
-        }
-      }
-      return found;
-    },
-
     firstLoad: () =>
       visit("boot=skip", null, async (current) => {
         const times = await desktop(current.page);
         await current.quiet();
         const bytes = await bytesAt(current, times.readyMs);
-        const { html, scripts, beforeReady, total } = bytes;
+        const { html, named: scripts, beforeReady, total } = bytes;
         return {
           ...times,
-          // The HTML names the scripts, so the two cannot overlap.
-          minimumMs: minimumMs(profile, 2, html + scripts),
+          // The script names come with the first round trip, not before.
+          minimumMs: minimumMs(profile, [html + scripts, scripts]),
           bytes: { html, scripts, beforeReady, total },
         };
       }),
@@ -244,9 +221,16 @@ export async function openSite(
         if (!there) return null;
         const ms = await current.page.evaluate(() => window.__bench.linked!);
         const bytes = await bytesAt(current, ms);
-        // Only a running script knows the name of the app's own file.
-        const trips = bytes.fetchedLater ? 3 : 2;
-        return { ms, minimumMs: minimumMs(profile, trips, bytes.loaded) };
+        const { html, named, later } = bytes;
+        // A script the HTML does not name waits for one that runs: a third trip.
+        return {
+          ms,
+          minimumMs: minimumMs(profile, [
+            html + named + later,
+            named + later,
+            later,
+          ]),
+        };
       });
     },
 

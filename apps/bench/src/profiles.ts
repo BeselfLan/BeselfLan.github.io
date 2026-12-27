@@ -24,13 +24,19 @@ export const bytesPerSecond = (profile: ProfileName): number =>
   PROFILES[profile].kbps * 128;
 
 /**
- * The proven minimum: round trips that cannot overlap, plus bytes that must
- * cross the line. Connection set-up is left out, as the emulation leaves it out.
+ * The proven minimum. `bytes[i]` must cross the line and cannot be asked for
+ * before `i + 1` round trips, so each entry is a bound of its own and the
+ * largest holds. They are not added up: the browser asks for a script as soon
+ * as it has read its name, while the rest of the HTML is still coming.
+ * Connection set-up is left out, as the emulation leaves it out.
  */
-export const minimumMs = (
-  profile: ProfileName,
-  roundTrips: number,
-  bytes: number,
-): number =>
-  roundTrips * PROFILES[profile].rttMs +
-  (bytes / bytesPerSecond(profile)) * 1000;
+export const minimumMs = (profile: ProfileName, bytes: number[]): number =>
+  Math.max(
+    0,
+    ...bytes.map((size, i) =>
+      size > 0
+        ? (i + 1) * PROFILES[profile].rttMs +
+          (size / bytesPerSecond(profile)) * 1000
+        : 0,
+    ),
+  );

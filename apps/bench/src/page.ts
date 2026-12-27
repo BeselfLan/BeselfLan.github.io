@@ -46,6 +46,24 @@ export function install(watch: string | null) {
     throw new Error(`timed out waiting for ${what}`);
   };
 
+  /** Whether any of it is within the screen. A hidden box has no rectangle. */
+  const inView = (element: Element) => {
+    const { left, top, right, bottom } = element.getBoundingClientRect();
+    return (
+      element.getClientRects().length > 0 &&
+      right >= 0 &&
+      bottom >= 0 &&
+      left <= innerWidth &&
+      top <= innerHeight
+    );
+  };
+  // A picture that has not arrived is an empty box. A broken one is `complete`
+  // too, and a lazy one out of sight is never asked for.
+  const arrived = (box: Element) =>
+    [...box.querySelectorAll("img")].every(
+      (img) => img.complete || (img.loading === "lazy" && !inView(img)),
+    );
+
   /** Content, not the skeleton. The crash screen is an error. */
   const shown = (id: string) => {
     const box = document
@@ -58,13 +76,44 @@ export function install(watch: string | null) {
     }
     if (box.querySelector("[data-app-skeleton]")) return false;
     return (
-      box.textContent?.trim() !== "" ||
-      box.querySelector("img, svg, canvas, video, iframe") !== null
+      (box.textContent?.trim() !== "" ||
+        box.querySelector("img, svg, canvas, video, iframe") !== null) &&
+      arrived(box)
     );
   };
-  const desktop = () =>
-    document.querySelector("[data-dock]") !== null &&
-    document.querySelector("[data-boot-stage]") === null;
+  /** The window's own fade is over: nothing around its content is see-through. */
+  const clear = (id: string) => {
+    let box = document
+      .querySelector(windowOf(id))
+      ?.querySelector("[data-window-content]");
+    for (; box; box = box.parentElement) {
+      if (Number(getComputedStyle(box).opacity) < 1) return false;
+    }
+    return true;
+  };
+  /**
+   * The dock, its icons and the wallpaper, with no boot screen over them. The
+   * wallpaper's picture has arrived; it may not be drawn yet, so on desktop
+   * this is still about 0.1 s before the eye sees it.
+   */
+  const desktop = () => {
+    if (
+      document.querySelector("[data-dock]") === null ||
+      document.querySelector("[data-boot-stage]") !== null
+    ) {
+      return false;
+    }
+    const wallpaper = document.querySelector("[data-wallpaper]");
+    // Without it the timer would stop early and flatter that version.
+    if (!wallpaper) throw new Error("the desktop has no [data-wallpaper]");
+    const picture = /url\("(.+)"\)/.exec(
+      getComputedStyle(wallpaper).backgroundImage,
+    )?.[1];
+    return (
+      arrived(document.body) &&
+      (!picture || performance.getEntriesByName(picture).length > 0)
+    );
+  };
 
   const toggleGrid = async () => {
     find({
@@ -97,22 +146,6 @@ export function install(watch: string | null) {
           return ms;
         })
       : null,
-    /** The apps of the dock and of the grid, on an empty desktop. */
-    async listing() {
-      const dock = all("[data-dock-app]").map((el) => ({
-        id: el.dataset.dockApp!,
-        name: el.getAttribute("aria-label") ?? "",
-        control: "dock" as const,
-      }));
-      await toggleGrid();
-      const grid = all("[data-app-grid-tile]").map((el) => ({
-        id: el.dataset.appGridTile!,
-        name: el.textContent?.trim() ?? "",
-        control: "grid" as const,
-      }));
-      await toggleGrid();
-      return [...dock, ...grid];
-    },
     /** The control that opens the app, with the grid left open for a tile. */
     async reach(id: string): Promise<Control | null> {
       const dock = { selector: `[data-dock-app="${id}"]` };
@@ -125,7 +158,10 @@ export function install(watch: string | null) {
     },
     has: (control: Control) => find(control) !== undefined,
     isOpen: (id: string) => all(windowOf(id)).length > 0,
-    /** From the click until the app is painted. */
+    /**
+     * From the click until the app is drawn, and until it is seen clearly,
+     * which is after the window has faded in.
+     */
     async open(id: string, control: Control) {
       await until(control.selector, () => find(control) !== undefined);
       // Clicked at the start of a frame, so the wait for the screen's next
@@ -135,12 +171,15 @@ export function install(watch: string | null) {
       find(control)!.click();
       // React has drawn the click's result by the next microtask.
       await null;
-      const end = shown(id)
+      const drawn = shown(id)
         ? await painted()
         : await until(id, () => shown(id));
       // An app that crashed while the frame was drawn was never shown.
       shown(id);
-      return end - start;
+      const seen = clear(id)
+        ? drawn
+        : await until(`${id} to fade in`, () => shown(id) && clear(id));
+      return { drawnMs: drawn - start, seenMs: seen - start };
     },
     async close(id: string) {
       all(windowOf(id))[0]
@@ -157,17 +196,25 @@ export function install(watch: string | null) {
 }
 
 /**
- * The bytes of this visit as they crossed the line, without headers, up to the
- * time `until`. `html` is the page's own text, which says what its first load
- * is: the scripts it names.
+ * The bytes of this visit as they crossed the line, without headers. `html` is
+ * the page's own text, which says what its first load is: the scripts it names.
+ * Only what had arrived by `until` is counted, `total` apart.
  */
 export function transferred({ html, until }: { html: string; until: number }) {
   const named = new Set(
     [
       ...new DOMParser()
         .parseFromString(html, "text/html")
-        .querySelectorAll("script[src]:not([nomodule])"),
-    ].map((el) => new URL(el.getAttribute("src")!, location.href).href),
+        .querySelectorAll(
+          "script[src]:not([nomodule]), link[rel=modulepreload], link[rel=preload][as=script]",
+        ),
+    ].map(
+      (el) =>
+        new URL(
+          el.getAttribute("src") ?? el.getAttribute("href")!,
+          location.href,
+        ).href,
+    ),
   );
   const page = (
     performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming
@@ -183,11 +230,11 @@ export function transferred({ html, until }: { html: string; until: number }) {
   );
   return {
     html: page,
-    scripts: sum(files.filter((file) => named.has(file.name))),
+    /** The scripts the HTML names. */
+    named: sum(scripts.filter((file) => named.has(file.name))),
+    /** The others, whose names only a running script knows. */
+    later: sum(scripts.filter((file) => !named.has(file.name))),
     beforeReady: page + sum(early),
     total: page + sum(files),
-    /** Every script that was there by then, named by the HTML or not. */
-    loaded: page + sum(scripts),
-    fetchedLater: scripts.some((file) => !named.has(file.name)),
   };
 }
