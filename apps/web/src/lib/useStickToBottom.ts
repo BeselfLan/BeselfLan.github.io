@@ -2,7 +2,7 @@
 
 // A scroller that stays at its bottom while its content grows, as long as the
 // visitor is there. The Terminal's log and GPT-2 Chat's both use it.
-import { useLayoutEffect, useRef, type UIEvent } from "react";
+import { useCallback, useLayoutEffect, useRef, type UIEvent } from "react";
 
 // How far from the bottom still counts as at the bottom, in pixels.
 const STICK_SLOP = 8;
@@ -10,7 +10,8 @@ const STICK_SLOP = 8;
 /**
  * Put `ref` and `onScroll` on the scroller. `changed` is what the content is
  * drawn from: after each new value the scroller is at its bottom again, unless
- * the visitor had scrolled away at the last scroll. `scrollTo` is not used,
+ * the visitor had scrolled away at the last scroll. Null is content that stays
+ * at its top, as GPT-2 Chat's first view does. `scrollTo` is not used,
  * because jsdom has none.
  */
 export function useStickToBottom<T extends HTMLElement>(changed: unknown) {
@@ -24,7 +25,9 @@ export function useStickToBottom<T extends HTMLElement>(changed: unknown) {
   };
   useLayoutEffect(() => {
     const el = ref.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
+    if (changed !== null && el && stick.current) el.scrollTop = el.scrollHeight;
   }, [changed]);
-  return { ref, onScroll };
+  /** What comes next is followed, wherever the visitor had scrolled to. */
+  const follow = useCallback(() => void (stick.current = true), []);
+  return { ref, onScroll, follow };
 }

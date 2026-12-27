@@ -15,9 +15,11 @@ const REASONS = ["end", "length", "withheld"];
 const SHAPES: Record<keyof ChatEvents, (data: Data) => boolean> = {
   state: (data) => STATES.includes(data.state as string),
   text: (data) => typeof data.text === "string",
+  // A withheld reply is taken off the screen whatever its figures say.
   done: (data) =>
     REASONS.includes(data.reason as string) &&
-    [data.tokens, data.perSecond, data.threads].every(Number.isFinite),
+    (data.reason === "withheld" ||
+      [data.tokens, data.perSecond, data.threads].every(Number.isFinite)),
 };
 
 /** The event of a name and its data, or null for one it cannot read. */

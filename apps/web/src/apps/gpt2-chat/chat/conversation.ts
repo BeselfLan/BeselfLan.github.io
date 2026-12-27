@@ -153,7 +153,9 @@ function refused(state: Conversation, code: RefusalCode): Conversation {
     ...state,
     rows: state.rows.filter((row) => row.id !== id),
     draft: state.draft.trim() === "" ? (question?.text ?? "") : state.draft,
-    backend: code === "unavailable" ? "offline" : state.backend,
+    // A code the window knows comes from the service, so there is a backend,
+    // whatever a failed `wake` said before.
+    backend: code === "unavailable" ? "offline" : "ready",
     pending: null,
     notice: code === "unavailable" ? null : code,
   };
@@ -204,9 +206,11 @@ export function converse(state: Conversation, action: Action): Conversation {
     case "draft":
       return { ...state, draft: action.text };
     case "woke":
-      // A reply that has arrived says more than a late answer to `wake`.
+      // `ready` is proof that there is a backend, so it also ends "offline".
+      if (action.ready) return { ...state, backend: "ready" };
+      // A reply that has arrived says more than a late failure of `wake`.
       if (state.backend !== "waking") return state;
-      return { ...state, backend: action.ready ? "ready" : "offline" };
+      return { ...state, backend: "offline" };
     case "send": {
       const { id, fromBox, replaces } = action;
       if (!canSend(state, action.text)) return state;
@@ -223,6 +227,9 @@ export function converse(state: Conversation, action: Action): Conversation {
       };
     }
     case "record": {
+      // A second try asks the visitor's last row, which must not become a
+      // recording's question while a reply is pending.
+      if (state.pending) return state;
       const { id, question, text, date, figures } = action;
       return {
         ...state,

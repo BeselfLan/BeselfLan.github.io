@@ -20,7 +20,7 @@ export const projects: Entry[] = [
     featured: true,
     order: 5,
     bootLabel: "GPT-2 in C++",
-    launch: { app: "gpt2-speed", label: "Run the speed test" },
+    launch: { app: "gpt2-chat", label: "Chat with GPT-2" },
   },
   {
     id: "bash-shell",

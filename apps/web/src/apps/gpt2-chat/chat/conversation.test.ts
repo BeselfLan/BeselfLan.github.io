@@ -120,6 +120,31 @@ describe("the status", () => {
   });
 });
 
+describe("after a wake that failed", () => {
+  const offline = after(initialConversation, { type: "woke", ready: false });
+
+  it("comes back when a wake answers ready", () => {
+    const state = after(offline, { type: "woke", ready: true });
+    expect(state.backend).toBe("ready");
+    expect(statusOf(state)).toBeNull();
+    expect(canSend(state, "hello")).toBe(true);
+  });
+
+  it.each(["busy", "too_many", "topic"] as const)(
+    "says %s when a refusal then names it",
+    (code) => {
+      const state = after(
+        initialConversation,
+        ...send(1),
+        { type: "woke", ready: false },
+        { type: "refused", id: 1, code },
+      );
+      expect(statusOf(state)).toBe(code);
+      expect(state.backend).toBe("ready");
+    },
+  );
+});
+
 const REFUSALS: Exclude<RefusalCode, "unavailable">[] = [
   "too_long",
   "topic",
@@ -338,6 +363,18 @@ describe("what is sent", () => {
 });
 
 describe("a recording", () => {
+  it("is not played while a reply is pending", () => {
+    const state = after(writing, {
+      type: "record",
+      id: 2,
+      question: "a recorded question",
+      text: "a recorded reply",
+      date: "2026-12-28",
+      figures: FIGURES,
+    });
+    expect(state).toBe(writing);
+  });
+
   it("is shown under its question, as recorded", () => {
     const state = after(
       initialConversation,

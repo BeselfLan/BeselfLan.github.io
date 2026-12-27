@@ -1,5 +1,6 @@
 import { content } from "@beself/content";
 import { listed } from "../unit/helpers/listed";
+import { fakeGpt2 } from "./fakeGpt2";
 import { expect, test, type Locator, type Page } from "./fixtures";
 import { expectNoSeriousAxe } from "./axe";
 
@@ -588,12 +589,11 @@ test("Play says Demo offline when the media is unavailable @dev", async ({
 
 const actions = (page: Page) => panel(page).locator("[data-entry-actions]");
 
-test("the keyboard runs GPT-2's speed test from under the title", async ({
-  page,
-}) => {
+test("the keyboard opens GPT-2 Chat from under the title", async ({ page }) => {
+  await fakeGpt2(page);
   await openProjects(page, "&item=gpt2-cpp");
   const run = actions(page).getByRole("button", {
-    name: "Run the speed test",
+    name: "Chat with GPT-2",
     exact: true,
   });
   const firstTech = panel(page)
@@ -613,11 +613,9 @@ test("the keyboard runs GPT-2's speed test from under the title", async ({
   await page.keyboard.press("Shift+Tab");
   await expect(run).toBeFocused();
   await page.keyboard.press("Enter");
-  const speed = page.locator('[data-window-id="gpt2-speed"]');
-  await expect(speed).toBeVisible({ timeout: 15_000 });
-  await expect(
-    speed.getByRole("button", { name: "Race them", exact: true }),
-  ).toBeVisible({ timeout: 15_000 });
+  const chat = page.locator('[data-window-id="gpt2-chat"]');
+  await expect(chat).toBeVisible({ timeout: 15_000 });
+  await expect(chat.getByRole("textbox")).toBeVisible({ timeout: 15_000 });
 });
 
 test("Open website opens the Browser, and the Website link a new tab", async ({

@@ -105,6 +105,13 @@ describe("readStream", () => {
     ]);
   });
 
+  // JSON has no NaN or Infinity, so a figure the service could not count comes
+  // as null. The text must still go.
+  it("takes a withheld done whatever its figures say", async () => {
+    const data = { reason: "withheld", tokens: 0, perSecond: null };
+    expect(await read(event("done", data))).toEqual([{ name: "done", data }]);
+  });
+
   it("returns at done, without waiting for the body to end", async () => {
     const cancel = vi.fn();
     const open = new Readable<Uint8Array>({

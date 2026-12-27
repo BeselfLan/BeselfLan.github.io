@@ -118,14 +118,14 @@ describe("EntrySchema embed (#197)", () => {
 });
 
 describe("EntrySchema launch (#198)", () => {
-  const launch = { app: "gpt2-speed", label: "Run the speed test" };
+  const launch = { app: "gpt2-chat", label: "Chat with GPT-2" };
 
   it("accepts an app id with a label", () => {
     expect(ok(EntrySchema, withEntry({ launch }))).toBe(true);
   });
 
   it.each([
-    ["a missing label", { app: "gpt2-speed" }],
+    ["a missing label", { app: "gpt2-chat" }],
     ["an empty label", { ...launch, label: "" }],
     ["an id that is not kebab-case", { ...launch, app: "GPT2_Speed" }],
     ["an unknown key", { ...launch, args: {} }],

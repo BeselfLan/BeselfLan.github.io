@@ -73,6 +73,41 @@ describe("useStickToBottom", () => {
     expect(s.el.scrollTop).toBe(1400);
   });
 
+  it("stays at the top while what it follows is null", () => {
+    function Still({ words }: { words: string }) {
+      const { ref } = useStickToBottom<HTMLDivElement>(null);
+      return <div ref={ref}>{words}</div>;
+    }
+    const view = render(<Still words="one" />);
+    const el = view.container.firstElementChild as HTMLDivElement;
+    Object.defineProperty(el, "scrollHeight", { value: 1000 });
+    view.rerender(<Still words="two" />);
+    expect(el.scrollTop).toBe(0);
+  });
+
+  it("follows again when told to, from wherever the visitor was", () => {
+    function Told({ lines }: { lines: number }) {
+      const { ref, onScroll, follow } = useStickToBottom<HTMLDivElement>(lines);
+      return (
+        <>
+          <div ref={ref} onScroll={onScroll} data-testid="log" />
+          <button onClick={follow}>follow</button>
+        </>
+      );
+    }
+    const view = render(<Told lines={0} />);
+    const el = view.getByTestId("log");
+    Object.defineProperty(el, "scrollHeight", { value: 1000 });
+    Object.defineProperty(el, "clientHeight", { value: 200 });
+    el.scrollTop = 0;
+    fireEvent.scroll(el);
+    view.rerender(<Told lines={1} />);
+    expect(el.scrollTop).toBe(0);
+    fireEvent.click(view.getByRole("button"));
+    view.rerender(<Told lines={2} />);
+    expect(el.scrollTop).toBe(1000);
+  });
+
   it("does not move the scroller for a draw with nothing new", () => {
     const s = mount();
     s.grow(1200);

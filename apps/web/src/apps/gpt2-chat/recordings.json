@@ -1,0 +1,27 @@
+{
+  "date": "2026-12-27",
+  "seed": 6,
+  "replies": [
+    {
+      "question": "Tell me a story about a dragon.",
+      "text": "Dragons are the most endangered species on Earth. So how do you think it has changed over time?",
+      "tokens": 20,
+      "perSecond": 24.7,
+      "threads": 1
+    },
+    {
+      "question": "What do you think about rock climbing?",
+      "text": "I'm good at it.",
+      "tokens": 6,
+      "perSecond": 24.8,
+      "threads": 1
+    },
+    {
+      "question": "Hi, how are you today?",
+      "text": "I am really good. It is great that you are here today, so please listen to me while we continue our discussion about grammar and syntax!",
+      "tokens": 29,
+      "perSecond": 24,
+      "threads": 1
+    }
+  ]
+}
