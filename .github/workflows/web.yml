@@ -3,10 +3,17 @@ name: web
 on:
   pull_request:
   push:
-    branches: [v2]
+    # TEMPORARY (#233): the branch is here until the job has been measured.
+    branches: [v2, feat/233-browser-tests-on-github]
 
 permissions:
   contents: read
+
+# A new push to a pull request stops that pull request's older run. Every other
+# run has a group of its own, so none on v2 is cancelled, not even a waiting one.
+concurrency:
+  group: web-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   check:
@@ -31,3 +38,32 @@ jobs:
         run: |
           npm ci
           npm run check
+
+  # The browser suite, as `npm run test:e2e` runs it anywhere (ADR-0031,
+  # ADR-0037). It builds both exports from nothing.
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Install Chromium and its system packages
+        run: npx playwright install --with-deps chromium
+      - name: Run the browser tests
+        # Shorter than the job's limit, so that a hung run still uploads.
+        timeout-minutes: 10
+        run: npm run test:e2e
+      - name: Keep what the failed tests left
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          # An artifact's name is taken once per run, and a rerun is the same run.
+          name: test-results-${{ github.run_attempt }}
+          path: apps/web/test-results
+          retention-days: 7
