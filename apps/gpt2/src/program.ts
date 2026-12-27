@@ -108,7 +108,11 @@ export class Program {
     return Number(answer);
   }
 
-  /** Ends its input, which ends it, and kills it if that was not enough. */
+  /**
+   * Ends its input, which ends it, and kills it if that was not enough. An idle
+   * stop is only for a ready program with no reply in progress: stopped during
+   * a start, a start() that follows at once gets that start's rejection.
+   */
   stop(): Promise<void> {
     this.stops++;
     const child = this.child;
@@ -164,6 +168,13 @@ export class Program {
       closed: new Promise((resolve) => (closed = resolve)),
     };
     this.child = child;
+    // First: with no file descriptor free there is no stderr, the next line
+    // throws, and an "error" nobody listens to would end Node.
+    proc.on("error", (error) => {
+      this.kill(child, error);
+      // A program that never started has no "close" to wait for.
+      if (proc.pid === undefined) closed();
+    });
     proc.stderr.on("data", (chunk: Buffer) => {
       child.errors = (child.errors + chunk.toString()).slice(-500);
     });
@@ -177,11 +188,6 @@ export class Program {
       clearTimeout(waiting.timer);
       child.waiting = undefined;
       waiting.resolve(line);
-    });
-    proc.on("error", (error) => {
-      this.kill(child, error);
-      // A program that never started has no "close" to wait for.
-      if (proc.pid === undefined) closed();
     });
     proc.on("close", (code, signal) => {
       const why = child.errors.trim();
@@ -235,7 +241,11 @@ export class Program {
   }
 
   private kill(child: Child, error: Error): void {
-    if (this.child === child) this.child = undefined;
+    if (this.child === child) {
+      this.child = undefined;
+      // The next start, and stop(), wait until it is gone.
+      this.stopping = child.closed;
+    }
     child.process.kill("SIGKILL");
     this.settle(child, error);
   }

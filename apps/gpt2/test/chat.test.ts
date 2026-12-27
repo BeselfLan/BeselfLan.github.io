@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { writeScriptedModel } from "../scripts/tiny-model.ts";
 import { CHAT } from "./build.ts";
-import { scratch } from "./support.ts";
+import { randomWeights, scratch } from "./support.ts";
 
 const dir = scratch();
 const weights = join(dir, "scripted.bin");
@@ -45,6 +45,25 @@ describe("the chat program", () => {
     expect(listed).not.toBe("1000");
   });
 
+  it("picks among the 40 likeliest, and at a low temperature the likeliest", () => {
+    const random = randomWeights(dir);
+    const picks = (temperature: number) => {
+      const lines = Array<string>(400).fill("next 0 5").join("\n");
+      const args = [random, temperature, 40, 1, 1].map(String);
+      const { stdout } = spawnSync(CHAT, args, {
+        input: `${lines}\n`,
+        encoding: "utf8",
+      });
+      return new Set(stdout.trimEnd().split("\n").slice(2));
+    };
+    const [likeliest] = picks(0);
+    expect(picks(0.01)).toEqual(new Set([likeliest]));
+    const some = picks(0.8);
+    expect(some.size).toBeGreaterThan(5);
+    expect(some.size).toBeLessThanOrEqual(40);
+    expect(some).toContain(likeliest);
+  });
+
   it.each([
     "next 1024 5",
     "next -1 5",
@@ -53,6 +72,8 @@ describe("the chat program", () => {
     "next 0 5 50257",
     "next 0 5 -1",
     "next 0 5 six",
+    "next 0 5 99999999999999",
+    "next 0 5 -",
     "read 0",
     "read 0 5 6",
     "read 0 5x",

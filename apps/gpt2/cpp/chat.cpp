@@ -40,11 +40,12 @@ int main(int argc, char** argv) {
         in >> command >> pos >> id;
         bool ok = in && pos >= 0 && pos < m.cfg.max_T && id >= 0 && id < V;
         seen.clear();
-        for (int other; ok && in >> other;) {
-            ok = other >= 0 && other < V;
+        // A number too big for an int fails to be read, and is bad too.
+        while (ok && !(in >> std::ws).eof()) {
+            int other = -1;
+            ok = in >> other && other >= 0 && other < V;
             seen.push_back(other);
         }
-        ok = ok && in.eof();
         if (ok && command == "read" && seen.empty()) {
             // Nobody reads the word scores here: with no words lm_head has
             // nothing to do, and a token is read in two thirds of the time.

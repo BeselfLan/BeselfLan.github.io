@@ -1,7 +1,9 @@
 // The child process: what kills it, when it is tried again and how it stops.
 // A short Node script stands for programs that misbehave.
+import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { Program, type ProgramOptions } from "../src/program.ts";
 import { CHAT } from "./build.ts";
@@ -124,6 +126,79 @@ describe("the program", () => {
     const p = program({ command: join(dir, "missing"), args: [] });
     await expect(p.start()).rejects.toThrow("ENOENT");
     await p.stop();
+  });
+
+  it.each(["stopped", "killed"])(
+    "is started only when the one before is gone, %s",
+    async (how) => {
+      const p = node(
+        `${READY} process.stdin.on('data', () => console.log('bad')); ${SILENT}`,
+        { stopMs: 100 },
+      );
+      await p.start();
+      const pid = p.pid!;
+      if (how === "stopped") void p.stop();
+      else await expect(p.read(0, 1)).rejects.toThrow('answered "bad"');
+      const started = p.start();
+      await expect.poll(() => p.starts, { interval: 1 }).toBe(2);
+      expect(alive(pid)).toBe(false);
+      await started;
+    },
+  );
+
+  it("is gone when stop() returns, after it was killed", async () => {
+    const p = node(
+      `${READY} process.stdin.on('data', () => console.log('bad'))`,
+    );
+    await p.start();
+    const pid = p.pid!;
+    await expect(p.read(0, 1)).rejects.toThrow('answered "bad"');
+    await p.stop();
+    expect(alive(pid)).toBe(false);
+  });
+
+  it("may close its input without taking Node with it", async () => {
+    const p = node(`require('fs').closeSync(0); ${READY} ${SILENT}`, {
+      commandMs: 100,
+    });
+    await p.start();
+    await expect(p.read(0, 1)).rejects.toThrow("no answer in 100 ms");
+  });
+
+  // In a Node of its own, which is allowed few files and uses them all up.
+  it("rejects with no file descriptor free, and works with one again", () => {
+    const source = pathToFileURL(
+      join(import.meta.dirname, "..", "src", "program.ts"),
+    );
+    const script = `
+      import { closeSync, openSync } from "node:fs";
+      import { Program } from "${source.href}";
+      const p = new Program({
+        command: process.execPath,
+        args: ["-e", "console.log('ready 100 10'); process.stdin.resume()"],
+        retryMs: 0,
+      });
+      const held = [];
+      try { for (;;) held.push(openSync("/dev/null", "r")); } catch {}
+      await p.start().catch(() => console.log("rejected"));
+      held.forEach((file) => closeSync(file));
+      await p.start();
+      console.log(p.state);
+      await p.stop();
+    `;
+    const done = spawnSync(
+      "sh",
+      [
+        "-c",
+        'ulimit -n 64; exec "$0" "$@"',
+        process.execPath,
+        "--input-type=module",
+        "-e",
+        script,
+      ],
+      { encoding: "utf8", timeout: 20_000 },
+    );
+    expect([done.status, done.stdout]).toEqual([0, "rejected\nready\n"]);
   });
 
   it("can be stopped while it starts, which is not a failure", async () => {
