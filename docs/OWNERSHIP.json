@@ -51,5 +51,5 @@
     "lighthouserc.*"
   ],
   "a11y-mobile": ["apps/web/tests/e2e/a11y.spec.ts", "apps/web/tests/e2e/mobile.spec.ts"],
-  "perf-seo": ["apps/web/public/og.png"]
+  "perf-seo": ["apps/bench/**", "docs/PERFORMANCE.md", "apps/web/public/og.png"]
 }

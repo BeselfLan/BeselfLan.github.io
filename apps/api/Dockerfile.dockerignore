@@ -3,6 +3,7 @@
 !package.json
 !package-lock.json
 !apps/api/package.json
+!apps/bench/package.json
 !apps/api/tsconfig.json
 !apps/api/tsconfig.build.json
 !apps/api/src

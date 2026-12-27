@@ -3,6 +3,7 @@
 !package.json
 !package-lock.json
 !apps/api/package.json
+!apps/bench/package.json
 !apps/web/package.json
 !apps/web/next.config.ts
 !apps/web/tsconfig.json

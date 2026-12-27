@@ -658,6 +658,7 @@ describe("the API image", () => {
         "!apps/api/src",
         "!apps/api/tsconfig.build.json",
         "!apps/api/tsconfig.json",
+        "!apps/bench/package.json",
         "!apps/web/package.json",
         "!package-lock.json",
         "!package.json",
@@ -839,6 +840,13 @@ describe("the site image", () => {
     }
   });
 
+  // Under `dependencies`, npm would clear a package's "dev" mark for the whole
+  // repo, and both images could grow.
+  it("keeps the benchmark's packages out of both images", () => {
+    const bench = JSON.parse(read("apps/bench/package.json")) as object;
+    expect(bench).not.toHaveProperty("dependencies");
+  });
+
   it("installs no dev dependencies", () => {
     const install = build.find((l) => l.includes("npm ci"));
     expect(install).toContain("--omit=dev");
@@ -936,6 +944,7 @@ describe("the site image", () => {
       "!package.json",
       "!package-lock.json",
       "!apps/api/package.json",
+      "!apps/bench/package.json",
       "!apps/web/package.json",
       "!apps/web/next.config.ts",
       "!apps/web/tsconfig.json",
