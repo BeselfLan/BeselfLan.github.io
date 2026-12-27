@@ -98,6 +98,27 @@ beforeAll(async () => {
     "heavy.html": page(
       `${DESKTOP}<script>new ResizeObserver(() => { const end = performance.now() + 150; while (performance.now() < end); }).observe(document.querySelector("nav"));</script>`,
     ),
+    // A window that fades in, its picture put into the first frame late.
+    "added.html": page(
+      `<div data-wallpaper></div><nav data-dock><button data-dock-app="added">a</button></nav>
+<script>
+const early = new Image();
+early.src = "icon.svg";
+document.querySelector("button").onclick = () => {
+  const frame = document.createElement("div");
+  frame.dataset.windowId = "added";
+  frame.innerHTML = '<button aria-label="Close">x</button><div data-window-content>added</div>';
+  frame.firstChild.onclick = () => frame.remove();
+  frame.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, fill: "forwards" });
+  document.body.append(frame);
+  // After the frame's callbacks, and before it is painted.
+  new ResizeObserver((entries, observer) => {
+    observer.disconnect();
+    frame.lastChild.innerHTML = '<img src="icon.svg">';
+  }).observe(frame.lastChild);
+};
+</script>`,
+    ),
     // A window that fades in under a boot screen, its picture loaded before.
     "covered.html": page(`${DESKTOP}<div data-boot-stage></div>
 <script>
@@ -250,6 +271,15 @@ describe("opening an app", () => {
     const site = await openSite(`${origin}/during.html`);
     try {
       await expect(site.openApp("paint")).rejects.toThrow("never drawn");
+    } finally {
+      await site.close();
+    }
+  });
+
+  it("takes a picture added before the first frame is painted", async () => {
+    const site = await openSite(`${origin}/added.html`);
+    try {
+      expect(await site.openApp("added")).not.toBeNull();
     } finally {
       await site.close();
     }

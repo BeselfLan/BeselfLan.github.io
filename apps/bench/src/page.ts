@@ -136,10 +136,7 @@ export function install(watch: string | null) {
     }
     return true;
   };
-  /**
-   * The window's pictures that are there in its first frame, and so not waited
-   * for: in a window that fades in, Chrome reports no paint for them, or late.
-   */
+  /** There in the window's first frame: a fading one gets no paint for them. */
   const there = (id: string) => {
     const pictures = all(`:is(${windowOf(id)}) :is(${PICTURES})`);
     const here = new Set<Element>(pictures.filter((el) => file(el) === true));
@@ -312,15 +309,16 @@ export function install(watch: string | null) {
       find(control)!.click();
       // React has drawn the click's result by the next microtask.
       await null;
-      // Looked at in the content's first frame: by the time Chrome has painted
-      // it, more pictures may have come and the fade may be over.
+      // Looked at once the page has done the first frame, not after Chrome.
       let skip!: (el: Element) => boolean;
       let fade: Promise<number> | 0 = 0;
-      const first = () => {
+      const first = async () => {
+        const drawn = onScreen();
+        await painted();
         skip = there(id);
         const faded = () => shown(id) && clear(id);
         if (!faded()) fade = until(`${id} to fade in`, faded);
-        return onScreen();
+        return drawn;
       };
       const filled = shown(id)
         ? await first()
