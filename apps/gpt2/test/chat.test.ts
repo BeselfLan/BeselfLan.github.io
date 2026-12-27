@@ -45,26 +45,31 @@ describe("the chat program", () => {
     expect(listed).not.toBe("1000");
   });
 
-  it("picks among the 40 likeliest, and at a low temperature the likeliest", () => {
-    const random = randomWeights(dir);
-    const picks = (temperature: number) => {
-      const lines = Array<string>(400).fill("next 0 5").join("\n");
-      const args = [random, temperature, 40, 1, 1].map(String);
-      const { stdout } = spawnSync(CHAT, args, {
-        input: `${lines}\n`,
-        encoding: "utf8",
-      });
-      return new Set(stdout.trimEnd().split("\n").slice(2));
-    };
-    const [likeliest] = picks(0);
-    expect(picks(0.01)).toEqual(new Set([likeliest]));
-    const some = picks(0.8);
-    expect(some.size).toBeGreaterThan(5);
-    expect(some.size).toBeLessThanOrEqual(40);
-    expect(some).toContain(likeliest);
-    // So hot that the 40 are picked about equally often: all of them, no more.
-    expect(picks(1000).size).toBe(40);
-  });
+  // The slowest test here: 4.5 s on a crowded core.
+  it(
+    "picks among the 40 likeliest, and at a low temperature the likeliest",
+    { timeout: 20_000 },
+    () => {
+      const random = randomWeights(dir);
+      const picks = (temperature: number) => {
+        const lines = Array<string>(400).fill("next 0 5").join("\n");
+        const args = [random, temperature, 40, 1, 1].map(String);
+        const { stdout } = spawnSync(CHAT, args, {
+          input: `${lines}\n`,
+          encoding: "utf8",
+        });
+        return new Set(stdout.trimEnd().split("\n").slice(2));
+      };
+      const [likeliest] = picks(0);
+      expect(picks(0.01)).toEqual(new Set([likeliest]));
+      const some = picks(0.8);
+      expect(some.size).toBeGreaterThan(5);
+      expect(some.size).toBeLessThanOrEqual(40);
+      expect(some).toContain(likeliest);
+      // So hot that the 40 are picked about equally often: all of them, no more.
+      expect(picks(1000).size).toBe(40);
+    },
+  );
 
   it.each([
     "next 1024 5",

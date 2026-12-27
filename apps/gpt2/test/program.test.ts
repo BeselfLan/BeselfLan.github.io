@@ -161,8 +161,17 @@ describe("the program", () => {
     const p = node(`require('fs').closeSync(0); ${READY} ${SILENT}`, {
       commandMs: 100,
     });
-    await p.start();
-    await expect(p.read(0, 1)).rejects.toThrow("no answer in 100 ms");
+    // Heard here, so that an error nobody listens to names this test.
+    const uncaught: unknown[] = [];
+    const hear = (error: unknown) => uncaught.push(error);
+    process.on("uncaughtException", hear);
+    try {
+      await p.start();
+      await expect(p.read(0, 1)).rejects.toThrow("no answer in 100 ms");
+    } finally {
+      process.off("uncaughtException", hear);
+    }
+    expect(uncaught).toEqual([]);
   });
 
   // In a Node of its own, which is allowed few files and uses them all up.

@@ -49,6 +49,7 @@ export class Program {
   private starting?: Promise<void>;
   private stopping: Promise<void> = Promise.resolve();
   private stops = 0;
+  private ended = false;
   private failedAt = -Infinity;
   private readonly options: Required<Omit<ProgramOptions, "prepare">> &
     Pick<ProgramOptions, "prepare">;
@@ -79,6 +80,7 @@ export class Program {
 
   /** Callers that come while it is starting share that start. */
   start(): Promise<void> {
+    if (this.ended) return Promise.reject(new Error("the program has ended"));
     if (this.starting) return this.starting;
     if (this.child?.loaded) return Promise.resolve();
     if (this.failedRecently) {
@@ -126,6 +128,12 @@ export class Program {
     );
     this.stopping = child.closed.then(() => clearTimeout(timer));
     return this.stopping;
+  }
+
+  /** stop(), and no start() after it. */
+  end(): Promise<void> {
+    this.ended = true;
+    return this.stop();
   }
 
   private async launch(): Promise<void> {
