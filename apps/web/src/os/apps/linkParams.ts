@@ -1,4 +1,4 @@
-// An app's deep link (D16): each parameter and its check, named once. Each app's
+// An app's deep link (D16): each parameter and its check, named once. An app's
 // index.ts uses it, so it is in the page's first chunk.
 
 import { isId } from "@beself/content";
