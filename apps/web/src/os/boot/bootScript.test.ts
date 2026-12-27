@@ -202,8 +202,8 @@ describe("boot script lines", () => {
       (l) => l.group === "experience" && l.status === "ok",
     );
     expect(experience.map((l) => l.ids)).toEqual([
-      ["thornhill-cs-club"],
-      ["kortright-volunteer", "thornhill-concerts", "music-council"],
+      ...listed((e) => e.kind === "experience").map((id) => [id]),
+      listed((e) => e.kind === "volunteer"),
     ]);
   });
 
