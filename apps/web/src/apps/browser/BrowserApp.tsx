@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { EntryPicture } from "@/lib/entryIcons";
 import type { AppProps } from "@/os/apps/types";
 import { Button } from "@/os/ui/Button";
 import { Icon } from "@/os/ui/Icon";
@@ -21,7 +22,7 @@ function Card({ site, onOpen }: { site: Site; onOpen: () => void }) {
       data-browser-card=""
       className="relative flex items-start gap-3 rounded-os-md bg-white/5 p-4 hover:bg-white/10"
     >
-      <Icon src={site.icon} size={48} className="shrink-0" />
+      <EntryPicture src={site.icon} size={48} />
       <div className="flex min-w-0 flex-col items-start gap-1">
         <button
           type="button"

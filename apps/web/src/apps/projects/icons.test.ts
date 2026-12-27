@@ -116,6 +116,8 @@ describe("entry icon files", () => {
   });
 });
 
+// The icons are drawn into the page (ADR-0036), so nothing in one may run, load
+// or take on the site's own styles: hence no script, `on...`, style or class.
 describe("icon files are safe and small", () => {
   it("covers every file in the folder", () => {
     expect(svgFiles.length).toBeGreaterThanOrEqual(
@@ -154,6 +156,7 @@ describe("icon files are safe and small", () => {
       "<a ",
       "xmlns:",
       "currentColor",
+      "class=",
     ]) {
       expect(text, `${file} holds ${banned}`).not.toContain(banned);
     }

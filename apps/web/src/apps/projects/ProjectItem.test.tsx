@@ -15,29 +15,27 @@ function entry(id: string) {
 const bash = entry("bash-shell"); // featured: a drawn icon
 const pong = entry("pong"); // not featured: a tile
 
-const img = (c: HTMLElement) => c.querySelector("img");
+// Which picture it is belongs to lib/entryIcons.test.tsx.
+const picture = (c: HTMLElement) =>
+  c.querySelector<HTMLElement>("[data-svg-icon]");
 const tile = (c: HTMLElement) =>
   c.querySelector<HTMLElement>("[data-icon-tile]");
 
 describe("EntryIcon", () => {
   it("draws featured entries", () => {
     const { container, rerender } = render(<EntryIcon entry={bash} />);
-    const image = img(container);
-    expect(image?.getAttribute("src")).toBe("/icons/entries/bash-shell.svg");
-    expect(image?.getAttribute("alt")).toBe("");
-    expect(image?.getAttribute("aria-hidden")).toBe("true");
-    expect(image?.getAttribute("width")).toBe("96");
-    expect(image?.getAttribute("height")).toBe("96");
+    expect(picture(container)?.style.width).toBe("96px");
+    expect(picture(container)?.style.height).toBe("96px");
     expect(tile(container)).toBeNull();
 
     rerender(<EntryIcon entry={bash} size={128} />);
-    expect(img(container)?.getAttribute("width")).toBe("128");
-    expect(img(container)?.getAttribute("height")).toBe("128");
+    expect(picture(container)?.style.width).toBe("128px");
+    expect(picture(container)?.style.height).toBe("128px");
   });
 
   it("tiles the rest", () => {
     const { container, rerender } = render(<EntryIcon entry={pong} />);
-    expect(img(container)).toBeNull();
+    expect(picture(container)).toBeNull();
     const el = tile(container)!;
     expect(el.getAttribute("aria-hidden")).toBe("true");
     expect(el.textContent).toBe("P");
@@ -77,7 +75,7 @@ describe("EntryIcon", () => {
     const { container } = render(
       <EntryIcon entry={{ ...bash, featured: false }} />,
     );
-    expect(img(container)).toBeNull();
+    expect(picture(container)).toBeNull();
     expect(tile(container)?.textContent).toBe("BT");
   });
 });
@@ -125,7 +123,7 @@ describe("ProjectItem", () => {
     const { container } = render(
       <ProjectItem entry={bash} selected={false} onClick={() => {}} />,
     );
-    expect(img(container)?.getAttribute("width")).toBe("96");
+    expect(picture(container)?.style.width).toBe("96px");
     expect(container.querySelector("button")?.textContent).toBe(bash.title);
   });
 
