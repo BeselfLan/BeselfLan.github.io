@@ -1,12 +1,10 @@
-import {
-  ContentSchema,
-  EntryKindSchema,
-  type Content,
-  type Education,
-  type Entry,
-  type EntryKind,
-  type Hobby,
-  type Skill,
+import type {
+  Content,
+  Education,
+  Entry,
+  EntryKind,
+  Hobby,
+  Skill,
 } from "./schema";
 import { profile } from "./data/profile";
 import { projects } from "./data/projects";
@@ -16,11 +14,14 @@ import { skills } from "./data/skills";
 import { hobbies } from "./data/hobbies";
 import { bootFlavour } from "./data/bootFlavour";
 
-export * from "./schema";
+// Types only: this file ships to the browser, and the schemas would bring Zod.
+// They are at "@beself/content/schema".
+export type * from "./schema";
+export { isMediaManifestEntry } from "./media";
 export { bootFlavour };
 
-/** Parsed at module load, so bad data fails the build. */
-export const content: Content = ContentSchema.parse({
+/** Plain data. validate.ts parses it at build time, content.test.ts in CI. */
+export const content: Content = {
   profile,
   entries: [...projects, ...experiences],
   education,
@@ -28,7 +29,7 @@ export const content: Content = ContentSchema.parse({
   skills,
   hobbies,
   certifications,
-});
+};
 
 const byOrder = (a: Entry, b: Entry): number => a.order - b.order;
 const featuredFirst = (a: Entry, b: Entry): number =>
@@ -43,9 +44,14 @@ export function featuredEntries(source: Content = content): Entry[] {
 export function entriesByKind(
   source: Content = content,
 ): Record<EntryKind, Entry[]> {
-  const out = Object.fromEntries(
-    EntryKindSchema.options.map((k) => [k, [] as Entry[]]),
-  ) as Record<EntryKind, Entry[]>;
+  // In the schema's order (index.test.ts). A kind missing here is a type error.
+  const out: Record<EntryKind, Entry[]> = {
+    project: [],
+    hackathon: [],
+    experience: [],
+    volunteer: [],
+    competition: [],
+  };
   for (const e of [...source.entries].sort(byOrder)) out[e.kind].push(e);
   return out;
 }

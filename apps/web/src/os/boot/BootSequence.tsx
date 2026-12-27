@@ -21,7 +21,7 @@ import {
 } from "./bootScript";
 import { initialMode, markBooted } from "./mode";
 import { createPressFilter, type PressEvent } from "./press";
-import { useBootReducedMotion } from "./reducedMotion";
+import { useOsReducedMotion } from "../store/reducedMotion";
 import { createScriptStore, NO_LINES } from "./scriptStore";
 import { bootMachine, type BootStage } from "./stages";
 import { markBootStage } from "./trace";
@@ -90,7 +90,7 @@ export function BootSequence() {
     () => NO_LINES,
   );
 
-  const reduced = useBootReducedMotion();
+  const reduced = useOsReducedMotion();
   // One check for the Skip button and the listeners below.
   const canSkip = bootMachine.stageForEvent("skip", stage) !== null;
 

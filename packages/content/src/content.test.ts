@@ -15,11 +15,11 @@ import {
   bootFlavour,
   bootGroups,
   content,
-  MediaManifestSchema,
   skillsWithUsage,
   type Entry,
   type MediaManifest,
 } from "./index";
+import { ContentSchema, MediaManifestSchema } from "./schema";
 
 const phoneShaped = (s: string): boolean =>
   /(?:\+?\d[\s().-]*){10,}|(?:\d[^A-Za-z0-9]{0,3}){9,}\d/.test(s);
@@ -59,6 +59,13 @@ const INVENTORY = [
   "honeypot project 2026 - - typescript nodejs",
   "edu-video-generator project 2026 - - typescript remotion",
 ];
+
+// The browser gets the data as it is written, not as Zod returns it.
+describe("the data against the schema", () => {
+  it("parses to exactly what it was", () => {
+    expect(ContentSchema.parse(content)).toStrictEqual(content);
+  });
+});
 
 describe("entry inventory (Appendix A.1)", () => {
   it("has exactly the listed entries", () => {

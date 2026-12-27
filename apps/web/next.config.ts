@@ -12,9 +12,15 @@ const nextConfig: NextConfig = {
   // Only the site image's build sets this (deploy/web/Dockerfile): CI has
   // already type-checked the commit it deploys (ADR-0030).
   typescript: { ignoreBuildErrors: process.env.SKIP_TYPECHECK === "1" },
-  // There are two pages to generate, and starting more workers costs more than
-  // it saves. It does not limit the compiler. Delete it when there are many.
-  experimental: { cpus: 1 },
+  experimental: {
+    // There are two pages to generate, and starting more workers costs more
+    // than it saves. It does not limit the compiler. Delete it when there are
+    // many.
+    cpus: 1,
+    // The styles are in the HTML: one round trip less before the first paint
+    // (ADR-0033). `next dev` still links them.
+    inlineCss: true,
+  },
   turbopack: {
     rules: {
       // Tailwind runs on global stylesheets only. `as: "*.css"` turns the

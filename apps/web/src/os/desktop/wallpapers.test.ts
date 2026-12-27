@@ -2,12 +2,12 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { SettingsSchema } from "@/os/store/settings";
+import { SETTINGS_OPTIONS } from "@/os/store/settings";
 
 // D17: the wallpapers are original art drawn for this repo. These checks keep
 // a raster, a borrowed asset or a missing file from slipping in.
 
-const IDS = SettingsSchema.shape.wallpaper.unwrap().options;
+const IDS = SETTINGS_OPTIONS.wallpaper;
 
 function read(id: string): string {
   const path = fileURLToPath(

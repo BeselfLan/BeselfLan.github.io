@@ -19,7 +19,7 @@ import {
 import { LOCK_NOTICE, power } from "../desktop/power";
 import { BootSequence } from "./BootSequence";
 import { BOOTED_KEY } from "./mode";
-import { REDUCED_QUERY } from "./reducedMotion";
+import { REDUCED_QUERY } from "../store/reducedMotion";
 import type { BootMarkDetail } from "./trace";
 import {
   bootLogDuration,

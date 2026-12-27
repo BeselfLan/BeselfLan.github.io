@@ -46,13 +46,12 @@ async function openPage(browser: Browser): Promise<Page> {
   return page;
 }
 
-// What the policy blocked. Zod tries `eval` once and falls back when the policy
-// blocks it. That one report is expected; anything else is a real block.
+// What the policy blocked. Nothing is expected, `eval` included: a blocked one
+// would mean that Zod, or something like it, ships again (ADR-0033).
 async function blocked(page: Page): Promise<Violation[]> {
-  const violations = (await page.evaluate(
+  return (await page.evaluate(
     () => (window as unknown as { __violations: Violation[] }).__violations,
   )) as Violation[];
-  return violations.filter((v) => v.blockedURI !== "eval");
 }
 
 async function nothingBlocked(page: Page, where: string): Promise<void> {

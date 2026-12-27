@@ -1,6 +1,6 @@
 "use client";
 
-import { motion, useReducedMotion } from "motion/react";
+import * as m from "motion/react-m";
 import {
   useCallback,
   useEffect,
@@ -13,6 +13,7 @@ import {
 import { flushSync } from "react-dom";
 import { onFramePress } from "../input/frames";
 import { os, useOS } from "../store";
+import { useOsReducedMotion } from "../store/reducedMotion";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import {
@@ -96,10 +97,7 @@ export function SearchSheet({
   const inputRef = useRef<HTMLInputElement>(null);
   const workH = useOS((s) => s.windows.workArea.h);
 
-  const reducedSetting = useOS((s) => s.settings.reducedMotion);
-  const systemReduced = useReducedMotion();
-  const reduced =
-    reducedSetting === "on" || (reducedSetting === "system" && !!systemReduced);
+  const reduced = useOsReducedMotion();
 
   // Closing drops a queued Enter: an Enter that waited for the engine must not
   // open a row after the sheet is gone. The text stays.
@@ -203,7 +201,7 @@ export function SearchSheet({
           <path d="m21 21-4.3-4.3" />
         </Icon>
       </Button>
-      <motion.div
+      <m.div
         id={sheetId}
         data-search-sheet=""
         hidden={!box.open}
@@ -257,7 +255,7 @@ export function SearchSheet({
             </div>
           </>
         )}
-      </motion.div>
+      </m.div>
     </div>
   );
 }

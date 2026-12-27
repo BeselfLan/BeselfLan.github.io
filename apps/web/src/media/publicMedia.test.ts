@@ -2,7 +2,8 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { content, MediaManifestSchema } from "@beself/content";
+import { content } from "@beself/content";
+import { MediaManifestSchema } from "@beself/content/schema";
 import { describe, expect, it } from "vitest";
 
 // Guards the demos that ship in apps/web/public/media (plan 5.6, D11): the

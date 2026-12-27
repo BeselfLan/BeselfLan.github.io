@@ -3,8 +3,6 @@ import { describe, expect, it, vi } from "vitest";
 import { buildSearchIndex, type SearchResult } from "@/lib/search";
 import {
   content as packageContent,
-  EntryKindSchema,
-  SkillCategorySchema,
   skillsWithUsage,
   type Certification,
   type Education,
@@ -15,6 +13,7 @@ import {
   type Skill,
   type SkillCategory,
 } from "@beself/content";
+import { EntryKindSchema, SkillCategorySchema } from "@beself/content/schema";
 import { staticContent } from "@/content/static";
 import {
   BANNER,

@@ -1,6 +1,6 @@
 import { useOS } from "../store";
 import type { Settings } from "../store/settings";
-import { isReducedMotion, REDUCED_QUERY } from "./reducedMotion";
+import { isReducedMotion, REDUCED_QUERY } from "../store/reducedMotion";
 import type { BootMode } from "./stages";
 
 // The one place that chooses how `/` boots (plan 3.4, D15, D16). The first

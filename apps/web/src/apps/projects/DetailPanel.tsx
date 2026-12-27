@@ -1,7 +1,8 @@
 "use client";
 
 import type { Entry } from "@beself/content";
-import { motion, useReducedMotionConfig } from "motion/react";
+import { useReducedMotionConfig } from "motion/react";
+import * as m from "motion/react-m";
 import { useId } from "react";
 import type { AppApi } from "@/os/apps/types";
 import { Button, type ButtonVariant } from "@/os/ui/Button";
@@ -65,7 +66,7 @@ export function DetailPanel({ id, entry, api, onClose }: DetailPanelProps) {
     // The panel slides in when it mounts and goes at once when it closes:
     // motion's exit runs on real frames, which a test cannot step. One
     // element for every entry, so a new selection updates it in place.
-    <motion.aside
+    <m.aside
       id={id}
       aria-labelledby={headingId}
       data-detail-panel=""
@@ -204,7 +205,7 @@ export function DetailPanel({ id, entry, api, onClose }: DetailPanelProps) {
           </div>
         )}
       </div>
-    </motion.aside>
+    </m.aside>
   );
 }
 

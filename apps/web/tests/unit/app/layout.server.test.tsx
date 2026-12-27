@@ -27,3 +27,14 @@ describe("the page without JavaScript", () => {
     );
   });
 });
+
+describe("content that does not parse", () => {
+  it("stops the layout, and so the build", async () => {
+    vi.resetModules();
+    vi.doMock("@beself/content/validate", () => {
+      throw new Error("bad content");
+    });
+    await expect(import("@/app/layout")).rejects.toThrow();
+    vi.doUnmock("@beself/content/validate");
+  });
+});

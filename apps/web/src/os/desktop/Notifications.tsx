@@ -1,8 +1,9 @@
 "use client";
 
-import { motion, useReducedMotion } from "motion/react";
+import * as m from "motion/react-m";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useOS } from "../store";
+import { useOsReducedMotion } from "../store/reducedMotion";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { createToastQueue } from "./toasts";
@@ -33,10 +34,7 @@ export function Notifications() {
   useEffect(() => queue.start(), [queue]);
   const toasts = useSyncExternalStore(queue.subscribe, queue.get, queue.get);
 
-  const reducedSetting = useOS((s) => s.settings.reducedMotion);
-  const systemReduced = useReducedMotion();
-  const reduced =
-    reducedSetting === "on" || (reducedSetting === "system" && !!systemReduced);
+  const reduced = useOsReducedMotion();
 
   return (
     <section
@@ -47,7 +45,7 @@ export function Notifications() {
     >
       {toasts.map((t) => (
         // No exit animation: a toast leaves the DOM when its time ends.
-        <motion.div
+        <m.div
           key={t.id}
           data-toast={t.id}
           className={TOAST}
@@ -69,7 +67,7 @@ export function Notifications() {
               <path d="M18 6L6 18M6 6l12 12" />
             </Icon>
           </Button>
-        </motion.div>
+        </m.div>
       ))}
     </section>
   );

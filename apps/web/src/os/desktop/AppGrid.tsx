@@ -1,9 +1,10 @@
 "use client";
 
-import { motion, useReducedMotion } from "motion/react";
+import * as m from "motion/react-m";
 import { useEffect, useRef, type KeyboardEvent, type MouseEvent } from "react";
 import { gridApps } from "../apps/registry";
 import { os, useOS } from "../store";
+import { useOsReducedMotion } from "../store/reducedMotion";
 import { Icon } from "../ui/Icon";
 import { APP_GRID_ID } from "./appGrid";
 
@@ -32,10 +33,7 @@ const isBody = (el: Element | null): boolean =>
 
 // Mounted only while the grid is open, so every open starts on the first tile.
 function GridBody() {
-  const reducedSetting = useOS((s) => s.settings.reducedMotion);
-  const systemReduced = useReducedMotion();
-  const reduced =
-    reducedSetting === "on" || (reducedSetting === "system" && !!systemReduced);
+  const reduced = useOsReducedMotion();
 
   const dialogRef = useRef<HTMLDivElement>(null);
 
@@ -99,7 +97,7 @@ function GridBody() {
   };
 
   return (
-    <motion.div
+    <m.div
       ref={dialogRef}
       role="dialog"
       aria-modal="true"
@@ -126,7 +124,7 @@ function GridBody() {
           </button>
         ))}
       </div>
-    </motion.div>
+    </m.div>
   );
 }
 

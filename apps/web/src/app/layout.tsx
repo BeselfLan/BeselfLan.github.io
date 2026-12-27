@@ -1,4 +1,7 @@
-import { content, featuredEntries } from "@beself/content";
+import { featuredEntries } from "@beself/content";
+// Parses the content as the page is built: bad data stops `next build`.
+// eslint-disable-next-line no-restricted-imports -- server only, so it never ships
+import { validContent } from "@beself/content/validate";
 import type { Metadata } from "next";
 import { Ubuntu, Ubuntu_Mono } from "next/font/google";
 import "./globals.css";
@@ -32,7 +35,7 @@ const LINK = "underline underline-offset-2";
  * module-local.
  */
 function NoscriptFallback() {
-  const { profile } = content;
+  const { profile } = validContent;
   return (
     <noscript>
       <div
@@ -75,7 +78,7 @@ function NoscriptFallback() {
             aria-labelledby="noscript-projects"
             className="flex flex-col gap-3"
           >
-            {featuredEntries().map((e) => (
+            {featuredEntries(validContent).map((e) => (
               <li key={e.id}>
                 {e.links.github !== undefined ? (
                   <a className={`${LINK} font-medium`} href={e.links.github}>

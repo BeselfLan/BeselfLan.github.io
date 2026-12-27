@@ -1,6 +1,7 @@
 "use client";
 
-import { motion, useIsPresent, useReducedMotionConfig } from "motion/react";
+import { useIsPresent, useReducedMotionConfig } from "motion/react";
+import * as m from "motion/react-m";
 import { memo, useId, useState, type ReactNode } from "react";
 import { useScreen } from "../screen/Screen";
 import { focusedWindow, os, useOS, type OSState } from "../store";
@@ -145,7 +146,7 @@ export const WindowFrame = memo(function WindowFrame({
         willChange: dragging ? "transform" : undefined,
       }}
     >
-      <motion.div
+      <m.div
         custom={custom}
         variants={surfaceVariants}
         initial="enter"
@@ -188,7 +189,7 @@ export const WindowFrame = memo(function WindowFrame({
             <WindowContent id={id} renderContent={renderContent} />
           </WindowIdContext>
         </div>
-      </motion.div>
+      </m.div>
     </div>
   );
 });

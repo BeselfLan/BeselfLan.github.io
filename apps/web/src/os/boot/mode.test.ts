@@ -10,7 +10,7 @@ import {
   markBooted,
   type ModeInputs,
 } from "./mode";
-import { REDUCED_QUERY } from "./reducedMotion";
+import { REDUCED_QUERY } from "../store/reducedMotion";
 
 // Every input at its default is the full boot; a test then sets what it needs.
 const NONE: ModeInputs = {

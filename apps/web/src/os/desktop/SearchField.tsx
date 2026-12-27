@@ -1,6 +1,6 @@
 "use client";
 
-import { motion, useReducedMotion } from "motion/react";
+import * as m from "motion/react-m";
 import {
   useCallback,
   useEffect,
@@ -16,6 +16,7 @@ import {
 import { flushSync } from "react-dom";
 import { shortcuts } from "../input/shortcuts";
 import { os, useOS } from "../store";
+import { useOsReducedMotion } from "../store/reducedMotion";
 import { Icon } from "../ui/Icon";
 import {
   loadSearch,
@@ -453,10 +454,7 @@ export function SearchField({
     () => "Ctrl K",
   );
 
-  const reducedSetting = useOS((s) => s.settings.reducedMotion);
-  const systemReduced = useReducedMotion();
-  const reduced =
-    reducedSetting === "on" || (reducedSetting === "system" && !!systemReduced);
+  const reduced = useOsReducedMotion();
 
   // Ctrl+K and `/`: close the App Grid, a popover and the context menu, and
   // only then focus the field. The popovers give focus back to their button in
@@ -555,7 +553,7 @@ export function SearchField({
           {hint}
         </span>
       )}
-      <motion.div
+      <m.div
         data-search-panel=""
         hidden={!box.shown}
         // The field keeps focus: a press on the dropdown must not blur it.
@@ -568,7 +566,7 @@ export function SearchField({
         className={PANEL}
       >
         <SearchPanel box={box} listId={listId} />
-      </motion.div>
+      </m.div>
     </div>
   );
 }

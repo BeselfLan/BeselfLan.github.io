@@ -15,10 +15,11 @@
     "apps/web/tests/e2e/browser.spec.ts",
     "apps/web/tests/e2e/app-loading.spec.ts",
     "apps/web/tests/e2e/gpt2-speed.spec.ts",
+    "apps/web/tests/e2e/first-load.spec.ts",
     "apps/web/tests/e2e/fixtures.ts", "apps/web/tests/e2e/exportServer.ts",
     "apps/web/tests/e2e/dev.spec.ts", "apps/web/tests/e2e/tools.spec.ts",
     "packages/content/*", "packages/content/src/schema.ts", "packages/content/src/index.ts",
-    "packages/content/src/*.test.ts", "packages/content/src/data/**",
+    "packages/content/src/*.test.ts", "packages/content/src/media.ts", "packages/content/src/validate.ts", "packages/content/src/data/**",
     "scripts/new-app.ts", "scripts/check.ts", "scripts/check-ownership.ts", "scripts/gh/**",
     "docs/decisions/**", "docs/APPS.md", "docs/DEPLOY.md", "docs/OWNERSHIP.json"
   ],
