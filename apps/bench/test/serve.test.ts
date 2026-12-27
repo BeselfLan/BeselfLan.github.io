@@ -5,12 +5,13 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ROOT } from "../src/registry.ts";
-import { clearStale, localCaddyfile } from "../src/serve.ts";
+import { clearStale, localCaddyfile, serveExport } from "../src/serve.ts";
 
 const real = readFileSync(join(ROOT, "deploy/web/Caddyfile"), "utf8");
 
@@ -35,13 +36,13 @@ describe("the Caddyfile of a local run", () => {
 
 describe("what an earlier run left behind", () => {
   // Docker is faked: one container, made by the run that `folder` names.
-  const left = (folder: string) => {
+  const left = (folder: string, label?: string) => {
     const work = mkdtempSync(join(tmpdir(), "bench-stale-"));
     mkdirSync(join(work, folder));
     const calls: string[] = [];
     const docker = (args: string[]) => {
       calls.push(args[0]);
-      return args[0] === "ps" ? "abc" : join(work, folder);
+      return args[0] === "ps" ? "abc" : (label ?? join(work, folder));
     };
     return { work, calls, docker };
   };
@@ -55,6 +56,16 @@ describe("what an earlier run left behind", () => {
     rmSync(work, { recursive: true });
   });
 
+  it.each(["", "/somewhere/else"])(
+    "is not removed when its label names no run: %j",
+    (label) => {
+      const { work, calls, docker } = left("site-1", label);
+      expect(() => clearStale(work, docker)).toThrow("by another program");
+      expect(calls).toEqual(["ps", "inspect"]);
+      rmSync(work, { recursive: true });
+    },
+  );
+
   it("stays while its process runs, and the container is named", () => {
     const { work, calls, docker } = left(`site-${process.pid}`);
     expect(() => clearStale(work, docker)).toThrow(
@@ -63,5 +74,27 @@ describe("what an earlier run left behind", () => {
     expect(calls).toEqual(["ps", "inspect"]);
     expect(readdirSync(work)).toHaveLength(1);
     rmSync(work, { recursive: true });
+  });
+});
+
+describe("two runs started together", () => {
+  it("tells the second one the name is taken", async () => {
+    const root = mkdtempSync(join(tmpdir(), "bench-root-"));
+    mkdirSync(join(root, "apps/web/out"), { recursive: true });
+    mkdirSync(join(root, "deploy/web"), { recursive: true });
+    writeFileSync(join(root, "apps/web/out/index.html"), "");
+    writeFileSync(join(root, "deploy/web/Caddyfile"), real);
+    // Docker holds the name already, and does not list a container yet.
+    const fake =
+      '#!/bin/sh\n[ "$1" = create ] || exit 0\necho "name is already in use" >&2\nexit 125\n';
+    writeFileSync(join(root, "docker"), fake, { mode: 0o755 });
+    const path = process.env.PATH;
+    process.env.PATH = `${root}:${path}`;
+    try {
+      await expect(serveExport(root)).rejects.toThrow("is taken, by another");
+    } finally {
+      process.env.PATH = path;
+      rmSync(root, { recursive: true });
+    }
   });
 });

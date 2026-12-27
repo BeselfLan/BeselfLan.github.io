@@ -41,36 +41,42 @@ const status = (url: string): Promise<number> =>
     }).on("error", () => done(0));
   });
 
-/** The process of a run's folder, `site-<pid>`, if that process is there. */
-function owner(folder: string): number | null {
-  const pid = Number(/site-(\d+)$/.exec(folder)?.[1]);
-  if (!pid) return null;
+/** The process a run's folder is named after, `site-<pid>`. */
+const pidOf = (folder: string) =>
+  Number(/site-(\d+)$/.exec(folder)?.[1]) || null;
+
+function alive(pid: number | null): boolean {
+  if (!pid) return false;
   try {
     process.kill(pid, 0);
-    return pid;
+    return true;
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM" ? pid : null;
+    return (error as NodeJS.ErrnoException).code === "EPERM";
   }
 }
 
+const taken = (by: string) =>
+  new Error(
+    `the container ${CONTAINER} is taken, by ${by}; if no run of this benchmark is going on, remove it with: docker rm -f ${CONTAINER}`,
+  );
+
 /**
  * Removes what a run that is gone left behind, after a `kill -9` or a crash. A
- * process id can be used again, so a container in use is named, not removed.
+ * container that is not shown to be such a run's is named, never removed: its
+ * process may be alive, or it may not be ours at all.
  */
 export function clearStale(work: string, run = docker): void {
   const id = run(["ps", "-aq", "--filter", `name=^${CONTAINER}$`]);
   if (id) {
     const label = '{{index .Config.Labels "bench.run"}}';
-    const pid = owner(run(["inspect", "-f", label, id]));
-    if (pid) {
-      throw new Error(
-        `process ${pid} is serving from the container ${CONTAINER}; if that is no run of this benchmark, remove it with: docker rm -f ${CONTAINER}`,
-      );
+    const pid = pidOf(run(["inspect", "-f", label, id]));
+    if (!pid || alive(pid)) {
+      throw taken(pid ? `process ${pid}` : "another program");
     }
     run(["rm", "-f", id]);
   }
   for (const name of readdirSync(work)) {
-    if (name.startsWith("site-") && !owner(name)) {
+    if (name.startsWith("site-") && !alive(pidOf(name))) {
       rmSync(join(work, name), { recursive: true, force: true });
     }
   }
@@ -110,16 +116,23 @@ export async function serveExport(
       "utf8",
     );
     await writeFile(join(dir, "Caddyfile"), localCaddyfile(caddyfile));
-    // Fails while another run holds the name.
-    docker([
-      ...["create", "--name", CONTAINER, "--label", label],
-      ...["-p", "127.0.0.1::8443", "--memory", "256m", "--tmpfs", "/tmp"],
-      ...["-e", "API_ORIGIN=", "-e", "XDG_DATA_HOME=/tmp/data"],
-      ...["-e", "XDG_CONFIG_HOME=/tmp/config"],
-      ...["-v", `${join(dir, "srv")}:/srv:ro`],
-      ...["-v", `${join(dir, "Caddyfile")}:/etc/caddy/Caddyfile:ro`],
-      "caddy:2-alpine",
-    ]);
+    try {
+      docker([
+        ...["create", "--name", CONTAINER, "--label", label],
+        ...["-p", "127.0.0.1::8443", "--memory", "256m", "--tmpfs", "/tmp"],
+        ...["-e", "API_ORIGIN=", "-e", "XDG_DATA_HOME=/tmp/data"],
+        ...["-e", "XDG_CONFIG_HOME=/tmp/config"],
+        ...["-v", `${join(dir, "srv")}:/srv:ro`],
+        ...["-v", `${join(dir, "Caddyfile")}:/etc/caddy/Caddyfile:ro`],
+        "caddy:2-alpine",
+      ]);
+    } catch (error) {
+      // Another run took the name since the look above. Docker holds a name
+      // before it lists the container, so there may be nothing to ask yet.
+      throw String(error).includes("is already in use")
+        ? taken("another run")
+        : error;
+    }
     docker(["start", CONTAINER]);
     const port = docker(["port", CONTAINER, "8443"]).split(":").pop();
     const url = `https://localhost:${port}`;
