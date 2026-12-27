@@ -18,6 +18,7 @@ const base = join(root, "deploy/docker-compose.yml");
 const local = join(root, "deploy/docker-compose.local.yml");
 const edge = join(root, "deploy/docker-compose.edge.yml");
 const web = join(root, "deploy/docker-compose.web.yml");
+const gpt2 = join(root, "deploy/docker-compose.gpt2.yml");
 const read = (file: string) => readFileSync(join(root, file), "utf8");
 
 // The files under a folder that the repository tracks or would add: a new file
@@ -40,9 +41,9 @@ const domain =
 
 // Every KEY= line of deploy/.env.example. COMPOSE_FILE is commented out there,
 // so it is not one of them.
-const envKeys = [...read("deploy/.env.example").matchAll(/^([A-Z_]+)=/gm)].map(
-  (m) => m[1],
-);
+const envKeys = [
+  ...read("deploy/.env.example").matchAll(/^([A-Z0-9_]+)=/gm),
+].map((m) => m[1]);
 
 // `docker compose config` only reads files, so it needs no daemon.
 const composeAvailable =
@@ -67,6 +68,14 @@ interface Service {
   environment?: Record<string, string>;
   profiles?: string[];
   depends_on?: Record<string, { condition: string }>;
+  image?: string;
+  read_only?: boolean;
+  cap_drop?: string[];
+  security_opt?: string[];
+  pids_limit?: number;
+  cpus?: number;
+  mem_limit?: string;
+  memswap_limit?: string;
   build?: {
     context: string;
     dockerfile: string;
@@ -74,8 +83,11 @@ interface Service {
   };
 }
 interface Rendered {
-  services: { api: Service; caddy: Service; web: Service };
-  networks?: Record<string, { name?: string; external?: boolean }>;
+  services: { api: Service; caddy: Service; web: Service; gpt2: Service };
+  networks?: Record<
+    string,
+    { name?: string; external?: boolean; internal?: boolean }
+  >;
 }
 
 const dirs: string[] = [];
@@ -378,6 +390,82 @@ describe.skipIf(!composeAvailable)("Compose files", () => {
     expect(services.web.networks?.edge?.aliases).toEqual(["beselfos-web"]);
     expect(services.api.ports).toBeUndefined();
     expect(services.web.ports).toBeUndefined();
+  });
+});
+
+describe.skipIf(!composeAvailable)("Compose files with GPT-2", () => {
+  const env = { WEB_SITE: "http://web.localhost" };
+  const keys = (of?: Record<string, unknown>) => Object.keys(of ?? {}).sort();
+
+  it.each([
+    ["on the VPS", [base, web]],
+    ["locally", [base, web, local]],
+  ])("start no GPT-2 without its file: %s", (_name, files) => {
+    const { services, networks } = render(env, files);
+    expect(keys(services)).toEqual(["api", "caddy", "web"]);
+    expect(keys(networks)).toEqual(["default"]);
+  });
+
+  it.each([
+    ["on the VPS", [base, web, gpt2]],
+    ["locally", [base, web, local, gpt2]],
+  ])("shut GPT-2 in, beside the site: %s", (_name, files) => {
+    const { services, networks } = render(env, files);
+    const service = services.gpt2;
+    expect(service.ports).toBeUndefined();
+    expect(keys(service.networks)).toEqual(["gpt2"]);
+    expect(service.networks?.gpt2?.aliases).toEqual(["beselfos-gpt2"]);
+    expect(networks?.gpt2?.internal).toBe(true);
+    // The site keeps the network our Caddy finds it on, and waits for nothing.
+    expect(keys(services.web.networks)).toEqual(["default", "gpt2"]);
+    expect(services.web.depends_on).toBeUndefined();
+    expect(keys(services.api.networks)).toEqual(["default"]);
+    expect(keys(services.caddy.networks)).toEqual(["default"]);
+    expect(service.depends_on).toBeUndefined();
+    expect(service).toMatchObject({
+      read_only: true,
+      cap_drop: ["ALL"],
+      security_opt: ["no-new-privileges:true"],
+      pids_limit: 64,
+      cpus: 1.5,
+      mem_limit: String(900 * 1024 * 1024),
+      memswap_limit: String(900 * 1024 * 1024),
+    });
+    expect(service.environment).toEqual({
+      ADDRESS_HEADER: "CF-Connecting-IP",
+    });
+    expect(service.volumes).toHaveLength(1);
+    expect(volumeAt(service, "/weights")[0]).toMatchObject({
+      type: "bind",
+      source: join(root, "deploy/weights"),
+      read_only: true,
+    });
+  });
+
+  it("keep GPT-2 off the host Caddy's network", () => {
+    const { services } = render({ ...env, EDGE_NETWORK: "beself-test-edge" }, [
+      base,
+      web,
+      edge,
+      gpt2,
+    ]);
+    expect(keys(services)).toEqual(["api", "gpt2", "web"]);
+    expect(keys(services.web.networks)).toEqual(["default", "edge", "gpt2"]);
+    expect(keys(services.gpt2.networks)).toEqual(["gpt2"]);
+  });
+
+  it("take GPT-2's image and weights folder from env", () => {
+    const folder = tempDir();
+    const service = render(
+      { ...env, GPT2_IMAGE: "beselfos-gpt2:abc", GPT2_WEIGHTS_DIR: folder },
+      [base, web, local, gpt2],
+    ).services.gpt2;
+    expect(service.image).toBe("beselfos-gpt2:abc");
+    expect(volumeAt(service, "/weights")[0]?.source).toBe(folder);
+    expect(service.build).toEqual({
+      context: root,
+      dockerfile: "apps/gpt2/Dockerfile",
+    });
   });
 });
 
@@ -775,8 +863,14 @@ describe("the local checks stay inside their own project", () => {
     return unset![1].split(/\s+/);
   };
   const exampleKeys = [
-    ...read("deploy/.env.example").matchAll(/^([A-Z_]+)=/gm),
+    ...read("deploy/.env.example").matchAll(/^([A-Z0-9_]+)=/gm),
   ].map((m) => m[1]);
+
+  it("GPT-2's keys are among the keys of .env.example", () => {
+    expect(exampleKeys).toEqual(
+      expect.arrayContaining(["GPT2_IMAGE", "GPT2_WEIGHTS_DIR"]),
+    );
+  });
 
   it("deploy/smoke-web.sh clears every key of .env.example and the Compose variables", () => {
     const unset = cleared("deploy/smoke-web.sh");
@@ -1315,7 +1409,9 @@ describe("no domain is hard-coded", () => {
     const used = new Set(
       readdirSync(join(root, "deploy"))
         .filter((f) => /^docker-compose.*\.yml$/.test(f))
-        .flatMap((f) => [...read(`deploy/${f}`).matchAll(/\$\{([A-Z_]+)[:}]/g)])
+        .flatMap((f) => [
+          ...read(`deploy/${f}`).matchAll(/\$\{([A-Z0-9_]+)[:}]/g),
+        ])
         .map((m) => m[1]),
     );
     expect(used.has("EDGE_NETWORK")).toBe(true);
@@ -1343,7 +1439,7 @@ describe("docs/DEPLOY.md", () => {
   it("names every env key and every deploy file", () => {
     // A key is a whole word: API_SITE is not found inside BESELFOS_API_SITE.
     const missingKeys = envKeys.filter(
-      (key) => !new RegExp(`(^|[^A-Z_])${key}(?![A-Z_])`, "m").test(doc),
+      (key) => !new RegExp(`(^|[^A-Z0-9_])${key}(?![A-Z0-9_])`, "m").test(doc),
     );
     expect(missingKeys, "keys the doc does not name").toEqual([]);
 

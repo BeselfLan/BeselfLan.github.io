@@ -1,0 +1,42 @@
+# GPT-2 Chat's backend beside topology (b) (#243): the site's Caddy passes
+# /api/gpt2/* to it (deploy/web/Caddyfile). Optional, and nothing of it is in
+# the base file, so an older commit's files still start. Use after the other
+# files, for example
+# COMPOSE_FILE=docker-compose.yml:docker-compose.web.yml:docker-compose.gpt2.yml
+# in deploy/.env. It must come after docker-compose.local.yml, or that file's
+# profile keeps the service off.
+services:
+  gpt2:
+    # The local override builds it, and keeps it off without this file.
+    profiles: !reset []
+    image: ${GPT2_IMAGE:-beselfos-gpt2:local}
+    restart: unless-stopped
+    init: true
+    environment:
+      # Cloudflare sets it. Without Cloudflare in front, take this line out:
+      # a visitor could write any address there.
+      ADDRESS_HEADER: CF-Connecting-IP
+    volumes:
+      - ${GPT2_WEIGHTS_DIR:-./weights}:/weights:ro
+    # No ports, and a network with no way out, shared with the site only.
+    networks:
+      gpt2:
+        # Not "gpt2": the site is also on a network shared with other projects.
+        aliases: [beselfos-gpt2]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    cpus: 1.5
+    mem_limit: 900m
+    memswap_limit: 900m
+  web:
+    # No depends_on: the site runs without it. `default` stays, or the site
+    # leaves the network that Caddy finds it on.
+    networks:
+      default: {}
+      gpt2: {}
+networks:
+  gpt2:
+    internal: true
