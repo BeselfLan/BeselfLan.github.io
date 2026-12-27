@@ -552,9 +552,33 @@ describe("shell scripts", () => {
   );
 });
 
-describe("the API image", () => {
+// The two Node images, each with what its allowlist lets in beside the
+// manifests.
+describe.each([
+  {
+    workspace: "api",
+    copied: [
+      "!apps/api/src",
+      "!apps/api/tsconfig.build.json",
+      "!apps/api/tsconfig.json",
+      "!packages/content/src/schema.ts",
+    ],
+  },
+  {
+    workspace: "gpt2",
+    copied: [
+      "!apps/api/src/middleware/errors.ts",
+      "!apps/gpt2/cpp",
+      "!apps/gpt2/src",
+      "!apps/gpt2/tokenizer",
+      "!apps/gpt2/tsconfig.build.json",
+      "!apps/gpt2/tsconfig.json",
+      "!packages/content/src/gpt2.ts",
+    ],
+  },
+])("the $workspace image", ({ workspace, copied }) => {
   // Continued lines joined, comments and blanks dropped.
-  const lines = read("apps/api/Dockerfile")
+  const lines = read(`apps/${workspace}/Dockerfile`)
     .replace(/\\\n/g, " ")
     .split("\n")
     .map((l) => l.trim())
@@ -577,7 +601,7 @@ describe("the API image", () => {
 
   // npm marks a package as dev for the whole repo, not per workspace. So when
   // the site lists one under `dependencies`, --omit=dev no longer drops it here,
-  // even if the API only reaches it through its devDependencies. The lockfile
+  // even if this workspace only reaches it through its devDependencies. The lockfile
   // says which packages those are.
   it("removes every package it installs only because the site needs it", () => {
     interface Locked {
@@ -615,13 +639,13 @@ describe("the API image", () => {
           });
         }
       };
-      walk("apps/api", roots);
+      walk(`apps/${workspace}`, roots);
       return seen;
     };
-    const api = packages["apps/api"];
-    const needed = reach(api.dependencies!);
+    const own = packages[`apps/${workspace}`];
+    const needed = reach(own.dependencies!);
     const extra = [
-      ...reach({ ...api.dependencies, ...api.devDependencies }),
+      ...reach({ ...own.dependencies, ...own.devDependencies }),
     ].filter((path) => !needed.has(path) && !packages[path].dev);
 
     const removed = last
@@ -641,32 +665,51 @@ describe("the API image", () => {
     expect([...needed].filter(gone)).toEqual([]);
   });
 
-  it("installs only the API workspace", () => {
+  it("installs only its own workspace", () => {
     for (const l of lines.filter((l) => l.includes("npm ci"))) {
-      expect(l).toContain("--workspace api");
+      expect(l).toContain(`--workspace ${workspace}`);
     }
   });
 
   it("copies only an allowlist out of the repo root", () => {
-    const ignore = read("apps/api/Dockerfile.dockerignore")
+    const ignore = read(`apps/${workspace}/Dockerfile.dockerignore`)
       .split("\n")
       .filter((l) => l.trim() !== "" && !l.startsWith("#"));
     expect(ignore[0]).toBe("*");
     expect(ignore.slice(1).sort()).toEqual(
       [
         "!apps/api/package.json",
-        "!apps/api/src",
-        "!apps/api/tsconfig.build.json",
-        "!apps/api/tsconfig.json",
         "!apps/bench/package.json",
         "!apps/gpt2/package.json",
         "!apps/web/package.json",
         "!package-lock.json",
         "!package.json",
         "!packages/content/package.json",
-        "!packages/content/src/schema.ts",
+        ...copied,
       ].sort(),
     );
+  });
+});
+
+describe("GPT-2's image", () => {
+  const dockerfile = read("apps/gpt2/Dockerfile")
+    .replace(/\\\n/g, " ")
+    .split("\n")
+    .filter((l) => !l.startsWith("#"))
+    .join("\n");
+  const last = dockerfile.slice(dockerfile.lastIndexOf("\nFROM "));
+
+  it("builds the program for any server, not for the machine that builds", () => {
+    expect(dockerfile).toMatch(
+      /^RUN sh \/cpp\/build\.sh \S+ -march=x86-64-v3$/m,
+    );
+    expect(dockerfile).not.toContain("native");
+  });
+
+  it("holds no compiler and no weights", () => {
+    expect(last).toContain("apk add --no-cache libstdc++");
+    expect(last).not.toContain("g++");
+    expect(last).not.toMatch(/^COPY .*(weights|\.bin)/m);
   });
 });
 
@@ -1224,15 +1267,13 @@ describe("no domain is hard-coded", () => {
   const allowed: Record<string, string[]> = {
     "deploy/vps-bootstrap.sh": ["docker.io"],
     // The sites the Browser app may frame: the CSP has to name them.
-    "deploy/web/Caddyfile": [
-      "knockouts.vercel.app",
-      "2dolist.org",
-    ],
+    "deploy/web/Caddyfile": ["knockouts.vercel.app", "2dolist.org"],
   };
   // Every file under deploy/ but .env.example, which has its own tests below.
   const hosted = [
     ...listed("deploy").filter((f) => f !== "deploy/.env.example"),
     "apps/api/Dockerfile",
+    "apps/gpt2/Dockerfile",
     ...listed("scripts/media"),
   ].filter((f) => existsSync(join(root, f)));
 
