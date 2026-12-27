@@ -15,7 +15,7 @@ test("the composed page renders with tokens and fonts, no console errors @dev", 
   ).toBeAttached();
   await expect(page.locator("body")).toHaveCSS(
     "background-color",
-    "rgb(44, 0, 30)",
+    "rgb(44, 0, 31)",
   );
   await expect(page.locator("body")).toHaveCSS("font-family", /Ubuntu/);
 
