@@ -7,9 +7,14 @@
 import { useReducedMotionConfig } from "motion/react";
 import type { AppProps, NoArgs } from "@/os/apps/types";
 import { Button } from "@/os/ui/Button";
-import { CODE, type CodeLine } from "./code";
-import { answerSentence, barShares, raceSentence, speedRatio } from "./result";
-import { useRace, type RaceState } from "./useRace";
+import { CODE, type CodeLine } from "./speed/code";
+import {
+  answerSentence,
+  barShares,
+  raceSentence,
+  speedRatio,
+} from "./speed/result";
+import { useRace, type RaceState } from "./speed/useRace";
 
 const REPORT = "https://github.com/BeselfLan/GPT2-In-Cpp#optimization-report";
 

@@ -9,7 +9,7 @@ import { MotionConfig } from "motion/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { staticContent } from "@/content/static";
 import Gpt2SpeedApp from "./Gpt2SpeedApp";
-import type { RaceReport } from "./race";
+import type { RaceReport } from "./speed/race";
 import { fakeAppApi } from "../../../tests/unit/helpers/appApi";
 
 // jsdom has no Worker, so a fake one stands in, and the tests send its

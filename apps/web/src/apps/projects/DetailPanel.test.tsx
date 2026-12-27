@@ -549,12 +549,12 @@ describe("DetailPanel", () => {
       expect(primary()).toEqual([first]);
     });
 
-    it("runs GPT-2's speed test", () => {
+    it("opens GPT-2 Chat", () => {
       const { api, openApp } = makeApi();
       render(ui("gpt2-cpp", api));
-      expect(labels()).toEqual(["Run the speed test"]);
+      expect(labels()).toEqual(["Chat with GPT-2"]);
       fireEvent.click(buttons()[0]);
-      expect(openApp.mock.calls).toStrictEqual([["gpt2-speed"]]);
+      expect(openApp.mock.calls).toStrictEqual([["gpt2-chat"]]);
     });
 
     it("opens Trivia's website in the Browser, and keeps the link", () => {

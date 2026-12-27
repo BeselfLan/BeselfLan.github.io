@@ -165,7 +165,7 @@ describe("an entry with its own app (#198)", () => {
     expect(
       content.entries.flatMap((e) => (e.launch ? [[e.id, e.launch]] : [])),
     ).toStrictEqual([
-      ["gpt2-cpp", { app: "gpt2-speed", label: "Run the speed test" }],
+      ["gpt2-cpp", { app: "gpt2-chat", label: "Chat with GPT-2" }],
     ]);
   });
 
