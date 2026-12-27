@@ -547,9 +547,9 @@ The route is part of the **site image**, so build and deploy a site image from a
 About 500 MB, never in git or in an image. **Workstation** (Node 24; it downloads 550 MB and checks both files):
 
 ```sh
-node apps/gpt2/scripts/weights.ts weights
+node apps/gpt2/scripts/weights.ts apps/gpt2/weights
 ssh deploy@vps.example.com mkdir -p /srv/beselfos/weights
-rsync weights/gpt2_124M.bin deploy@vps.example.com:/srv/beselfos/weights/
+rsync apps/gpt2/weights/gpt2_124M.bin deploy@vps.example.com:/srv/beselfos/weights/
 ssh deploy@vps.example.com 'chmod 755 /srv/beselfos/weights && chmod 644 /srv/beselfos/weights/gpt2_124M.bin'
 ```
 
@@ -577,7 +577,14 @@ cd /srv/beselfos && docker compose up -d --wait web gpt2
 docker compose ps
 ```
 
-The first time, this recreates the site's container, which joins the new network: a gap of seconds. **Check:** `gpt2` is `healthy`, and section 12, step 8, passes.
+The first time, this recreates the site's container, which joins the new network: a gap of seconds. **Check:** `gpt2` is `healthy`, the command below succeeds, and section 12, step 8, passes.
+
+`healthy` does not load the model: with weights it cannot read, the container is healthy and every visitor gets a 503. This asks it to load them, and ends with exit code 0 when GPT-2 is awake:
+
+```sh
+docker compose exec -T gpt2 node -e "fetch('http://127.0.0.1:8080/api/gpt2/wake',{method:'POST'}).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+echo $?
+```
 
 ### Update and roll back
 
@@ -587,7 +594,7 @@ Set `GPT2_IMAGE` to the new or the previous tag, then:
 cd /srv/beselfos && docker compose up -d --wait gpt2
 ```
 
-The site is not touched, and deploying the site does not touch this service.
+Then run the check above. The site is not touched, and deploying the site does not touch this service.
 
 ### Turn off
 
