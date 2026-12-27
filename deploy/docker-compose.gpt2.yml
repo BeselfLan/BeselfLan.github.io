@@ -31,6 +31,13 @@ services:
     cpus: 1.5
     mem_limit: 900m
     memswap_limit: 900m
+    # The host keeps a container's log without end unless told otherwise, and
+    # any visitor's request adds a line.
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
   web:
     # No depends_on: the site runs without it. `default` stays, or the site
     # leaves the network that Caddy finds it on.

@@ -76,6 +76,7 @@ interface Service {
   cpus?: number;
   mem_limit?: string;
   memswap_limit?: string;
+  logging?: { driver?: string; options?: Record<string, string> };
   build?: {
     context: string;
     dockerfile: string;
@@ -433,6 +434,10 @@ describe.skipIf(!composeAvailable)("Compose files with GPT-2", () => {
     });
     expect(service.environment).toEqual({
       ADDRESS_HEADER: "CF-Connecting-IP",
+    });
+    expect(service.logging).toEqual({
+      driver: "json-file",
+      options: { "max-size": "10m", "max-file": "3" },
     });
     expect(service.volumes).toHaveLength(1);
     expect(volumeAt(service, "/weights")[0]).toMatchObject({
