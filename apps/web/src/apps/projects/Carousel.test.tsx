@@ -742,8 +742,7 @@ describe("Carousel", () => {
 
     it("prevents a native drag of the icon", () => {
       const { container } = render(ui());
-      const img = item(container, "bash-shell").querySelector("img")!;
-      expect(fireEvent.dragStart(img)).toBe(false);
+      expect(fireEvent.dragStart(item(container, "bash-shell"))).toBe(false);
     });
 
     it("never selects an item, and swallows only the click after a drag", () => {

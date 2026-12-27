@@ -1,4 +1,4 @@
-import { Icon } from "@/os/ui/Icon";
+import { EntryPicture } from "@/lib/entryIcons";
 import {
   hasDrawnIcon,
   tileColour,
@@ -12,7 +12,8 @@ import {
  * the button or the heading beside them names the entry. `size` is in screen
  * units; #18's panel uses 128.
  *
- * Only a drawn icon is ever a file, so nothing here can ask for a missing one.
+ * Only a drawn icon is ever looked for, so nothing here can ask for a missing
+ * one.
  * The colour and the size are inline styles, because Tailwind never generates
  * a class that is put together at runtime.
  */
@@ -24,7 +25,7 @@ export function EntryIcon({
   size?: number;
 }) {
   if (hasDrawnIcon(entry)) {
-    return <Icon src={entry.icon} size={size} className="shrink-0" />;
+    return <EntryPicture src={entry.icon} size={size} />;
   }
   return (
     <span

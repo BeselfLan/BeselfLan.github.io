@@ -197,16 +197,18 @@ describe("ProjectsApp", () => {
   it("draws an icon for featured entries and a tile for the others", () => {
     const { api } = makeApi();
     const { container } = render(ui(api, {}));
-    const img = item(container, "bash-shell").querySelector("img");
-    expect(img?.getAttribute("src")).toBe("/icons/entries/bash-shell.svg");
-    expect(img?.getAttribute("alt")).toBe("");
+    expect(
+      item(container, "bash-shell").querySelector("[data-svg-icon]"),
+    ).not.toBeNull();
     expect(container.querySelectorAll("[data-icon-tile]")).toHaveLength(0);
 
     press("All");
     const pong = item(container, "pong");
     expect(pong.querySelector("[data-icon-tile]")?.textContent).toBe("P");
-    expect(pong.querySelector("img")).toBeNull();
-    expect(container.querySelectorAll("img")).toHaveLength(FEATURED.length);
+    expect(pong.querySelector("[data-svg-icon]")).toBeNull();
+    expect(container.querySelectorAll("[data-svg-icon]")).toHaveLength(
+      FEATURED.length,
+    );
     expect(container.querySelectorAll("[data-icon-tile]")).toHaveLength(
       ALL.length - FEATURED.length,
     );

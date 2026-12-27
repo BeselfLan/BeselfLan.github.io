@@ -321,6 +321,10 @@ This is the set that Hello uses and the other apps may use:
 - `@/os/ui/Chip`: a label. `selected` makes it a toggle, and `onClick` makes it
   a button.
 - `@/os/ui/Icon`: a `src` file or inline SVG; give `label`, or it is decoration.
+- `@/os/ui/SvgIcon`: one SVG given as text, drawn into the page as decoration.
+  The text must be the repository's own, never a visitor's (ADR-0036).
+- `@/lib/entryIcons`: `EntryPicture`, an entry's icon by its address, with no
+  request. It carries the icons' text, so it never goes into `index.ts`.
 - `@/os/ui/Menu`: `MenuItem` and `Menu`; put the menu inside a `Popover`.
 - `@/os/ui/Popover`: an anchor in client px; it renders inside the screen.
 - `@/os/ui/Tooltip`: a label for one control.

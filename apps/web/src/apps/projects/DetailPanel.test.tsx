@@ -110,9 +110,8 @@ describe("DetailPanel", () => {
     ).toBe(aside);
 
     // The icon, the title, the summary, in that order.
-    const icon = aside.querySelector("img")!;
-    expect(icon.getAttribute("src")).toBe("/icons/entries/deadknight.svg");
-    expect(icon.getAttribute("width")).toBe("128");
+    const icon = aside.querySelector<HTMLElement>("[data-svg-icon]")!;
+    expect(icon.style.width).toBe("128px");
     const summary = screen.getByText(dk.summary);
     const FOLLOWING = Node.DOCUMENT_POSITION_FOLLOWING;
     expect(icon.compareDocumentPosition(heading) & FOLLOWING).toBeTruthy();

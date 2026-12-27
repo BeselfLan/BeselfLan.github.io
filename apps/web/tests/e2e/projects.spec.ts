@@ -54,6 +54,11 @@ const entries = (page: Page) => win(page).locator("[data-entry-id]");
 const count = (page: Page) => win(page).locator("[data-count]");
 
 test("a deep link opens Projects on Featured", async ({ page }) => {
+  const asked: string[] = [];
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+    if (pathname.startsWith("/icons/entries/")) asked.push(pathname);
+  });
   await openProjects(page);
   await expect(chip(page, "Featured")).toHaveAttribute("aria-pressed", "true");
   for (const other of [
@@ -70,21 +75,12 @@ test("a deep link opens Projects on Featured", async ({ page }) => {
   await expect(entries(page).first()).toHaveAttribute("data-entry-id", firstId);
   await expect(win(page).locator("[data-selected]")).toHaveCount(0);
 
-  // Every icon loads. The error guard fails on a console error or an /icons/
-  // response of 400 or more, so a file that is missing fails twice.
-  const images = win(page).locator("img");
-  await expect(images).toHaveCount(featured.length);
-  await expect
-    .poll(() =>
-      images.evaluateAll((list) =>
-        list.every(
-          (img) =>
-            (img as HTMLImageElement).complete &&
-            (img as HTMLImageElement).naturalWidth > 0,
-        ),
-      ),
-    )
-    .toBe(true);
+  // Every icon is drawn from the code, with no file asked for (ADR-0036). Only
+  // the real build shows that: Vitest has a glob of its own.
+  await expect(win(page).locator("[data-svg-icon] > svg:has(*)")).toHaveCount(
+    featured.length,
+  );
+  expect(asked).toEqual([]);
 });
 
 test("the chips filter the entries", async ({ page }) => {
@@ -105,9 +101,11 @@ test("the chips filter the entries", async ({ page }) => {
   // Pong has no drawn icon: a tile of its initial, and no image.
   const pong = win(page).locator('[data-entry-id="pong"]');
   await expect(pong.locator("[data-icon-tile]")).toHaveText("P");
-  await expect(pong.locator("img")).toHaveCount(0);
+  await expect(pong.locator("[data-svg-icon]")).toHaveCount(0);
   // The drawn icons of the featured entries stay, and the rest have a tile.
-  await expect(win(page).locator("img")).toHaveCount(featured.length);
+  await expect(win(page).locator("[data-svg-icon]")).toHaveCount(
+    featured.length,
+  );
   await expect(win(page).locator("[data-icon-tile]")).toHaveCount(
     all.length - featured.length,
   );
@@ -503,7 +501,7 @@ test("clicking an item opens the panel beside the ring, and a tech chip opens Sk
     parent: el.parentElement!.getBoundingClientRect().left,
   }));
   expect(Math.abs(edge.left - edge.parent)).toBeLessThanOrEqual(1);
-  const icon = await panel(page).locator("img").boundingBox();
+  const icon = await panel(page).locator("[data-svg-icon]").boundingBox();
   const title = await panel(page)
     .getByRole("heading", { level: 3 })
     .boundingBox();

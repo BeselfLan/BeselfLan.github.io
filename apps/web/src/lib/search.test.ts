@@ -860,7 +860,7 @@ describe("the first chunk", () => {
 
   // What can end up in the page's first chunk, apart from each app's index.ts
   // and what it imports: tests/unit/apps/everyApp.test.ts covers those.
-  it("nothing else in the first load imports search, labels or url", () => {
+  it("nothing else in the first load imports search, labels, url or entry icons", () => {
     const files = readdirSync(SRC, { recursive: true, encoding: "utf8" })
       .map((f) => f.split(path.sep).join("/"))
       .filter(
@@ -869,7 +869,12 @@ describe("the first chunk", () => {
           !/\.test\./.test(f),
       );
     expect(files.length).toBeGreaterThan(50);
-    const banned = [SEARCH, "src/lib/labels", "src/lib/url"];
+    const banned = [
+      SEARCH,
+      "src/lib/entryIcons",
+      "src/lib/labels",
+      "src/lib/url",
+    ];
     const offenders = files.filter((f) =>
       valueImportsOf(readFileSync(at(f), "utf8"), at(f)).some((spec) =>
         banned.includes(spec),
