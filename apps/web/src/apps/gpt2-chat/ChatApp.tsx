@@ -18,7 +18,7 @@ import { isLaptopMode } from "@/lib/screenMode";
 import { useStickToBottom } from "@/lib/useStickToBottom";
 import type { AppProps, NoArgs } from "@/os/apps/types";
 import { Button } from "@/os/ui/Button";
-import { statusOf } from "./chat/conversation";
+import { canSend, statusOf } from "./chat/conversation";
 import { useChat } from "./chat/useChat";
 import recordings from "./recordings.json";
 import { Card, Row } from "./Row";
@@ -70,7 +70,11 @@ export default function ChatApp({ api }: AppProps<NoArgs>) {
 
   // The first view starts at its top. From the first message on, the log
   // follows its bottom.
-  const { ref: scrollerRef, onScroll } = useStickToBottom<HTMLDivElement>(
+  const {
+    ref: scrollerRef,
+    onScroll,
+    follow,
+  } = useStickToBottom<HTMLDivElement>(
     state.rows.length > 0 || state.notice ? state : null,
   );
 
@@ -121,6 +125,18 @@ export default function ChatApp({ api }: AppProps<NoArgs>) {
   }, [cardAfter, scrollerRef]);
 
   const last = state.rows.at(-1);
+  // A recording comes whole, with the other suggestions under it, so the log's
+  // bottom would show those. It goes to the question instead, as far as there
+  // is room to.
+  const recording = last?.from === "recorded" ? last.id : null;
+  useLayoutEffect(() => {
+    const scroller = scrollerRef.current;
+    if (recording === null || !scroller) return;
+    const asked = scroller.querySelectorAll<HTMLElement>(
+      '[data-row="visitor"]',
+    );
+    scroller.scrollTop = asked[asked.length - 1].offsetTop - 8;
+  }, [recording, scrollerRef]);
   const newestReply = state.rows.findLast((row) => row.from !== "visitor");
   const speedButton = cardAfter === null &&
     !(newestReply?.from === "gpt2" && newestReply.mark === "writing") && (
@@ -157,38 +173,51 @@ export default function ChatApp({ api }: AppProps<NoArgs>) {
       ? last.text
       : (sentence ?? (last?.from === "gpt2" ? last.text : null));
 
+  // The visitor's own question is brought into sight from wherever they had
+  // scrolled to. A press that sends nothing moves nothing.
+  const ask = (text?: string) => {
+    if (canSend(state, text ?? state.draft)) follow();
+    send(text);
+  };
+
   const recordingOf = (question: string) =>
     RECORDINGS.replies.find((reply) => reply.question === question);
   const suggest = (question: string) => {
-    if (!offline) return send(question);
+    if (!offline) return ask(question);
     const reply = recordingOf(question);
     if (reply) play(reply, RECORDINGS.date);
   };
   const suggestions = (
-    <ul aria-label="Suggestions" className="flex flex-wrap gap-2">
-      {SUGGESTIONS.map((question) => (
-        <li key={question}>
-          <Button
-            className="text-left"
-            aria-disabled={writing || (offline && !recordingOf(question))}
-            onClick={() => suggest(question)}
-          >
-            {question}
-          </Button>
-        </li>
-      ))}
-    </ul>
+    <li key="suggestions">
+      <ul aria-label="Suggestions" className="flex flex-wrap gap-2">
+        {SUGGESTIONS.map((question) => (
+          <li key={question}>
+            <Button
+              className="text-left"
+              aria-disabled={writing || (offline && !recordingOf(question))}
+              onClick={() => suggest(question)}
+            >
+              {question}
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </li>
   );
+
+  // For the first 300 ms there is neither card nor suggestions: a card that
+  // came in above them would move them as the visitor aims.
+  const opened = late || state.backend !== "waking";
 
   const press = () => {
     if (writing) stopReply();
-    else if (!quiet.current) send();
+    else if (!quiet.current) ask();
   };
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     // The Enter that picks a phone keyboard's candidate must not send.
     if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
     e.preventDefault();
-    if (!writing) send();
+    if (!writing) ask();
   };
 
   return (
@@ -198,87 +227,86 @@ export default function ChatApp({ api }: AppProps<NoArgs>) {
         ref={scrollerRef}
         onScroll={onScroll}
         data-scroller=""
-        className="relative min-h-0 flex-1 scroll-pb-28 overflow-y-auto"
+        className="relative min-h-0 flex-1 overflow-y-auto"
       >
-        <div className="mx-auto flex min-h-full max-w-2xl flex-col gap-3">
-          <ol
-            aria-label="Conversation"
-            className="flex flex-col gap-3 px-3 pt-3"
-          >
-            {(late || state.backend !== "waking") && (
+        <div className="mx-auto max-w-2xl">
+          <ol aria-label="Conversation" className="flex flex-col gap-3 p-3">
+            {opened && (
               <Card>
                 <p>{offline ? CARD_RECORDED : CARD_LIVE}</p>
               </Card>
             )}
-            {/* The first view has no reply to put the button under. */}
-            {!offline && <li>{suggestions}</li>}
-            {log}
+            {/* With no backend the recordings stay within reach of the newest.
+                It is one item of one list, so it keeps the focus as it moves. */}
+            {offline ? [...log, suggestions] : [opened && suggestions, ...log]}
           </ol>
-          {/* With no backend the recordings stay within reach of the newest. */}
-          {offline && <div className="px-3">{suggestions}</div>}
 
           {/* The last thing in the scroller, and in sight however far up the
               visitor reads: a small phone has no room for it otherwise. */}
-          <div className="sticky bottom-0 mt-auto flex flex-col gap-2 border-t border-white/10 bg-os-panel px-3 py-2">
-            {status && (
-              <div data-status="" className="flex flex-wrap items-center gap-2">
-                <p>{sentence}</p>
-                {status === "cut" && (
-                  <Button
-                    onClick={() => {
-                      tryAgain();
-                      // This button goes, so the keyboard moves to Stop.
-                      buttonRef.current?.focus({ preventScroll: true });
-                    }}
-                  >
-                    Try again
-                  </Button>
-                )}
-                {status === "owner" && (
-                  <Button onClick={() => api.openApp("about")}>
-                    Open About
-                  </Button>
-                )}
-              </div>
-            )}
-            <div className="flex gap-2">
-              <input
-                ref={inputRef}
-                type="text"
-                value={offline ? "" : state.draft}
-                onChange={(e) => type(e.target.value)}
-                onKeyDown={onKeyDown}
-                disabled={offline}
-                maxLength={LIMITS.messageChars}
-                aria-label={offline ? OFFLINE_PLACEHOLDER : PLACEHOLDER}
-                placeholder={offline ? OFFLINE_PLACEHOLDER : PLACEHOLDER}
-                autoComplete="off"
-                enterKeyHint="send"
-                className="min-w-0 flex-1 rounded-os-sm bg-white/10 px-2.5 py-2 text-base outline-offset-2 placeholder:text-white/60 focus-visible:outline-2 focus-visible:outline-os-accent disabled:opacity-50"
-              />
-              {/* One button, so the keyboard keeps it when it changes. */}
-              <Button
-                ref={buttonRef}
-                variant={writing ? "default" : "primary"}
-                className="min-w-16"
-                aria-disabled={
-                  !writing && (offline || state.draft.trim() === "")
-                }
-                onClick={press}
-              >
-                {writing ? "Stop" : "Send"}
-              </Button>
-            </div>
-            <p className="flex justify-between gap-2 text-xs opacity-70">
-              <span>{PRIVACY}</span>
-              {!offline && state.draft.length >= COUNT_FROM && (
-                <span data-counter="" className="tabular-nums">
-                  {state.draft.length}/{LIMITS.messageChars}
-                </span>
-              )}
-            </p>
-          </div>
         </div>
+      </div>
+      <div
+        data-foot=""
+        className="mx-auto flex w-full max-w-2xl flex-col gap-2 border-t border-white/10 px-3 py-2"
+      >
+        {status && (
+          <div data-status="" className="flex flex-wrap items-center gap-2">
+            <p>{sentence}</p>
+            {status === "cut" && (
+              <Button
+                onClick={() => {
+                  follow();
+                  tryAgain();
+                  // This button goes, so the keyboard moves to Stop.
+                  buttonRef.current?.focus({ preventScroll: true });
+                }}
+              >
+                Try again
+              </Button>
+            )}
+            {status === "owner" && (
+              <Button onClick={() => api.openApp("about")}>Open About</Button>
+            )}
+          </div>
+        )}
+        <div className="flex gap-2">
+          <input
+            ref={inputRef}
+            type="text"
+            value={offline ? "" : state.draft}
+            onChange={(e) => type(e.target.value)}
+            onKeyDown={onKeyDown}
+            readOnly={offline}
+            aria-disabled={offline}
+            maxLength={LIMITS.messageChars}
+            aria-label={offline ? OFFLINE_PLACEHOLDER : PLACEHOLDER}
+            placeholder={offline ? OFFLINE_PLACEHOLDER : PLACEHOLDER}
+            autoComplete="off"
+            enterKeyHint="send"
+            className="min-w-0 flex-1 rounded-os-sm bg-white/10 px-2.5 py-2 text-base outline-offset-2 placeholder:text-white/60 focus-visible:outline-2 focus-visible:outline-os-accent aria-disabled:opacity-50"
+          />
+          {/* One button, so the keyboard keeps it when it changes. */}
+          <Button
+            ref={buttonRef}
+            variant={writing ? "default" : "primary"}
+            className="min-w-16"
+            aria-disabled={!writing && (offline || state.draft.trim() === "")}
+            // The second click of a double one, and a key held down, would
+            // stop the reply that the first press asked for.
+            onClick={(e) => e.detail < 2 && press()}
+            onKeyDown={(e) => e.repeat && e.preventDefault()}
+          >
+            {writing ? "Stop" : "Send"}
+          </Button>
+        </div>
+        <p className="flex justify-between gap-2 text-xs opacity-70">
+          <span>{PRIVACY}</span>
+          {!offline && state.draft.length >= COUNT_FROM && (
+            <span data-counter="" className="tabular-nums">
+              {state.draft.length}/{LIMITS.messageChars}
+            </span>
+          )}
+        </p>
       </div>
       <p role="status" data-spoken="" className="sr-only">
         {spoken && <span key={last?.id ?? 0}>{spoken}</span>}

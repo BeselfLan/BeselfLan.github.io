@@ -1,4 +1,4 @@
-import type { Recordings } from "@beself/content/gpt2";
+import { SUGGESTIONS, type Recordings } from "@beself/content/gpt2";
 import file from "../../src/apps/gpt2-chat/recordings.json";
 import { expectNoSeriousAxe } from "./axe";
 import { fakeGpt2 } from "./fakeGpt2";
@@ -20,7 +20,7 @@ const recordings = file as Recordings;
 
 const HONEST =
   "GPT-2 is a small model from 2019 that guesses the next word. It makes things up, and it doesn't speak for me.";
-const CARD_LIVE = /^This is GPT-2 running live on this site's server\./;
+const CARD_LIVE = /^This is GPT-2 on this site's server\./;
 const DRAGON = "Tell me a story about a dragon.";
 const CUT = "The connection dropped, so this reply stops here.";
 const OFFLINE =
@@ -285,7 +285,8 @@ for (const [width, height] of [
       await fakeGpt2(page, { wake: "none" });
       await open(page);
       await expect(statusLine(page)).toHaveText(OFFLINE);
-      await expect(box(page)).toBeDisabled();
+      await expect(box(page)).toHaveAttribute("readonly", "");
+      await expect(box(page)).toHaveAttribute("aria-disabled", "true");
       await expect(box(page)).toHaveAttribute(
         "placeholder",
         "GPT-2 is offline",
@@ -320,8 +321,46 @@ for (const [width, height] of [
       // One frame, so that the scroll is heard before the next piece.
       await page.evaluate(() => new Promise(requestAnimationFrame));
       await gpt2.text(1, LONG);
-      await expect(lastReply(page)).toContainText(LONG.trim().repeat(1));
+      // Both pieces are there.
+      await expect(lastReply(page)).toContainText((LONG + LONG).trim());
       expect(await scrollTop(page)).toBe(0);
+    });
+
+    test("the three suggestions in turn each bring the log to its reply", async ({
+      page,
+    }) => {
+      const gpt2 = await fakeGpt2(page);
+      await open(page);
+      for (const [i, question] of SUGGESTIONS.entries()) {
+        // The press is made from the top of the log, where they are. One
+        // frame, so that the scroll is heard before the press.
+        await scroller(page).evaluate((el) => (el.scrollTop = 0));
+        await page.evaluate(() => new Promise(requestAnimationFrame));
+        await suggestion(page, question).click();
+        // About as long as the longest reply.
+        await gpt2.text(i, LONG.slice(0, 240));
+        await gpt2.done(i);
+        await expectInView(lastReply(page).locator("[data-row-text]"));
+        // On the smallest phone the question's top is above the fold.
+        await expect(
+          appWindow(page).locator("[data-row-text]").nth(-2),
+        ).toBeInViewport();
+      }
+    });
+
+    test("typing with the card open leaves the log where it is", async ({
+      page,
+    }) => {
+      await openSpeedCard(page);
+      const before = await scrollTop(page);
+      await box(page).click();
+      await page.keyboard.type("Hello again");
+      expect(await scrollTop(page)).toBe(before);
+      // Enter on an empty box sends nothing, so it moves nothing either.
+      await box(page).fill("");
+      await box(page).press("Enter");
+      await page.keyboard.type("Hello");
+      expect(await scrollTop(page)).toBe(before);
     });
 
     test("How I made it fast shows its top, and races", async ({ page }) => {
@@ -402,6 +441,127 @@ for (const [width, height] of [
     });
   });
 }
+
+// A phone with its keyboard open, and the smallest phone.
+for (const [width, height] of [
+  [390, 450],
+  [320, 568],
+]) {
+  test.describe(`with little room at ${width}x${height}`, () => {
+    test.use({
+      viewport: { width, height },
+      hasTouch: true,
+      isMobile: true,
+    });
+
+    test("keeps the box, the status and the conversation in sight", async ({
+      page,
+    }) => {
+      const gpt2 = await fakeGpt2(page);
+      await open(page);
+      await ask(page, "Who are you?");
+      await gpt2.text(0, LONG);
+      await gpt2.done(0);
+      // The tallest status lines: a sentence and a button.
+      await ask(page, "one");
+      await gpt2.refuse(1, 400, "owner");
+      const enough = async () => {
+        await expectInView(
+          box(page),
+          sendButton(page),
+          statusLine(page),
+          appWindow(page).locator("[data-status] button"),
+        );
+        // Room for a line of the conversation.
+        const room = await scroller(page).evaluate((el) => el.clientHeight);
+        expect(room).toBeGreaterThanOrEqual(20);
+      };
+      await enough();
+      await ask(page, "two");
+      await gpt2.text(2, "Some words");
+      await gpt2.drop(2);
+      await enough();
+      await expectInView(lastReply(page).locator("[data-row-text]"));
+      await expectNotTooWide(page);
+    });
+
+    test("with no backend, each recording is in sight", async ({ page }) => {
+      // Waits for recordings.json (#241), which only the service writes.
+      test.skip(recordings.replies.length === 0, "no recordings yet");
+      await fakeGpt2(page, { wake: "none" });
+      await open(page);
+      for (const { question } of recordings.replies) {
+        await suggestion(page, question).click();
+        const row = appWindow(page).locator('[data-row="recorded"]').last();
+        await expect(row.locator("[data-row-text]")).toBeInViewport();
+      }
+    });
+  });
+}
+
+test("a race in a window half below the screen scrolls the log alone", async ({
+  page,
+}) => {
+  await openSpeedCard(page);
+  const bar = appWindow(page).locator("[data-titlebar]");
+  const title = (await bar.boundingBox())!;
+  const x = title.x + 100;
+  await page.mouse.move(x, title.y + title.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x, 700, { steps: 10 });
+  await page.mouse.up();
+  expect((await bar.boundingBox())!.y).toBeGreaterThan(600);
+  // Not Playwright's click, which would scroll the button into view itself.
+  await raceButton(page).evaluate((el: HTMLElement) => el.click());
+  await expect(raceButton(page)).toHaveText("Racing...");
+  const moved = await scroller(page).evaluate((el) => {
+    const found: string[] = [];
+    for (let up = el.parentElement; up; up = up.parentElement) {
+      if (up.scrollTop !== 0) found.push(up.outerHTML.slice(0, 80));
+    }
+    return found;
+  });
+  expect(moved).toEqual([]);
+});
+
+test("a double click on Send keeps the reply it asked for", async ({
+  page,
+}) => {
+  const gpt2 = await fakeGpt2(page);
+  await open(page);
+  await box(page).fill("one");
+  await sendButton(page).dblclick();
+  await gpt2.text(0, "Some words");
+  await gpt2.expectAborted(0, false);
+  await expect(sendButton(page)).toHaveText("Stop");
+});
+
+test("with no backend, the keyboard keeps its place", async ({ page }) => {
+  const gpt2 = await fakeGpt2(page, { wake: "wait" });
+  await open(page);
+  await expect(box(page)).toBeFocused();
+  await gpt2.wake(false);
+  await expect(statusLine(page)).toHaveText(OFFLINE);
+  // Tab goes on from the box. A box that had lost the focus would send it to
+  // the top bar.
+  await page.keyboard.press("Tab");
+  await expect(sendButton(page)).toBeFocused();
+});
+
+test("a suggestion that finds no service keeps the keyboard", async ({
+  page,
+}) => {
+  const gpt2 = await fakeGpt2(page);
+  await open(page);
+  await ask(page, "one");
+  await gpt2.text(0, "Some words.");
+  await gpt2.done(0);
+  await suggestion(page).focus();
+  await page.keyboard.press("Enter");
+  await gpt2.refuse(1, 503, "unavailable");
+  await expect(statusLine(page)).toHaveText(OFFLINE);
+  await expect(suggestion(page)).toBeFocused();
+});
 
 test("is in the App Grid, and in the dock only while open", async ({
   page,

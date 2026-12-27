@@ -41,7 +41,7 @@ vi.mock("./recordings.json", () => ({
 const HONEST =
   "GPT-2 is a small model from 2019 that guesses the next word. It makes things up, and it doesn't speak for me.";
 const CARD_LIVE =
-  "This is GPT-2 running live on this site's server. The math under it is C++ I wrote by hand, with no ML library. Ask it something short. It remembers your last few messages.";
+  "This is GPT-2 on this site's server. The math under it is C++ I wrote by hand, with no ML library. Ask it something short. It remembers your last few messages.";
 const CARD_RECORDED =
   "These are real replies from GPT-2, word for word. The math under it is C++ I wrote by hand, with no ML library.";
 const WAKING = "Waking GPT-2 up. About 5 seconds the first time.";
@@ -220,6 +220,15 @@ describe("the first view", () => {
     );
   });
 
+  it("offers nothing before the card is there to push it down", async () => {
+    mount();
+    const list = () => screen.queryByRole("list", { name: "Suggestions" });
+    await pass(299);
+    expect(list()).toBeNull();
+    await pass(1);
+    expect(list()).toBeTruthy();
+  });
+
   it("shows the card as soon as wake answers", async () => {
     await awake();
     expect(screen.getByText(CARD_LIVE)).toBeTruthy();
@@ -383,7 +392,10 @@ describe("with no backend", () => {
     expect(statusLine()).toBe(OFFLINE);
     expect(screen.getByText(CARD_RECORDED)).toBeTruthy();
     expect(screen.queryByText(CARD_LIVE)).toBeNull();
-    expect(box().disabled).toBe(true);
+    // Off, but not `disabled`, which would drop the keyboard's focus.
+    expect(box().readOnly).toBe(true);
+    expect(box().disabled).toBe(false);
+    expect(box().getAttribute("aria-disabled")).toBe("true");
     expect(box().placeholder).toBe("GPT-2 is offline");
     expect(box().value).toBe("");
     expect(button().getAttribute("aria-disabled")).toBe("true");
@@ -411,9 +423,28 @@ describe("with no backend", () => {
     expect(screen.getByText("4 tokens · 26 a second · 1 thread")).toBeTruthy();
     // The other recordings stay within reach, under the newest.
     const list = screen.getByRole("list", { name: "Suggestions" });
-    expect(
-      screen.getByRole("list", { name: "Conversation" }).contains(list),
-    ).toBe(false);
+    const newest = [...document.querySelectorAll("[data-row]")].at(-1)!;
+    expect(newest.compareDocumentPosition(list)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  });
+
+  // Its bottom would show the other suggestions, not the reply.
+  it("brings the log to each recording's question", async () => {
+    // jsdom lays nothing out: each question says where it is.
+    const offsetTop = vi
+      .spyOn(HTMLElement.prototype, "offsetTop", "get")
+      .mockImplementation(function (this: HTMLElement) {
+        const asked = [...document.querySelectorAll('[data-row="visitor"]')];
+        return 500 * (asked.indexOf(this) + 1);
+      });
+    await offline();
+    const scroller = document.querySelector("[data-scroller]")!;
+    await press(suggestion());
+    expect(scroller.scrollTop).toBe(492);
+    await press(suggestion("Hi, how are you today?"));
+    expect(scroller.scrollTop).toBe(992);
+    offsetTop.mockRestore();
   });
 
   it("reads each recording to a screen reader", async () => {
@@ -472,6 +503,11 @@ describe("a reply", () => {
     const { reply } = await asked();
     await reply.send("text", { text: "Hi" });
     expect(spoken()).toBe(WRITING);
+    // The status line shows the same words, and must not say them too.
+    expect(statusLine()).toBe(WRITING);
+    expect(
+      document.querySelectorAll("[role='status'], [aria-live]"),
+    ).toHaveLength(1);
     await reply.send("text", { text: " there." });
     expect(spoken()).toBe(WRITING);
     await reply.send("done", DONE);
@@ -542,6 +578,37 @@ describe("the box and its button", () => {
     // And the new reply can be stopped at once.
     await press(button());
     expect(calls[2].signal.aborted).toBe(true);
+  });
+
+  it("ignores the second click of a double one", async () => {
+    await awake();
+    type("hello");
+    await press(button());
+    fireEvent.click(button(), { detail: 2 });
+    await pass();
+    expect(calls[1].signal.aborted).toBe(false);
+    expect(button().textContent).toBe("Stop");
+    fireEvent.click(button(), { detail: 1 });
+    await pass();
+    expect(calls[1].signal.aborted).toBe(true);
+  });
+
+  // Enter held on the button would press it again and again.
+  it("takes no press from a key held down", async () => {
+    await asked();
+    const held = fireEvent.keyDown(button(), { key: "Enter", repeat: true });
+    const first = fireEvent.keyDown(button(), { key: "Enter" });
+    expect([held, first]).toEqual([false, true]);
+  });
+
+  it("keeps the keyboard on a suggestion that finds no service", async () => {
+    const { reply } = await asked();
+    await reply.send("done", DONE);
+    suggestion().focus();
+    await press(suggestion());
+    await calls[2].answer("", { status: 405 });
+    expect(statusLine()).toBe(OFFLINE);
+    expect(document.activeElement).toBe(suggestion());
   });
 
   it("sends at once after the visitor's own Stop", async () => {

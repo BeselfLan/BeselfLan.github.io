@@ -123,8 +123,13 @@ export function SpeedCard({ api }: Pick<AppProps<NoArgs>, "api">) {
   const resultRef = useRef<HTMLDivElement>(null);
   const race = () => {
     start();
-    // On a small phone the box covers the bars. jsdom has no scrollIntoView.
-    resultRef.current?.scrollIntoView?.({ block: "nearest" });
+    // On a small phone the bars are below the fold. Only the log scrolls:
+    // scrollIntoView would move the whole desktop as well.
+    const result = resultRef.current;
+    const scroller = result?.closest("[data-scroller]");
+    if (!result || !scroller) return;
+    const end = result.offsetTop + result.offsetHeight - scroller.clientHeight;
+    if (scroller.scrollTop < end) scroller.scrollTop = end;
   };
 
   return (

@@ -8,7 +8,7 @@ export const HONEST =
   "GPT-2 is a small model from 2019 that guesses the next word. It makes things up, and it doesn't speak for me.";
 
 export const CARD_LIVE =
-  "This is GPT-2 running live on this site's server. The math under it is C++ I wrote by hand, with no ML library. Ask it something short. It remembers your last few messages.";
+  "This is GPT-2 on this site's server. The math under it is C++ I wrote by hand, with no ML library. Ask it something short. It remembers your last few messages.";
 
 /** The first card's text when there is no backend. */
 export const CARD_RECORDED =
