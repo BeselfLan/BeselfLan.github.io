@@ -74,6 +74,10 @@ const allOnDev = {
 export default defineConfig({
   testDir: "tests/e2e",
   reporter: "list",
+  // On GitHub a `test.only` left in a spec would pass by running it alone.
+  forbidOnly: !!process.env.CI,
+  // A picture of each failed test, in test-results/.
+  use: { screenshot: "only-on-failure" },
   // The export is small to serve, so tests run side by side. `next dev` needs
   // the memory of several browsers, so it gets one.
   fullyParallel: true,
