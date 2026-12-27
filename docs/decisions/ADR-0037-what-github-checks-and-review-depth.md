@@ -36,8 +36,8 @@ full reviews found five lost checks that all remaining tests passed.
 
 - A fault in a tool or a text may be found later.
 - A run on GitHub is slower than one on a fast host with nothing else to do,
-  but any number of them run at once, and they cost nothing for a public
-  repository.
+  but up to 20 jobs run at once on the free plan, and they cost nothing for a
+  public repository.
 - `browser` shows a result, but only a repository setting, which is the
   owner's, can make GitHub refuse a merge without it.
 

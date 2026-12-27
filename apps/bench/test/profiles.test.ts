@@ -14,7 +14,7 @@ const file = (
   bytes: (tenths * SECOND) / 10,
 });
 
-describe("the proven minimum", () => {
+describe("the soonest these files could have come, in their order", () => {
   it.each<[string, Crossing[], number, number]>([
     ["nothing before the start", [], 0, 0],
     ["a round trip before anything else", [], 100, 150],

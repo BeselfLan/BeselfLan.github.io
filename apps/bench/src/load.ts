@@ -144,7 +144,7 @@ export async function load(args: string[]): Promise<void> {
     `${new Date().toISOString().slice(0, 10)}, commit ${commit(ROOT)}, ${processor}, ${availableParallelism()} cores, rounds: ${count}, took ${((Date.now() - started) / 60_000).toFixed(1)} min`,
   );
   console.log(
-    "\nTimes in ms, sizes in KB: median (lowest–highest), noisy when those are over 25% of the median apart. An app: drawn / seen. min: the proven minimum, the lowest of all rounds.",
+    "\nTimes in ms, sizes in KB: median (lowest–highest), noisy when those are over 25% of the median apart. An app: drawn / seen. min: the soonest these files could have come in the order they were asked for, the lowest of all rounds; the proven limits are in docs/PERFORMANCE.md.",
   );
   for (const profile of profiles) {
     const of = samples[profile];
