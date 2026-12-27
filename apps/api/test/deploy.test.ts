@@ -64,11 +64,15 @@ interface Volume {
 interface Service {
   ports?: Port[];
   volumes?: Volume[];
-  networks?: Record<string, { aliases?: string[] } | null>;
+  networks?: Record<
+    string,
+    { aliases?: string[]; gw_priority?: number } | null
+  >;
   environment?: Record<string, string>;
   profiles?: string[];
   depends_on?: Record<string, { condition: string }>;
   image?: string;
+  restart?: string;
   read_only?: boolean;
   cap_drop?: string[];
   security_opt?: string[];
@@ -87,7 +91,12 @@ interface Rendered {
   services: { api: Service; caddy: Service; web: Service; gpt2: Service };
   networks?: Record<
     string,
-    { name?: string; external?: boolean; internal?: boolean }
+    {
+      name?: string;
+      external?: boolean;
+      internal?: boolean;
+      driver_opts?: Record<string, string>;
+    }
   >;
 }
 
@@ -417,6 +426,12 @@ describe.skipIf(!composeAvailable)("Compose files with GPT-2", () => {
     expect(keys(service.networks)).toEqual(["gpt2"]);
     expect(service.networks?.gpt2?.aliases).toEqual(["beselfos-gpt2"]);
     expect(networks?.gpt2?.internal).toBe(true);
+    // Without this the host has an address there, and its SSH port answers.
+    expect(networks?.gpt2?.driver_opts).toEqual({
+      "com.docker.network.bridge.gateway_mode_ipv4": "isolated",
+    });
+    // The site asks this network first for the name beselfos-gpt2.
+    expect(services.web.networks?.gpt2?.gw_priority).toBe(1);
     // The site keeps the network our Caddy finds it on, and waits for nothing.
     expect(keys(services.web.networks)).toEqual(["default", "gpt2"]);
     expect(services.web.depends_on).toBeUndefined();
@@ -424,6 +439,7 @@ describe.skipIf(!composeAvailable)("Compose files with GPT-2", () => {
     expect(keys(services.caddy.networks)).toEqual(["default"]);
     expect(service.depends_on).toBeUndefined();
     expect(service).toMatchObject({
+      restart: "unless-stopped",
       read_only: true,
       cap_drop: ["ALL"],
       security_opt: ["no-new-privileges:true"],

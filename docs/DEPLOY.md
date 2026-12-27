@@ -536,6 +536,8 @@ deploy/bootstrap-check.sh
 
 The chat in the GPT-2 window has a backend of its own (`apps/gpt2/README.md`). It is optional and runs beside (b): the site's Caddy passes `/api/gpt2/*` to it, so there is no DNS record, no CORS and no change to the host's Caddy. Without it the site works as before, and the chat window says that GPT-2 is not running. The container publishes no port, has no way to the internet, has a read-only file system, and is limited to 900 MB and 1.5 processors, with at most 30 MB of log. It loads the model when someone asks, and unloads it after 10 idle minutes.
 
+**Versions.** The overlay needs Docker Engine 28.0 and Compose 2.33.1 or later, newer than section 1 asks. `docker version` and `docker compose version` on the VPS say what it has. An older Compose refuses the file.
+
 The route is part of the **site image**, so build and deploy a site image from a commit that has it (section 6).
 
 **On a host where the API is not deployed, never run a bare `docker compose up`** (section 7, "Site first, API later"): it would try to start the API. That holds for every section of this page. Name the services, as the commands here do: `web`, `gpt2`.

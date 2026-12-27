@@ -235,6 +235,7 @@ gpt2=$(compose ps -q gpt2)
 [[ $(docker image inspect -f '{{.Config.User}}' beselfos-gpt2:local) == node ]] || fail "the gpt2 image user is not node"
 compose exec -T gpt2 sh -c 'touch /tmp/probe && ! touch /var/tmp/probe && ! touch /weights/probe && ! touch /app/probe' 2>/dev/null \
   || fail "GPT-2's service can write outside /tmp, or not in it"
+[[ $(docker network inspect -f '{{json .IPAM.Config}}' "${project}_gpt2") != *'"Gateway":"'[0-9]* ]] || fail "the host has an address on GPT-2's network"
 apiip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(compose ps -q api)")
 compose exec -T gpt2 node -e '
 const net = require("net");

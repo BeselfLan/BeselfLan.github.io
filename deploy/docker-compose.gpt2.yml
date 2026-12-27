@@ -43,7 +43,15 @@ services:
     # leaves the network that Caddy finds it on.
     networks:
       default: {}
-      gpt2: {}
+      gpt2:
+        # Docker asks this network first for a name. Otherwise a container on
+        # the host Caddy's network that took beselfos-gpt2 would be asked. What
+        # is left: while the service is stopped, the name is free there.
+        gw_priority: 1
 networks:
   gpt2:
     internal: true
+    driver_opts:
+      # Without this the host has an address here, and whatever it serves on all
+      # its addresses, such as SSH, answers the service.
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
