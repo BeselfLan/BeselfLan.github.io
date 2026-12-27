@@ -44,7 +44,8 @@ const SHIPPED_PATTERNS = [
       "Zod does not ship: content is parsed at build time, and the browser uses small guards (ADR-0033).",
   },
   {
-    regex: "(^@beself/content/|packages/content/src/)",
+    // gpt2.ts is the exception: it imports nothing (gpt2.test.ts checks that).
+    regex: "(^@beself/content/(?!gpt2$)|packages/content/src/)",
     allowTypeImports: true,
     message:
       "Only types: a value from here can bring Zod along. Import from @beself/content (ADR-0033).",
