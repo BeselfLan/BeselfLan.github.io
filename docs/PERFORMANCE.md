@@ -70,7 +70,7 @@ are on the screen with their pictures, at rest.
 Each step waits for the one before, so no order of requests is faster. With any
 one of the scripts held back, no dock came and no picture was asked for.
 
-- **The tool's own `min` can be too high.** `minimumMs` (`profiles.ts`) goes by
+- **The tool's `min` is not this limit.** `minimumMs` (`profiles.ts`) goes by
   the order it saw: what had arrived before a request counts as needed for it.
   On the phone its lowest of five is 1,369. On the desktop it is 278, because the
   HTML had always ended before a script was asked for. Nothing forces that.

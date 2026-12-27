@@ -45,7 +45,7 @@ their figures cannot be compared.
 
 - The document's figures are those of one commit and one machine. They age, and
   only a new run and an edit bring them up to date.
-- **`minimumMs` proves less than its name says.** It takes the order of the
-  requests it saw as given, so it can be a few ms too high: 278 ms instead of
-  267 on the desktop. The document works the limit out by hand.
+- **The tool's `min` is not a proven limit.** It takes the order of the requests
+  as given, so it can be too high: 278 ms, not 267, on the desktop. It has to fit
+  any build, so the document works the limit out by hand.
 - GitHub does not run the benchmark's browser tests (ADR-0037).

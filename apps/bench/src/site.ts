@@ -43,7 +43,7 @@ export interface Open {
   ms: number;
   /**
    * As a load's. The app's own script is not counted, since nothing in the page
-   * says which file it is, so this is about a round trip low.
+   * says which file it is, so this is low by that script's bytes.
    */
   minimumMs: number;
 }
