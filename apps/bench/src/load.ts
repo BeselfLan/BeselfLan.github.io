@@ -58,7 +58,12 @@ export async function rounds<T>(
     console.error(`round ${round} of ${count}`);
     for (const profile of profiles) {
       for (const [i, target] of targets.entries()) {
-        found[profile][i].push(await visit(target, profile));
+        const sample = await visit(target, profile).catch((error) => {
+          if (!String(error).includes("net::ERR_NETWORK_CHANGED")) throw error;
+          console.error("the network changed: making that visit again");
+          return visit(target, profile);
+        });
+        found[profile][i].push(sample);
       }
     }
   }

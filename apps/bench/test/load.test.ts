@@ -38,4 +38,17 @@ describe("load", () => {
     expect(visits).toEqual([...round, ...round]);
     expect(found.phone[1]).toEqual([{ visit: 4 }, { visit: 8 }]);
   });
+
+  it("makes a visit again once when the network changed under it", async () => {
+    const lost = new Error("net::ERR_NETWORK_CHANGED; run it again");
+    const run = (...failures: Error[]) =>
+      rounds(2, ["desktop"], ["new"], async () => {
+        const failure = failures.shift();
+        if (failure) throw failure;
+        return { ms: 1 };
+      });
+    expect((await run(lost)).desktop).toEqual([[{ ms: 1 }, { ms: 1 }]]);
+    await expect(run(lost, lost)).rejects.toBe(lost);
+    await expect(run(new Error("broken"))).rejects.toThrow("broken");
+  });
 });
