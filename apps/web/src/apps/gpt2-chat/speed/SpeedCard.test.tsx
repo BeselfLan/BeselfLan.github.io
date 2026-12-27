@@ -8,9 +8,9 @@ import {
 import { MotionConfig } from "motion/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { staticContent } from "@/content/static";
-import Gpt2SpeedApp from "./Gpt2SpeedApp";
-import type { RaceReport } from "./speed/race";
-import { fakeAppApi } from "../../../tests/unit/helpers/appApi";
+import type { RaceReport } from "./race";
+import { SpeedCard } from "./SpeedCard";
+import { fakeAppApi } from "../../../../tests/unit/helpers/appApi";
 
 // jsdom has no Worker, so a fake one stands in, and the tests send its
 // messages. The race itself is in race.test.ts and the e2e spec.
@@ -62,7 +62,7 @@ function mount(reducedMotion: "always" | "never" = "never") {
   const { api, unsubscribe, setVisible } = fakeAppApi();
   const view = render(
     <MotionConfig reducedMotion={reducedMotion}>
-      <Gpt2SpeedApp windowId="gpt2-speed" args={{}} api={api} />
+      <SpeedCard api={api} />
     </MotionConfig>,
   );
   return {
@@ -122,6 +122,26 @@ describe("before a press", () => {
     );
     expect(link.getAttribute("target")).toBe("_blank");
     expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+  });
+
+  it("keeps the code closed until it is asked for", () => {
+    const { container } = mount();
+    const code = container.querySelector("details")!;
+    expect(code.open).toBe(false);
+    expect(code.querySelector("summary")!.textContent).toBe(
+      "Show the two loops",
+    );
+    expect(code.querySelectorAll("figure")).toHaveLength(2);
+  });
+
+  it("says whose the odd answers are, and what Claude generated", () => {
+    mount();
+    for (const sentence of [
+      "Odd answers are GPT-2's own: my program's top predictions matched PyTorch's at all 20 test positions.",
+      "Claude generated the server, the tokenizer and the code that picks each word.",
+    ]) {
+      expect(screen.getByText(sentence)).toBeTruthy();
+    }
   });
 
   it("gives the same figures as the project's entry", () => {
@@ -222,6 +242,21 @@ describe("a race", () => {
     expect(FakeWorker.made[0].terminate).toHaveBeenCalled();
     expect(unsubscribe).toHaveBeenCalled();
     expect(status().textContent).not.toContain(HIDDEN);
+  });
+
+  // A minimised window stays mounted, so the button must be usable again.
+  it("can run again after the window was minimised", () => {
+    const { container, setVisible } = mount();
+    press();
+    FakeWorker.made[0].send(turn);
+    page("visible");
+    setVisible(false);
+    setVisible(true);
+    expect(button().textContent).toBe("Race them");
+    expect(button().getAttribute("aria-disabled")).toBe("false");
+    expect(bar(container, "swapped").count).toBe("0 rows");
+    press();
+    expect(FakeWorker.made).toHaveLength(2);
   });
 
   it("ends when the window closes", () => {

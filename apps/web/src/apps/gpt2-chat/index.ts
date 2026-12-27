@@ -21,7 +21,7 @@ export default defineApp<NoArgs>({
   dock: { pinned: false, order: 6 },
   showInAppGrid: true,
   defaultArgs: {},
-  component: lazyApp(() => import("./Gpt2SpeedApp")),
+  component: lazyApp(() => import("./ChatApp")),
   // No params: `?app=gpt2-chat` opens the app (D16).
   deepLink: { parse: () => ({}), format: () => ({}) },
 });
