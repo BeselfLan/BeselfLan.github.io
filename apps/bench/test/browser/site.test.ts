@@ -41,6 +41,25 @@ const ask = (src: string, then = "") =>
 /** The window of About, which the checkout's registry can link to. */
 const OPEN_ABOUT = `document.body.insertAdjacentHTML("beforeend", '<div data-window-id="about"><div data-window-content>about</div></div>');`;
 
+/** A window, without a fade, that the page has soon done and Chrome has not. */
+const slowToPaint = (after: number) =>
+  page(
+    `<div data-wallpaper></div><nav data-dock><button data-dock-app="paint">p</button></nav>
+<script>
+document.querySelector("button").onclick = () => {
+  const frame = document.createElement("div");
+  frame.dataset.windowId = "paint";
+  const rect = '<rect width="900" height="600" filter="url(#noise)"/>';
+  const picture = '<svg width="900" height="600"><filter id="noise"><feTurbulence baseFrequency=".05" numOctaves="8"/></filter>' + rect.repeat(10) + "</svg>";
+  frame.innerHTML = '<button aria-label="Close">x</button><div data-window-content></div>';
+  frame.firstChild.onclick = () => frame.remove();
+  document.body.append(frame);
+  const show = () => { frame.lastChild.innerHTML = picture; };
+  ${after} ? setTimeout(show, ${after}) : show();
+};
+</script>`,
+  );
+
 beforeAll(async () => {
   folder = await mkdtemp(join(tmpdir(), "bench-fixture-"));
   await cp(join(import.meta.dirname, "fixture"), folder, { recursive: true });
@@ -65,6 +84,17 @@ beforeAll(async () => {
     // The dock slides in, and is held where it starts for the first 100 ms.
     "slides.html": page(
       `<style>@keyframes in { from { transform: translateX(-200px) } }</style><div data-wallpaper></div><nav data-dock style="animation: in 500ms 50ms backwards">dock</nav>`,
+    ),
+    // A link whose app is there at once, and its picture later.
+    "pictured.html": page(
+      `${DESKTOP}<script>${OPEN_ABOUT.replace(">about<", '><img src="photo.svg"><')}</script>`,
+    ),
+    // At once, and after a skeleton's time: the two ways an open is timed.
+    "paint.html": slowToPaint(0),
+    "later.html": slowToPaint(200),
+    // The frame with the desktop takes 150 ms of the page's own work.
+    "heavy.html": page(
+      `${DESKTOP}<script>new ResizeObserver(() => { const end = performance.now() + 150; while (performance.now() < end); }).observe(document.querySelector("nav"));</script>`,
     ),
     // A window that fades in under a boot screen, its picture loaded before.
     "covered.html": page(`${DESKTOP}<div data-boot-stage></div>
@@ -197,6 +227,23 @@ describe("opening an app", () => {
     expect(first.drawnMs).toBeGreaterThanOrEqual(150);
   });
 
+  it.each([
+    ["paint", 50],
+    ["later", 250],
+  ])(
+    "ends when the frame is on the screen, not when the page is done: %s",
+    async (name, ms) => {
+      const site = await openSite(`${origin}/${name}.html`);
+      try {
+        const { first } = (await site.openApp("paint"))!;
+        expect(first.drawnMs).toBeGreaterThan(ms);
+        expect(first.seenMs).toBe(first.drawnMs);
+      } finally {
+        await site.close();
+      }
+    },
+  );
+
   it("slows the processor on the phone profile", async () => {
     const fast = (await desktop.openApp("busy"))!.first.drawnMs;
     const slow = (await phone.openApp("busy"))!.first.drawnMs;
@@ -238,6 +285,11 @@ describe("a link", () => {
     const { ms, minimumMs } = await about("background.html");
     expect(ms).toBeGreaterThan(150 + (100_000 / LINE) * 1000);
     expect(minimumMs).toBeLessThan(150 + (100_000 / LINE) * 1000);
+  });
+
+  it("waits for a picture of the app's window", async () => {
+    const { ms } = await about("pictured.html");
+    expect(ms).toBeGreaterThan(150 + (200_000 / LINE) * 1000);
   });
 
   it("counts the round trips in its minimum", async () => {
@@ -291,6 +343,10 @@ describe("a first load", () => {
   it("waits until the dock stands still", async () => {
     const { readyMs } = await load("slides.html");
     within(readyMs, 150 + 550, 150 + 700);
+  });
+
+  it("ends after the frame's work is done", async () => {
+    expect((await load("heavy.html")).readyMs).toBeGreaterThanOrEqual(300);
   });
 
   it("counts the time the page was blocked", async () => {

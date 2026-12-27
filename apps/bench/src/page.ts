@@ -30,18 +30,18 @@ export function install(watch: string | null) {
 
   const frame = () =>
     new Promise<void>((done) => requestAnimationFrame(() => done()));
-  // A task sent from inside a frame runs once that frame is painted.
+  // A task sent from inside a frame runs once the page has done that frame.
   const painted = () =>
     new Promise<number>((done) => {
       const channel = new MessageChannel();
       channel.port1.onmessage = () => done(performance.now());
       channel.port2.postMessage(0);
     });
-  const until = async (what: string, check: () => boolean) => {
+  const until = async (what: string, check: () => boolean, ended = painted) => {
     const end = performance.now() + 30_000;
     do {
       await frame();
-      if (check()) return painted();
+      if (check()) return ended();
     } while (performance.now() < end);
     throw new Error(`timed out waiting for ${what}`);
   };
@@ -68,6 +68,23 @@ export function install(watch: string | null) {
       el.setAttribute("elementtiming", "bench");
     }
   }).observe(document, { childList: true, subtree: true });
+
+  // When this frame is on the screen: Chrome's own time for a dot added to it.
+  // Painting a big window can take 100 ms after the page's work on it is done.
+  const onScreen = async () => {
+    const dot = document.body.appendChild(document.createElement("div"));
+    dot.textContent = ".";
+    dot.style.cssText = "position:fixed;top:0;left:0;z-index:2147483647";
+    dot.setAttribute("elementtiming", "dot");
+    for (let end = performance.now() + 30_000; performance.now() < end;) {
+      await frame();
+      const paint = paints.find((p) => p.element === dot);
+      if (!paint) continue;
+      dot.remove();
+      return paint.renderTime;
+    }
+    throw new Error("the frame is never put on the screen");
+  };
 
   /** Those with a part on the screen, clipped as the browser clips them. */
   const inView = (elements: Element[]) =>
@@ -303,8 +320,8 @@ export function install(watch: string | null) {
       // React has drawn the click's result by the next microtask.
       await null;
       const filled = shown(id)
-        ? await painted()
-        : await until(id, () => shown(id));
+        ? await onScreen()
+        : await until(id, () => shown(id), onScreen);
       // An app that crashed while the frame was drawn was never shown.
       shown(id);
       // The fade and the pictures run beside each other.

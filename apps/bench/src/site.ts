@@ -53,7 +53,7 @@ export interface Opening {
   /** Also the fade is over, so the visitor sees the app clearly. */
   seenMs: number;
 }
-// Against a film of the screen, an open can read up to about 35 ms late.
+// Against a film of the screen, a figure can be about 35 ms early or late.
 export interface Opened {
   first: Opening;
   again: Opening;
