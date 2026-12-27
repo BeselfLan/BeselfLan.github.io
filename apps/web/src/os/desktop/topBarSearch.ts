@@ -1,6 +1,7 @@
 import { flushSync } from "react-dom";
 import type { ContentProvider } from "@/content/provider";
 import type { SearchResult } from "@/lib/search";
+import { loadOnce } from "@/lib/loadOnce";
 import { apps, getApp } from "../apps/registry";
 import { os } from "../store";
 import { focusInto } from "./focusOrder";
@@ -254,67 +255,23 @@ export function searchView(
 
 // Loading (D6)
 
-/** Loads the engine on first use, once. */
-export interface SearchLoader {
-  /**
-   * The engine. Calls share one promise, so concurrent calls run the importer
-   * once. A rejected load is forgotten, so the next call tries again.
-   */
-  load(): Promise<SearchEngine>;
-  /** Starts the load and swallows a failure, for a hover or a focus. */
-  preload(): void;
-}
-
 /**
- * A loader over `importer`. The default one is `searchLoader`; tests make their
- * own, because its promise is module state.
+ * A loader over `importer`: the engine, built on first use and shared. A failed
+ * load or build is forgotten, so the next call tries again (lib/loadOnce).
+ * Tests make their own, because the promise is module state.
  */
-export function createSearchLoader(
-  importer: () => Promise<SearchModules>,
-): SearchLoader {
-  let pending: Promise<SearchEngine> | null = null;
-
-  const load = (): Promise<SearchEngine> => {
-    if (pending === null) {
-      // The wrapper turns a synchronous throw of the importer into a rejection.
-      const attempt = new Promise<SearchModules>((resolve) =>
-        resolve(importer()),
-      ).then(createSearchEngine);
-      pending = attempt;
-      // Registered before the caller's own handlers, so a caller that retries
-      // from its catch finds the slot empty.
-      attempt.catch(() => {
-        if (pending === attempt) pending = null;
-      });
-    }
-    return pending;
-  };
-
-  return {
-    load,
-    preload() {
-      // The reset handler above already counts a rejection as handled. This
-      // catch keeps preload quiet on its own if that ever changes.
-      load().catch(() => {});
-    },
-  };
-}
+export const createSearchLoader = (importer: () => Promise<SearchModules>) =>
+  loadOnce(() => importer().then(createSearchEngine));
 
 /**
  * The loader the field uses. The two `import()` calls are the only way this
  * file reaches `lib/search` and the content: see the top of the file.
  */
-export const searchLoader: SearchLoader = createSearchLoader(() =>
+export const loadSearch: () => Promise<SearchEngine> = createSearchLoader(() =>
   Promise.all([import("@/lib/search"), import("@/content/static")]).then(
     ([search, { staticContent }]) => ({ search, content: staticContent }),
   ),
 );
-
-/** `searchLoader.load`: the engine, loaded once. */
-export const loadSearch: () => Promise<SearchEngine> = searchLoader.load;
-
-/** `searchLoader.preload`: for the first focus or hover. */
-export const preloadSearch: () => void = searchLoader.preload;
 
 // Opening (S3)
 

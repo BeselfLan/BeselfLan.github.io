@@ -6,9 +6,8 @@
 //
 // The index is built from the content it is given and the registry's apps, once
 // and on the first search. A failed load is forgotten, so the next search tries
-// again. The shape follows `createSearchLoader` in os/desktop/topBarSearch.ts,
-// which is copied and not imported: that file belongs to the desktop and
-// imports the store.
+// again (lib/loadOnce).
+import { loadOnce } from "@/lib/loadOnce";
 import type { SearchApp, SearchContent, SearchIndex } from "@/lib/search";
 import type { SearchFn } from "./commands";
 
@@ -37,26 +36,13 @@ export function createTerminalSearch(
   content: SearchContent,
   importer: () => Promise<SearchModules> = importModules,
 ): SearchFn {
-  let pending: Promise<Engine> | null = null;
-
-  const load = (): Promise<Engine> => {
-    if (pending === null) {
-      // The wrapper turns a synchronous throw of the importer into a rejection.
-      const attempt = new Promise<SearchModules>((resolve) =>
-        resolve(importer()),
-      ).then(({ lib, apps }) => ({
-        lib,
-        index: lib.buildSearchIndex(content, apps),
-      }));
-      pending = attempt;
-      // Registered before the caller's own handlers, so a caller that retries
-      // from its catch finds the slot empty.
-      attempt.catch(() => {
-        if (pending === attempt) pending = null;
-      });
-    }
-    return pending;
-  };
+  // The build is inside, so a build that throws is forgotten too.
+  const load = loadOnce((): Promise<Engine> =>
+    importer().then(({ lib, apps }) => ({
+      lib,
+      index: lib.buildSearchIndex(content, apps),
+    })),
+  );
 
   return async (query, limit) => {
     const { lib, index } = await load();

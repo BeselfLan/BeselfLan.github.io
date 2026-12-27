@@ -171,10 +171,9 @@ describe("the search loader", () => {
   const specifiers = (source: string): string[] =>
     [...source.matchAll(IMPORT_CALL)].map((m) => m[1]);
 
-  it("has only type imports", () => {
-    // A check that matched no import would pass for any file.
-    expect(code.match(IMPORT_STATEMENT)?.length).toBeGreaterThan(0);
-    expect(valueImports(code)).toEqual([]);
+  it("imports lib/loadOnce as a value, and nothing else", () => {
+    const from = valueImports(code).map((s) => /["']([^"']+)["']/.exec(s)?.[1]);
+    expect(from).toEqual(["@/lib/loadOnce"]);
     expect(code).not.toMatch(VALUE_REEXPORT);
   });
 

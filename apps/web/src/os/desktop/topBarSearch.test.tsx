@@ -459,8 +459,8 @@ describe("the loader", () => {
       .mockRejectedValueOnce(new Error("chunk failed"))
       .mockResolvedValue(modules);
     const loader = createSearchLoader(importer);
-    await expect(loader.load()).rejects.toThrow("chunk failed");
-    const loaded = await loader.load();
+    await expect(loader()).rejects.toThrow("chunk failed");
+    const loaded = await loader();
     expect(loaded.rows("python")[0].key).toBe("skill:python");
     expect(importer).toHaveBeenCalledTimes(2);
   });
@@ -473,8 +473,8 @@ describe("the loader", () => {
       })
       .mockResolvedValue(modules);
     const loader = createSearchLoader(importer);
-    await expect(loader.load()).rejects.toThrow("no chunk");
-    await expect(loader.load()).resolves.toBeDefined();
+    await expect(loader()).rejects.toThrow("no chunk");
+    await expect(loader()).resolves.toBeDefined();
     expect(importer).toHaveBeenCalledTimes(2);
   });
 
@@ -484,41 +484,32 @@ describe("the loader", () => {
       .mockResolvedValue(modules);
     const loader = createSearchLoader(importer);
     const all = await Promise.all([
-      loader.load(),
-      loader.load(),
-      loader.load(),
+      loader(),
+      loader(),
+      loader(),
     ]);
     expect(importer).toHaveBeenCalledTimes(1);
     expect(all[1]).toBe(all[0]);
     expect(all[2]).toBe(all[0]);
-    expect(await loader.load()).toBe(all[0]);
+    expect(await loader()).toBe(all[0]);
     expect(importer).toHaveBeenCalledTimes(1);
   });
 
-  it("lets a failed preload go quietly and loads on the next call", async () => {
-    const importer = vi
-      .fn<() => Promise<SearchModules>>()
-      .mockRejectedValueOnce(new Error("offline"))
-      .mockResolvedValue(modules);
-    const loader = createSearchLoader(importer);
-    loader.preload();
-    // Let the rejection and the reset run. A rejection that escaped preload
-    // would fail the whole run as unhandled.
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(importer).toHaveBeenCalledTimes(1);
-    const loaded = await loader.load();
-    expect(loaded.rows("python")[0].key).toBe("skill:python");
-    expect(importer).toHaveBeenCalledTimes(2);
-  });
-
-  it("starts the load on preload, and shares it with load", async () => {
-    const importer = vi
-      .fn<() => Promise<SearchModules>>()
-      .mockResolvedValue(modules);
-    const loader = createSearchLoader(importer);
-    loader.preload();
-    await loader.load();
-    expect(importer).toHaveBeenCalledTimes(1);
+  it("forgets a load whose engine build throws", async () => {
+    const buildSearchIndex = vi
+      .fn(search.buildSearchIndex)
+      .mockImplementationOnce(() => {
+        throw new Error("bad index");
+      });
+    const loader = createSearchLoader(() =>
+      Promise.resolve({
+        ...modules,
+        search: { ...modules.search, buildSearchIndex },
+      }),
+    );
+    await expect(loader()).rejects.toThrow("bad index");
+    expect((await loader()).rows("python")[0].key).toBe("skill:python");
+    expect(buildSearchIndex).toHaveBeenCalledTimes(2);
   });
 });
 
