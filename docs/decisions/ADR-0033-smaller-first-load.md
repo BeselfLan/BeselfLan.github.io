@@ -53,8 +53,8 @@ of `motion`'s features had no user: the site only fades and slides.
 
 The size is every `<script src>` of `out/index.html` without `noModule`, gzip
 level 9, in bytes. The limit is the size when it was set, 220,558, up to the
-next 1,000, plus 2,000. It never goes above 225,000. CI runs `npm run check`
-only, so the browser suite is where it is enforced (#27).
+next 1,000, plus 2,000. It never goes above 225,000. The browser suite is where
+it is enforced, and GitHub runs that suite in the `browser` job (ADR-0037).
 
 ## Measured
 
