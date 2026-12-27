@@ -197,7 +197,7 @@ grep -oE '\([0-9.]+m?s\)$' e2e.log | tr -d '()' | awk '/ms$/ {t += $0 / 1000; ne
 
 ## Not measured
 
-GPT-2 Speed Test (it has no line in `registry.ts`), Safari, Firefox, a real phone,
+GPT-2 Chat's replies, which its server writes, Safari, Firefox, a real phone,
 a graphics card (probably quicker), setting up the connection, and Cloudflare.
 
 [d214]: https://github.com/BeselfLan/BeselfLan.github.io/issues/214#issuecomment-8098057383
