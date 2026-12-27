@@ -120,8 +120,11 @@ async function expectResult(page: Page) {
   await expect(lines.nth(0)).toHaveText(RESULT);
   await expect(lines.nth(1)).toHaveText(ANSWER);
   await expect(lines.nth(2)).toHaveText(D5);
-  await lines.nth(2).scrollIntoViewIfNeeded();
+  // In sight with no scroll of the visitor's, and above the box.
   await expectInView(...(await lines.all()));
+  const last = (await lines.nth(2).boundingBox())!;
+  const field = (await box(page).boundingBox())!;
+  expect(last.y + last.height).toBeLessThanOrEqual(field.y);
 }
 
 /** Says the page is hidden or shown, as a browser does when a tab changes. */
@@ -331,6 +334,15 @@ for (const [width, height] of [
         win.getByText(INTRO),
         raceButton(page),
       );
+      // Nothing runs before a press.
+      expect(page.workers()).toHaveLength(0);
+      // The smallest phone has no room for the bars until the race is run.
+      if (width > 320) {
+        await expectInView(
+          barOf(page, "original").getByText("Original loops"),
+          barOf(page, "swapped").getByText("Swapped loops"),
+        );
+      }
       await expect(win.locator('[data-row="beself"]').last()).toBeFocused();
       await expect(speedButton(page)).toHaveCount(0);
       await expectNotTooWide(page);
