@@ -14,7 +14,7 @@ project=${SMOKE_PROJECT:-beself-12-test}
 # A shell COMPOSE_PROFILES=web would start the site in a check of topology (a).
 unset API_SITE HTTP_PORT HTTPS_PORT PUBLIC_MEDIA_BASE_URL CORS_ORIGINS API_IMAGE \
   MEDIA_HOST_DIR RESEND_API_KEY CONTACT_TO CONTACT_FROM ADMIN_TOKEN DMOJ_USER GITHUB_USER \
-  COMPOSE_FILE COMPOSE_PROFILES
+  COMPOSE_FILE COMPOSE_PROFILES GPT2_IMAGE GPT2_WEIGHTS_DIR
 
 # Refused before anything runs: a port below 1024 is a host service's.
 if [[ -n ${SMOKE_PORT:-} ]] && { ! [[ $SMOKE_PORT =~ ^[0-9]+$ ]] || ((10#$SMOKE_PORT < 1024 || 10#$SMOKE_PORT > 65535)); }; then

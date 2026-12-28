@@ -49,7 +49,7 @@ services:
     image: ${WEB_IMAGE:-beselfos-web:local}
     profiles: [web]
     restart: unless-stopped
-    mem_limit: 64m
+    mem_limit: 128m
 volumes:
   caddy_data:
   caddy_config:

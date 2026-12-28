@@ -18,6 +18,7 @@ const base = join(root, "deploy/docker-compose.yml");
 const local = join(root, "deploy/docker-compose.local.yml");
 const edge = join(root, "deploy/docker-compose.edge.yml");
 const web = join(root, "deploy/docker-compose.web.yml");
+const gpt2 = join(root, "deploy/docker-compose.gpt2.yml");
 const read = (file: string) => readFileSync(join(root, file), "utf8");
 
 // The files under a folder that the repository tracks or would add: a new file
@@ -40,9 +41,9 @@ const domain =
 
 // Every KEY= line of deploy/.env.example. COMPOSE_FILE is commented out there,
 // so it is not one of them.
-const envKeys = [...read("deploy/.env.example").matchAll(/^([A-Z_]+)=/gm)].map(
-  (m) => m[1],
-);
+const envKeys = [
+  ...read("deploy/.env.example").matchAll(/^([A-Z0-9_]+)=/gm),
+].map((m) => m[1]);
 
 // `docker compose config` only reads files, so it needs no daemon.
 const composeAvailable =
@@ -63,10 +64,23 @@ interface Volume {
 interface Service {
   ports?: Port[];
   volumes?: Volume[];
-  networks?: Record<string, { aliases?: string[] } | null>;
+  networks?: Record<
+    string,
+    { aliases?: string[]; gw_priority?: number } | null
+  >;
   environment?: Record<string, string>;
   profiles?: string[];
   depends_on?: Record<string, { condition: string }>;
+  image?: string;
+  restart?: string;
+  read_only?: boolean;
+  cap_drop?: string[];
+  security_opt?: string[];
+  pids_limit?: number;
+  cpus?: number;
+  mem_limit?: string;
+  memswap_limit?: string;
+  logging?: { driver?: string; options?: Record<string, string> };
   build?: {
     context: string;
     dockerfile: string;
@@ -74,8 +88,16 @@ interface Service {
   };
 }
 interface Rendered {
-  services: { api: Service; caddy: Service; web: Service };
-  networks?: Record<string, { name?: string; external?: boolean }>;
+  services: { api: Service; caddy: Service; web: Service; gpt2: Service };
+  networks?: Record<
+    string,
+    {
+      name?: string;
+      external?: boolean;
+      internal?: boolean;
+      driver_opts?: Record<string, string>;
+    }
+  >;
 }
 
 const dirs: string[] = [];
@@ -351,6 +373,7 @@ describe.skipIf(!composeAvailable)("Compose files", () => {
     // The API origin is baked in at build time, so the site runs with none.
     expect(site.environment).toBeUndefined();
     expect(site.ports).toBeUndefined();
+    expect(site.mem_limit).toBe(String(128 * 1024 * 1024));
     expect(site.build?.args?.NEXT_PUBLIC_API_URL).toBe(
       "http://127.0.0.1:18999",
     );
@@ -378,6 +401,93 @@ describe.skipIf(!composeAvailable)("Compose files", () => {
     expect(services.web.networks?.edge?.aliases).toEqual(["beselfos-web"]);
     expect(services.api.ports).toBeUndefined();
     expect(services.web.ports).toBeUndefined();
+  });
+});
+
+describe.skipIf(!composeAvailable)("Compose files with GPT-2", () => {
+  const env = { WEB_SITE: "http://web.localhost" };
+  const keys = (of?: Record<string, unknown>) => Object.keys(of ?? {}).sort();
+
+  it.each([
+    ["on the VPS", [base, web]],
+    ["locally", [base, web, local]],
+  ])("start no GPT-2 without its file: %s", (_name, files) => {
+    const { services, networks } = render(env, files);
+    expect(keys(services)).toEqual(["api", "caddy", "web"]);
+    expect(keys(networks)).toEqual(["default"]);
+  });
+
+  it.each([
+    ["on the VPS", [base, web, gpt2]],
+    ["locally", [base, web, local, gpt2]],
+  ])("shut GPT-2 in, beside the site: %s", (_name, files) => {
+    const { services, networks } = render(env, files);
+    const service = services.gpt2;
+    expect(service.ports).toBeUndefined();
+    expect(keys(service.networks)).toEqual(["gpt2"]);
+    expect(service.networks?.gpt2?.aliases).toEqual(["beselfos-gpt2"]);
+    expect(networks?.gpt2?.internal).toBe(true);
+    // Without this the host has an address there, and its SSH port answers.
+    expect(networks?.gpt2?.driver_opts).toEqual({
+      "com.docker.network.bridge.gateway_mode_ipv4": "isolated",
+    });
+    // The site asks this network first for the name beselfos-gpt2.
+    expect(services.web.networks?.gpt2?.gw_priority).toBe(1);
+    // The site keeps the network our Caddy finds it on, and waits for nothing.
+    expect(keys(services.web.networks)).toEqual(["default", "gpt2"]);
+    expect(services.web.depends_on).toBeUndefined();
+    expect(keys(services.api.networks)).toEqual(["default"]);
+    expect(keys(services.caddy.networks)).toEqual(["default"]);
+    expect(service.depends_on).toBeUndefined();
+    expect(service).toMatchObject({
+      restart: "unless-stopped",
+      read_only: true,
+      cap_drop: ["ALL"],
+      security_opt: ["no-new-privileges:true"],
+      pids_limit: 64,
+      cpus: 1.5,
+      mem_limit: String(900 * 1024 * 1024),
+      memswap_limit: String(900 * 1024 * 1024),
+    });
+    expect(service.environment).toEqual({
+      ADDRESS_HEADER: "CF-Connecting-IP",
+    });
+    expect(service.logging).toEqual({
+      driver: "json-file",
+      options: { "max-size": "10m", "max-file": "3" },
+    });
+    expect(service.volumes).toHaveLength(1);
+    expect(volumeAt(service, "/weights")[0]).toMatchObject({
+      type: "bind",
+      source: join(root, "deploy/weights"),
+      read_only: true,
+    });
+  });
+
+  it("keep GPT-2 off the host Caddy's network", () => {
+    const { services } = render({ ...env, EDGE_NETWORK: "beself-test-edge" }, [
+      base,
+      web,
+      edge,
+      gpt2,
+    ]);
+    expect(keys(services)).toEqual(["api", "gpt2", "web"]);
+    expect(keys(services.web.networks)).toEqual(["default", "edge", "gpt2"]);
+    expect(keys(services.gpt2.networks)).toEqual(["gpt2"]);
+  });
+
+  it("take GPT-2's image and weights folder from env", () => {
+    const folder = tempDir();
+    const service = render(
+      { ...env, GPT2_IMAGE: "beselfos-gpt2:abc", GPT2_WEIGHTS_DIR: folder },
+      [base, web, local, gpt2],
+    ).services.gpt2;
+    expect(service.image).toBe("beselfos-gpt2:abc");
+    expect(volumeAt(service, "/weights")[0]?.source).toBe(folder);
+    expect(service.build).toEqual({
+      context: root,
+      dockerfile: "apps/gpt2/Dockerfile",
+    });
   });
 });
 
@@ -552,9 +662,33 @@ describe("shell scripts", () => {
   );
 });
 
-describe("the API image", () => {
+// The two Node images, each with what its allowlist lets in beside the
+// manifests.
+describe.each([
+  {
+    workspace: "api",
+    copied: [
+      "!apps/api/src",
+      "!apps/api/tsconfig.build.json",
+      "!apps/api/tsconfig.json",
+      "!packages/content/src/schema.ts",
+    ],
+  },
+  {
+    workspace: "gpt2",
+    copied: [
+      "!apps/api/src/middleware/errors.ts",
+      "!apps/gpt2/cpp",
+      "!apps/gpt2/src",
+      "!apps/gpt2/tokenizer",
+      "!apps/gpt2/tsconfig.build.json",
+      "!apps/gpt2/tsconfig.json",
+      "!packages/content/src/gpt2.ts",
+    ],
+  },
+])("the $workspace image", ({ workspace, copied }) => {
   // Continued lines joined, comments and blanks dropped.
-  const lines = read("apps/api/Dockerfile")
+  const lines = read(`apps/${workspace}/Dockerfile`)
     .replace(/\\\n/g, " ")
     .split("\n")
     .map((l) => l.trim())
@@ -577,7 +711,7 @@ describe("the API image", () => {
 
   // npm marks a package as dev for the whole repo, not per workspace. So when
   // the site lists one under `dependencies`, --omit=dev no longer drops it here,
-  // even if the API only reaches it through its devDependencies. The lockfile
+  // even if this workspace only reaches it through its devDependencies. The lockfile
   // says which packages those are.
   it("removes every package it installs only because the site needs it", () => {
     interface Locked {
@@ -615,13 +749,13 @@ describe("the API image", () => {
           });
         }
       };
-      walk("apps/api", roots);
+      walk(`apps/${workspace}`, roots);
       return seen;
     };
-    const api = packages["apps/api"];
-    const needed = reach(api.dependencies!);
+    const own = packages[`apps/${workspace}`];
+    const needed = reach(own.dependencies!);
     const extra = [
-      ...reach({ ...api.dependencies, ...api.devDependencies }),
+      ...reach({ ...own.dependencies, ...own.devDependencies }),
     ].filter((path) => !needed.has(path) && !packages[path].dev);
 
     const removed = last
@@ -641,32 +775,51 @@ describe("the API image", () => {
     expect([...needed].filter(gone)).toEqual([]);
   });
 
-  it("installs only the API workspace", () => {
+  it("installs only its own workspace", () => {
     for (const l of lines.filter((l) => l.includes("npm ci"))) {
-      expect(l).toContain("--workspace api");
+      expect(l).toContain(`--workspace ${workspace}`);
     }
   });
 
   it("copies only an allowlist out of the repo root", () => {
-    const ignore = read("apps/api/Dockerfile.dockerignore")
+    const ignore = read(`apps/${workspace}/Dockerfile.dockerignore`)
       .split("\n")
       .filter((l) => l.trim() !== "" && !l.startsWith("#"));
     expect(ignore[0]).toBe("*");
     expect(ignore.slice(1).sort()).toEqual(
       [
         "!apps/api/package.json",
-        "!apps/api/src",
-        "!apps/api/tsconfig.build.json",
-        "!apps/api/tsconfig.json",
         "!apps/bench/package.json",
         "!apps/gpt2/package.json",
         "!apps/web/package.json",
         "!package-lock.json",
         "!package.json",
         "!packages/content/package.json",
-        "!packages/content/src/schema.ts",
+        ...copied,
       ].sort(),
     );
+  });
+});
+
+describe("GPT-2's image", () => {
+  const dockerfile = read("apps/gpt2/Dockerfile")
+    .replace(/\\\n/g, " ")
+    .split("\n")
+    .filter((l) => !l.startsWith("#"))
+    .join("\n");
+  const last = dockerfile.slice(dockerfile.lastIndexOf("\nFROM "));
+
+  it("builds the program for any server, not for the machine that builds", () => {
+    expect(dockerfile).toMatch(
+      /^RUN sh \/cpp\/build\.sh \S+ -march=x86-64-v3$/m,
+    );
+    expect(dockerfile).not.toContain("native");
+  });
+
+  it("holds no compiler and no weights", () => {
+    expect(last).toContain("apk add --no-cache libstdc++");
+    expect(last).not.toContain("g++");
+    expect(last).not.toMatch(/^COPY .*(weights|\.bin)/m);
   });
 });
 
@@ -732,8 +885,14 @@ describe("the local checks stay inside their own project", () => {
     return unset![1].split(/\s+/);
   };
   const exampleKeys = [
-    ...read("deploy/.env.example").matchAll(/^([A-Z_]+)=/gm),
+    ...read("deploy/.env.example").matchAll(/^([A-Z0-9_]+)=/gm),
   ].map((m) => m[1]);
+
+  it("GPT-2's keys are among the keys of .env.example", () => {
+    expect(exampleKeys).toEqual(
+      expect.arrayContaining(["GPT2_IMAGE", "GPT2_WEIGHTS_DIR"]),
+    );
+  });
 
   it("deploy/smoke-web.sh clears every key of .env.example and the Compose variables", () => {
     const unset = cleared("deploy/smoke-web.sh");
@@ -1055,6 +1214,28 @@ describe("the site's headers", () => {
     );
   });
 
+  it("passes /api/gpt2/ to the service, with the service's own Cache-Control", () => {
+    expect(caddyfile).toMatch(
+      /handle \/api\/gpt2\/\* \{\s+header >Cache-Control "no-store, no-transform"\s+reverse_proxy beselfos-gpt2:8080 \{\s+transport http \{\s+dial_timeout 2s\s/,
+    );
+    expect(caddyfile).toMatch(
+      /handle_errors 502 503 504 \{\s+header Cache-Control "no-store, no-transform"\s+header Content-Type application\/json\s+respond `.*"code":"unavailable".*` 503\s+\}/,
+    );
+    // A service that hangs does not hold requests without an end.
+    expect(caddyfile).toMatch(/^\t\t\t\tresponse_header_timeout 30s$/m);
+    expect(caddyfile).toMatch(/^\t\t\tunhealthy_request_count 64$/m);
+    // A kept connection stays with whoever had the service's name before it.
+    expect(caddyfile).toMatch(/^\t\t\t\tkeepalive off$/m);
+    // The proxy's own lines hold every header of a visitor.
+    expect(caddyfile).toMatch(
+      /log default \{\s+exclude http\.handlers\.reverse_proxy\s+\}/,
+    );
+    // The line replaces the service's, so both must say the same.
+    expect(read("apps/gpt2/src/stream.ts")).toContain(
+      '"Cache-Control": "no-store, no-transform"',
+    );
+  });
+
   // CI has no Caddy image and skips "the site's Caddy" below, so the text of
   // the rule is pinned here too.
   it("lets a cache keep a hashed name for good only when it was found", () => {
@@ -1150,6 +1331,96 @@ describe.skipIf(!caddyImage)("the site's Caddy", () => {
     ).toEqual(cases);
   }, 30_000);
 
+  // One request a line, asked from inside the container, which has no network.
+  // The sleep keeps the input open: Caddy drops a proxied request whose client
+  // has closed its side.
+  function askGpt2(caddyfile: string, requests: [string, string][]) {
+    const dir = tempDir();
+    writeFileSync(join(dir, "404.html"), "gone");
+    writeFileSync(join(dir, "Caddyfile"), caddyfile);
+    const ask = `caddy start --config /srv/Caddyfile --adapter caddyfile >/dev/null 2>&1
+      while [ $# -gt 0 ]; do
+        { printf '%s HTTP/1.1\\r\\nHost: site\\r\\nContent-Length: 0\\r\\nConnection: close\\r\\n\\r\\n' "$1"
+          sleep 1; } | nc 127.0.0.1 8080
+        echo
+        shift
+      done`;
+    const run = spawnSync(
+      "docker",
+      [
+        "run",
+        "--rm",
+        "--network",
+        "none",
+        "-v",
+        `${dir}:/srv:ro`,
+        "caddy:2-alpine",
+        "sh",
+        "-c",
+        ask,
+        "sh",
+        ...requests.map(([line]) => line),
+      ],
+      { encoding: "utf8" },
+    );
+    const answers = run.stdout.split(/^HTTP\/1\.1 /m).slice(1);
+    return requests.map(([line], i) => {
+      const [head = "", ...rest] = (answers[i] ?? "").split("\r\n\r\n");
+      return {
+        line,
+        status: Number(head.slice(0, 3)),
+        cache: [...head.matchAll(/^cache-control: (.*?)\r?$/gim)].map(
+          (m) => m[1],
+        ),
+        body: rest.join("\r\n\r\n").trim(),
+      };
+    });
+  }
+  const oneLine = ["no-store, no-transform"];
+
+  it("answers in the contract's words when GPT-2's service is not there", () => {
+    const answers = askGpt2(read("deploy/web/Caddyfile"), [
+      ["POST /api/gpt2/wake", ""],
+      ["POST /api/gpt2/chat", ""],
+    ]);
+    for (const answer of answers) {
+      expect(answer, answer.line).toMatchObject({
+        status: 503,
+        cache: oneLine,
+      });
+      expect(JSON.parse(answer.body), answer.line).toMatchObject({
+        error: { code: "unavailable" },
+      });
+    }
+  }, 30_000);
+
+  it("passes GPT-2's answers on with one Cache-Control line", () => {
+    const busy = '{"error":{"code":"busy","message":"GPT-2 is busy"}}';
+    // A stand-in for the service: a second site in the same container.
+    const caddyfile = `${read("deploy/web/Caddyfile").replace(
+      "beselfos-gpt2:8080",
+      "127.0.0.1:9000",
+    )}
+:9000 {
+	handle /api/gpt2/chat {
+		header Cache-Control "no-store, no-transform"
+		respond \`${busy}\` 503
+	}
+	respond "{}"
+}
+`;
+    const [chat, wake, other] = askGpt2(caddyfile, [
+      ["POST /api/gpt2/chat", ""],
+      ["POST /api/gpt2/wake", ""],
+      ["GET /api/other", ""],
+    ]);
+    // The service's own refusal, not Caddy's "unavailable".
+    expect(chat).toMatchObject({ status: 503, body: busy, cache: oneLine });
+    // An answer with no line of its own gets the same one.
+    expect(wake).toMatchObject({ status: 200, body: "{}", cache: oneLine });
+    expect(other).toMatchObject({ status: 404, cache: ["no-cache"] });
+  }, 30_000);
+
   // A proxy in front drops an answer that is shorter than it says, so each
   // body is measured against its announced length.
   it("sends as many bytes as it announces to a client that takes br", () => {
@@ -1224,15 +1495,13 @@ describe("no domain is hard-coded", () => {
   const allowed: Record<string, string[]> = {
     "deploy/vps-bootstrap.sh": ["docker.io"],
     // The sites the Browser app may frame: the CSP has to name them.
-    "deploy/web/Caddyfile": [
-      "knockouts.vercel.app",
-      "2dolist.org",
-    ],
+    "deploy/web/Caddyfile": ["knockouts.vercel.app", "2dolist.org"],
   };
   // Every file under deploy/ but .env.example, which has its own tests below.
   const hosted = [
     ...listed("deploy").filter((f) => f !== "deploy/.env.example"),
     "apps/api/Dockerfile",
+    "apps/gpt2/Dockerfile",
     ...listed("scripts/media"),
   ].filter((f) => existsSync(join(root, f)));
 
@@ -1274,7 +1543,9 @@ describe("no domain is hard-coded", () => {
     const used = new Set(
       readdirSync(join(root, "deploy"))
         .filter((f) => /^docker-compose.*\.yml$/.test(f))
-        .flatMap((f) => [...read(`deploy/${f}`).matchAll(/\$\{([A-Z_]+)[:}]/g)])
+        .flatMap((f) => [
+          ...read(`deploy/${f}`).matchAll(/\$\{([A-Z0-9_]+)[:}]/g),
+        ])
         .map((m) => m[1]),
     );
     expect(used.has("EDGE_NETWORK")).toBe(true);
@@ -1302,7 +1573,7 @@ describe("docs/DEPLOY.md", () => {
   it("names every env key and every deploy file", () => {
     // A key is a whole word: API_SITE is not found inside BESELFOS_API_SITE.
     const missingKeys = envKeys.filter(
-      (key) => !new RegExp(`(^|[^A-Z_])${key}(?![A-Z_])`, "m").test(doc),
+      (key) => !new RegExp(`(^|[^A-Z0-9_])${key}(?![A-Z0-9_])`, "m").test(doc),
     );
     expect(missingKeys, "keys the doc does not name").toEqual([]);
 
