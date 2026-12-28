@@ -1224,6 +1224,8 @@ describe("the site's headers", () => {
     // A service that hangs does not hold requests without an end.
     expect(caddyfile).toMatch(/^\t\t\t\tresponse_header_timeout 30s$/m);
     expect(caddyfile).toMatch(/^\t\t\tunhealthy_request_count 64$/m);
+    // A kept connection stays with whoever had the service's name before it.
+    expect(caddyfile).toMatch(/^\t\t\t\tkeepalive off$/m);
     // The proxy's own lines hold every header of a visitor.
     expect(caddyfile).toMatch(
       /log default \{\s+exclude http\.handlers\.reverse_proxy\s+\}/,

@@ -75,6 +75,9 @@
 			transport http {
 				dial_timeout 2s
 				response_header_timeout 30s
+				# Each request looks the name up again. A kept connection would go on
+				# to whoever had the name while the service was stopped.
+				keepalive off
 			}
 			# More than the service ever holds. Without a limit, requests to a
 			# service that hangs would pile up in this container.
